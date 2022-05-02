@@ -12,19 +12,19 @@
 from __future__ import annotations
 
 from functools import reduce
-from typing import Callable, List, Optional, Union
+from typing import Any, Callable, List, Optional, Tuple, Union
 
 import jax
 from jax.scipy.sparse.linalg import cg as jax_cg
 
 import scico.numpy as snp
-from scico.array import ensure_on_device, is_real_dtype
-from scico.blockarray import BlockArray
 from scico.diagnostics import IterationStats
 from scico.functional import Functional
 from scico.linop import CircularConvolve, Identity, LinearOperator
-from scico.loss import SquaredL2Loss, WeightedSquaredL2Loss
+from scico.loss import SquaredL2Loss
+from scico.numpy import BlockArray
 from scico.numpy.linalg import norm
+from scico.numpy.util import ensure_on_device, is_real_dtype
 from scico.solver import cg as scico_cg
 from scico.solver import minimize
 from scico.typing import JaxArray
@@ -39,7 +39,7 @@ class SubproblemSolver:
     subproblems is separable into distinct subproblems for each of the
     :math:`g_i`, and another that is non-separable, involving function
     :math:`f` and a sum over :math:`\ell_2` norm terms involving all
-    operators :math:`C_i`.  This class is a base class for solvers of
+    operators :math:`C_i`. This class is a base class for solvers of
     the latter subproblem
 
     ..  math::
@@ -52,7 +52,7 @@ class SubproblemSolver:
             solver is attached.
     """
 
-    def internal_init(self, admm: "ADMM"):
+    def internal_init(self, admm: ADMM):
         """Second stage initializer to be called by :meth:`.ADMM.__init__`.
 
         Args:
@@ -80,7 +80,7 @@ class GenericSubproblemSolver(SubproblemSolver):
                 :func:`scico.solver.minimize`.
         """
         self.minimize_kwargs = minimize_kwargs
-        self.info = {}
+        self.info: dict = {}
 
     def solve(self, x0: Union[JaxArray, BlockArray]) -> Union[JaxArray, BlockArray]:
         """Solve the ADMM step.
@@ -120,22 +120,21 @@ class LinearSubproblemSolver(SubproblemSolver):
     for the case where :code:`f` is an :math:`\ell_2` or weighted
     :math:`\ell_2` norm, and :code:`f.A` is a linear operator, so that
     the subproblem involves solving a linear equation. This requires that
-    ``f.functional`` be an instance of either :class:`.SquaredL2Loss`
-    or :class:`.WeightedSquaredL2Loss` and for the forward operator
-    :code:`f.A` to be an instance of :class:`.LinearOperator`.
+    `f.functional` be an instance of :class:`.SquaredL2Loss` and for
+    the forward operator :code:`f.A` to be an instance of
+    :class:`.LinearOperator`.
 
-    In the case :class:`.WeightedSquaredL2Loss`, the
-    :math:`\mb{x}`-update step is
+    The :math:`\mb{x}`-update step is
 
     ..  math::
 
         \mb{x}^{(k+1)} = \argmin_{\mb{x}} \; \frac{1}{2}
-        \norm{\mb{y} - A x}_W^2 + \sum_i \frac{\rho_i}{2}
+        \norm{\mb{y} - A \mb{x}}_W^2 + \sum_i \frac{\rho_i}{2}
         \norm{\mb{z}^{(k)}_i - \mb{u}^{(k)}_i - C_i \mb{x}}_2^2 \;,
 
-    where :math:`W` is the weighting :class:`.Diagonal` from the
-    :class:`.WeightedSquaredL2Loss` instance. This update step
-    reduces to the solution of the linear system
+    where :math:`W` a weighting :class:`.Diagonal` operator
+    or an :class:`.Identity` operator (i.e. no weighting).
+    This update step reduces to the solution of the linear system
 
     ..  math::
 
@@ -144,8 +143,6 @@ class LinearSubproblemSolver(SubproblemSolver):
         A^H W \mb{y} + \sum_{i=1}^N \rho_i C_i^H ( \mb{z}^{(k)}_i -
         \mb{u}^{(k)}_i) \;.
 
-    In the case of :class:`.SquaredL2Loss`, :math:`W` is set to
-    the :class:`Identity` operator.
 
     Attributes:
         admm (:class:`.ADMM`): ADMM solver object to which the solver is
@@ -157,7 +154,7 @@ class LinearSubproblemSolver(SubproblemSolver):
             :math:`\mb{x}` update step.
     """
 
-    def __init__(self, cg_kwargs: Optional[dict] = None, cg_function: str = "scico"):
+    def __init__(self, cg_kwargs: Optional[dict[str, Any]] = None, cg_function: str = "scico"):
         """Initialize a :class:`LinearSubproblemSolver` object.
 
         Args:
@@ -167,9 +164,9 @@ class LinearSubproblemSolver(SubproblemSolver):
                 including how to specify a preconditioner.
                 Default values are the same as those of
                 :func:`scico.solver.cg`, except for
-                ``"tol": 1e-4`` and ``"maxiter": 100``.
+                `"tol": 1e-4` and `"maxiter": 100`.
             cg_function: String indicating which CG implementation to
-                use. One of "jax" or "scico"; default "scico".  If
+                use. One of "jax" or "scico"; default "scico". If
                 "scico", uses :func:`scico.solver.cg`. If "jax", uses
                 :func:`jax.scipy.sparse.linalg.cg`. The "jax" option is
                 slower on small-scale problems or problems involving
@@ -201,10 +198,10 @@ class LinearSubproblemSolver(SubproblemSolver):
                     f"LinearSubproblemSolver requires f.A to be a scico.linop.LinearOperator; "
                     f"got {type(admm.f.A)}"
                 )
-            if not isinstance(admm.f, WeightedSquaredL2Loss):  # SquaredL2Loss is subclass
+            if not isinstance(admm.f, SquaredL2Loss):
                 raise ValueError(
-                    f"LinearSubproblemSolver requires f to be a scico.loss.WeightedSquaredL2Loss"
-                    f"or scico.loss.SquaredL2Loss; got {type(admm.f)}"
+                    "LinearSubproblemSolver requires f to be a scico.loss.SquaredL2Loss; "
+                    f"got {type(admm.f)}"
                 )
 
         super().internal_init(admm)
@@ -239,8 +236,8 @@ class LinearSubproblemSolver(SubproblemSolver):
         rhs = snp.zeros(C0.input_shape, C0.input_dtype)
 
         if self.admm.f is not None:
-            ATWy = self.admm.f.A.adj(self.admm.f.W.diagonal * self.admm.f.y)
-            rhs += 2.0 * self.admm.f.scale * ATWy
+            ATWy = self.admm.f.A.adj(self.admm.f.W.diagonal * self.admm.f.y)  # type: ignore
+            rhs += 2.0 * self.admm.f.scale * ATWy  # type: ignore
 
         for rhoi, Ci, zi, ui in zip(
             self.admm.rho_list, self.admm.C_list, self.admm.z_list, self.admm.u_list
@@ -259,7 +256,7 @@ class LinearSubproblemSolver(SubproblemSolver):
         """
         x0 = ensure_on_device(x0)
         rhs = self.compute_rhs()
-        x, self.info = self.cg(self.lhs_op, rhs, x0, **self.cg_kwargs)
+        x, self.info = self.cg(self.lhs_op, rhs, x0, **self.cg_kwargs)  # type: ignore
         return x
 
 
@@ -484,7 +481,7 @@ class ADMM:
 
         # dynamically create itstat_func; see https://stackoverflow.com/questions/24733831
         itstat_return = "return(" + ", ".join(["obj." + attr for attr in itstat_attrib]) + ")"
-        scope = {}
+        scope: dict[str, Callable] = {}
         exec("def itstat_func(obj): " + itstat_return, scope)
 
         # determine itstat options and initialize IterationStats object
@@ -495,8 +492,8 @@ class ADMM:
         }
         if itstat_options:
             default_itstat_options.update(itstat_options)
-        self.itstat_insert_func = default_itstat_options.pop("itstat_func", None)
-        self.itstat_object = IterationStats(**default_itstat_options)
+        self.itstat_insert_func: Callable = default_itstat_options.pop("itstat_func", None)  # type: ignore
+        self.itstat_object = IterationStats(**default_itstat_options)  # type: ignore
 
         if x0 is None:
             input_shape = C_list[0].input_shape
@@ -519,11 +516,11 @@ class ADMM:
             f(\mb{x}) + \sum_{i=1}^N g_i(\mb{z}_i) \;.
 
         Args:
-            x: Point at which to evaluate objective function. If `None`,
+            x: Point at which to evaluate objective function. If ``None``,
                 the objective is  evaluated at the current iterate
                 :code:`self.x`.
             z_list: Point at which to evaluate objective function. If
-                `None`, the objective is evaluated at the current iterate
+                ``None``, the objective is evaluated at the current iterate
                 :code:`self.z_list`.
 
         Returns:
@@ -534,6 +531,7 @@ class ADMM:
         if x is None:
             x = self.x
             z_list = self.z_list
+        assert z_list is not None
         out = 0.0
         if self.f:
             out += self.f(x)
@@ -552,7 +550,7 @@ class ADMM:
 
         Args:
             x: Point at which to evaluate primal residual.
-                If `None`, the primal residual is evaluated at the
+                If ``None``, the primal residual is evaluated at the
                 current iterate :code:`self.x`.
 
         Returns:
@@ -584,7 +582,9 @@ class ADMM:
             out += norm(Ci.adj(zi - ziold)) ** 2
         return snp.sqrt(out)
 
-    def z_init(self, x0: Union[JaxArray, BlockArray]):
+    def z_init(
+        self, x0: Union[JaxArray, BlockArray]
+    ) -> Tuple[List[Union[JaxArray, BlockArray]], List[Union[JaxArray, BlockArray]]]:
         r"""Initialize auxiliary variables :math:`\mb{z}_i`.
 
         Initialized to
@@ -598,11 +598,11 @@ class ADMM:
         Args:
             x0: Initial value of :math:`\mb{x}`.
         """
-        z_list = [Ci(x0) for Ci in self.C_list]
+        z_list: List[Union[JaxArray, BlockArray]] = [Ci(x0) for Ci in self.C_list]
         z_list_old = z_list.copy()
         return z_list, z_list_old
 
-    def u_init(self, x0: Union[JaxArray, BlockArray]):
+    def u_init(self, x0: Union[JaxArray, BlockArray]) -> List[Union[JaxArray, BlockArray]]:
         r"""Initialize scaled Lagrange multipliers :math:`\mb{u}_i`.
 
         Initialized to
@@ -668,7 +668,7 @@ class ADMM:
     ) -> Union[JaxArray, BlockArray]:
         """Run the ADMM algorithm.
 
-        Run the ADMM algorithm for a total of ``self.maxiter`` iterations.
+        Run the ADMM algorithm for a total of `self.maxiter` iterations.
 
         Args:
             callback: An optional callback function, taking an a single

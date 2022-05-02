@@ -2,8 +2,10 @@ numpy>=1.12
 scipy>=0.19.1
 imageio
 matplotlib
-jaxlib==0.1.75
-jax==0.2.26
-flax
-bm3d
-svmbir>=0.2.7
+jaxlib>=0.3.0,<=0.3.5
+jax>=0.3.0,<=0.3.5
+flax>=0.4.0
+bm3d>=3.0.9
+bm4d
+svmbir>=0.2.9
+pyabel>=0.8.5
