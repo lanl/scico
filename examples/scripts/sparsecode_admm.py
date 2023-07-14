@@ -24,7 +24,7 @@ import numpy as np
 import jax
 
 from scico import functional, linop, loss, plot
-from scico.optimize.admm import ADMM, MatrixSubproblemSolver
+from scico.optimize.admm import MatrixSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 
 """
@@ -60,7 +60,7 @@ C_list = [linop.Identity((n)), linop.Identity((n))]
 rho_list = [1.0, 1.0]
 maxiter = 100  # number of ADMM iterations
 
-solver = ADMM(
+solver = MultiBlockADMM(
     f=f,
     g_list=g_list,
     C_list=C_list,

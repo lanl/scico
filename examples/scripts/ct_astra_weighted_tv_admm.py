@@ -30,7 +30,7 @@ from xdesign import Soil, discrete_phantom
 import scico.numpy as snp
 from scico import functional, linop, loss, metric, plot
 from scico.linop.radon_astra import TomographicProjector
-from scico.optimize.admm import ADMM, LinearSubproblemSolver
+from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 
 """
@@ -108,7 +108,7 @@ cg_maxiter = 10  # maximum CG iterations per ADMM iteration
 
 f = loss.SquaredL2Loss(y=y, A=A)
 
-admm_unweighted = ADMM(
+admm_unweighted = MultiBlockADMM(
     f=f,
     g_list=[lambda_unweighted * functional.L21Norm()],
     C_list=[linop.FiniteDifference(x_gt.shape, append=0)],
@@ -143,7 +143,7 @@ lambda_weighted = 5e1
 weights = jax.device_put(counts / Io)
 f = loss.SquaredL2Loss(y=y, A=A, W=linop.Diagonal(weights))
 
-admm_weighted = ADMM(
+admm_weighted = MultiBlockADMM(
     f=f,
     g_list=[lambda_weighted * functional.L21Norm()],
     C_list=[linop.FiniteDifference(x_gt.shape, append=0)],

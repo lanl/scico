@@ -22,7 +22,7 @@ import jax
 import scico.numpy as snp
 from scico import functional, linop, loss, metric, plot, random
 from scico.examples import create_3d_foam_phantom, downsample_volume, tile_volume_slices
-from scico.optimize.admm import ADMM, LinearSubproblemSolver
+from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 
 """
@@ -64,7 +64,7 @@ g = λ * functional.BM4D()
 ρ = 1.0  # ADMM penalty parameter
 maxiter = 10  # number of ADMM iterations
 
-solver = ADMM(
+solver = MultiBlockADMM(
     f=f,
     g_list=[g],
     C_list=[C],

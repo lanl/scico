@@ -32,7 +32,7 @@ from scico.examples import create_conv_sparse_phantom
 from scico.functional import L1MinusL2Norm
 from scico.linop import CircularConvolve, Identity, Sum
 from scico.loss import SquaredL2Loss
-from scico.optimize.admm import ADMM, FBlockCircularConvolveSolver
+from scico.optimize.admm import FBlockCircularConvolveSolver, MultiBlockADMM
 from scico.util import device_info
 
 """
@@ -96,7 +96,7 @@ C0 = Identity(input_shape=x0.shape)
 """
 Initialize ADMM solver.
 """
-solver = ADMM(
+solver = MultiBlockADMM(
     f=f,
     g_list=[g0],
     C_list=[C0],

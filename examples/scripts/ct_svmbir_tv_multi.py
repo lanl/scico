@@ -33,7 +33,7 @@ from scico import functional, linop, metric, plot
 from scico.linop import Diagonal
 from scico.linop.radon_svmbir import SVMBIRSquaredL2Loss, TomographicProjector
 from scico.optimize import PDHG, LinearizedADMM
-from scico.optimize.admm import ADMM, LinearSubproblemSolver
+from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 
 """
@@ -102,7 +102,7 @@ C = linop.FiniteDifference(input_shape=x_gt.shape, append=0)
 """
 Solve via ADMM.
 """
-solve_admm = ADMM(
+solve_admm = MultiBlockADMM(
     f=f,
     g_list=[g],
     C_list=[C],

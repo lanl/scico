@@ -36,7 +36,7 @@ import ray
 import scico.numpy as snp
 from scico import functional, linop, loss, plot
 from scico.examples import downsample_volume, epfl_deconv_data, tile_volume_slices
-from scico.optimize.admm import ADMM, CircularConvolveSolver
+from scico.optimize.admm import CircularConvolveSolver, MultiBlockADMM
 
 """
 Get and preprocess data. We downsample the data for the for purposes of
@@ -125,7 +125,7 @@ def deconvolve_channel(channel):
         display = True
     else:
         display = False
-    solver = ADMM(
+    solver = MultiBlockADMM(
         f=None,
         g_list=[g0, g1, g2],
         C_list=[C0, C1, C2],

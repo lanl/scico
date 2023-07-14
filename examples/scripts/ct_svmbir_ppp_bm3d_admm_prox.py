@@ -48,7 +48,7 @@ from scico.linop.radon_svmbir import (
     SVMBIRSquaredL2Loss,
     TomographicProjector,
 )
-from scico.optimize.admm import ADMM, LinearSubproblemSolver
+from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 
 """
@@ -121,7 +121,7 @@ f_l2loss = SVMBIRSquaredL2Loss(
 )
 g1 = NonNegativeIndicator()
 
-solver_l2loss = ADMM(
+solver_l2loss = MultiBlockADMM(
     f=None,
     g_list=[f_l2loss, g0, g1],
     C_list=[Identity(x_mrf.shape), Identity(x_mrf.shape), Identity(x_mrf.shape)],
@@ -153,7 +153,7 @@ f_extloss = SVMBIRExtendedLoss(
     prox_kwargs={"maxiter": 5, "ctol": 0.0},
 )
 
-solver_extloss = ADMM(
+solver_extloss = MultiBlockADMM(
     f=None,
     g_list=[f_extloss, g0],
     C_list=[Identity(x_mrf.shape), Identity(x_mrf.shape)],

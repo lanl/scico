@@ -19,7 +19,7 @@ from ._admmaux import (
     FBlockCircularConvolveSolver,
     G0BlockCircularConvolveSolver,
 )
-from ._admm import ADMM
+from ._admm import MultiBlockADMM
 
 __all__ = [
     "SubproblemSolver",
@@ -29,7 +29,7 @@ __all__ = [
     "CircularConvolveSolver",
     "FBlockCircularConvolveSolver",
     "G0BlockCircularConvolveSolver",
-    "ADMM",
+    "MultiBlockADMM",
 ]
 
 # Imported items in __all__ appear to originate in top-level linop module

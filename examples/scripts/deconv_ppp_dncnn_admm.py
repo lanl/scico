@@ -22,7 +22,7 @@ from xdesign import Foam, discrete_phantom
 
 import scico.numpy as snp
 from scico import functional, linop, loss, metric, plot, random
-from scico.optimize.admm import ADMM, LinearSubproblemSolver
+from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 
 """
@@ -72,7 +72,7 @@ Set up ADMM solver.
 ρ = 0.2  # ADMM penalty parameter
 maxiter = 10  # number of ADMM iterations
 
-solver = ADMM(
+solver = MultiBlockADMM(
     f=f,
     g_list=[g],
     C_list=[C],

@@ -26,7 +26,7 @@ import scico.numpy as snp
 import scico.random
 from scico import functional, linop, loss, metric, plot
 from scico.data import kodim23
-from scico.optimize.admm import ADMM, LinearSubproblemSolver
+from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 
 """
@@ -109,7 +109,7 @@ g = 1.8e-1 * 6.1e-2 * functional.BM3D(is_rgb=True)
 ρ = 1.8e-1  # ADMM penalty parameter
 maxiter = 12  # number of ADMM iterations
 
-solver = ADMM(
+solver = MultiBlockADMM(
     f=f,
     g_list=[g],
     C_list=[C],

@@ -27,7 +27,7 @@ from xdesign import SiemensStar, discrete_phantom
 import scico.numpy as snp
 import scico.random
 from scico import functional, linop, loss, metric, plot
-from scico.optimize.admm import ADMM, CircularConvolveSolver
+from scico.optimize.admm import CircularConvolveSolver, MultiBlockADMM
 from scico.util import device_info
 
 """
@@ -66,7 +66,7 @@ f = loss.SquaredL2Loss(y=y, A=A)
 # additional inputs.
 g = λ * functional.L21Norm()  # regularization functionals gi
 C = linop.FiniteDifference(x_gt.shape, circular=True)
-solver = ADMM(
+solver = MultiBlockADMM(
     f=f,
     g_list=[g],
     C_list=[C],

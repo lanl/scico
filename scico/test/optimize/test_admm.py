@@ -6,7 +6,7 @@ import pytest
 
 import scico.numpy as snp
 from scico import functional, linop, loss, metric, operator, random
-from scico.optimize import ADMM
+from scico.optimize import MultiBlockADMM
 from scico.optimize.admm import (
     CircularConvolveSolver,
     FBlockCircularConvolveSolver,
@@ -35,7 +35,7 @@ class TestMisc:
         def itstat_func(obj):
             return (obj.itnum, obj.timer.elapsed())
 
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=[g],
             C_list=[C],
@@ -46,7 +46,7 @@ class TestMisc:
         assert len(admm_.itstat_object.fieldname) == 6
         assert snp.sum(admm_.x) == 0.0
 
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=[g],
             C_list=[C],
@@ -65,9 +65,13 @@ class TestMisc:
         assert admm_.test_flag
 
         with pytest.raises(TypeError):
-            admm_ = ADMM(f=f, g_list=[g], C_list=[C], rho_list=[ρ], invalid_keyword_arg=None)
+            admm_ = MultiBlockADMM(
+                f=f, g_list=[g], C_list=[C], rho_list=[ρ], invalid_keyword_arg=None
+            )
 
-        admm_ = ADMM(f=f, g_list=[g], C_list=[C], rho_list=[ρ], maxiter=maxiter, nanstop=True)
+        admm_ = MultiBlockADMM(
+            f=f, g_list=[g], C_list=[C], rho_list=[ρ], maxiter=maxiter, nanstop=True
+        )
         admm_.step()
         admm_.x = admm_.x.at[0].set(np.nan)
         with pytest.raises(ValueError):
@@ -85,7 +89,7 @@ class TestMisc:
         C = linop.Identity(self.y.shape)
 
         with pytest.raises(TypeError):
-            admm_ = ADMM(
+            admm_ = MultiBlockADMM(
                 f=f,
                 g_list=[g],
                 C_list=[C],
@@ -95,7 +99,7 @@ class TestMisc:
             )
 
         with pytest.raises(TypeError):
-            admm_ = ADMM(
+            admm_ = MultiBlockADMM(
                 f=g,
                 g_list=[g],
                 C_list=[C],
@@ -134,7 +138,7 @@ class TestReal:
         g_list = [(self.λ / 2) * functional.SquaredL2Norm()]
         C_list = [linop.MatrixOperator(self.Bmx)]
         rho_list = [ρ]
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=g_list,
             C_list=C_list,
@@ -155,7 +159,7 @@ class TestReal:
         g_list = [(self.λ / 2) * functional.SquaredL2Norm()]
         C_list = [linop.MatrixOperator(self.Bmx)]
         rho_list = [ρ]
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=g_list,
             C_list=C_list,
@@ -176,7 +180,7 @@ class TestReal:
         g_list = [(self.λ / 2) * functional.SquaredL2Norm()]
         C_list = [linop.MatrixOperator(self.Bmx)]
         rho_list = [ρ]
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=g_list,
             C_list=C_list,
@@ -197,7 +201,7 @@ class TestReal:
         g_list = [(self.λ / 2) * functional.SquaredL2Norm()]
         C_list = [linop.MatrixOperator(self.Bmx)]
         rho_list = [ρ]
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=g_list,
             C_list=C_list,
@@ -244,7 +248,7 @@ class TestRealWeighted:
         g_list = [(self.λ / 2) * functional.SquaredL2Norm()]
         C_list = [linop.MatrixOperator(self.Bmx)]
         rho_list = [ρ]
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=g_list,
             C_list=C_list,
@@ -265,7 +269,7 @@ class TestRealWeighted:
         g_list = [(self.λ / 2) * functional.SquaredL2Norm()]
         C_list = [linop.MatrixOperator(self.Bmx)]
         rho_list = [ρ]
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=g_list,
             C_list=C_list,
@@ -307,7 +311,7 @@ class TestComplex:
         g_list = [(self.λ / 2) * functional.SquaredL2Norm()]
         C_list = [linop.MatrixOperator(self.Bmx)]
         rho_list = [ρ]
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=g_list,
             C_list=C_list,
@@ -328,7 +332,7 @@ class TestComplex:
         g_list = [(self.λ / 2) * functional.SquaredL2Norm()]
         C_list = [linop.MatrixOperator(self.Bmx)]
         rho_list = [ρ]
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=g_list,
             C_list=C_list,
@@ -351,7 +355,7 @@ class TestComplex:
         g_list = [(self.λ / 2) * functional.SquaredL2Norm()]
         C_list = [linop.MatrixOperator(self.Bmx)]
         rho_list = [ρ]
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=g_list,
             C_list=C_list,
@@ -387,7 +391,7 @@ class TestCircularConvolveSolve:
         maxiter = 50
         ρ = 1e-1
         rho_list = [ρ]
-        admm_lin = ADMM(
+        admm_lin = MultiBlockADMM(
             f=self.f,
             g_list=self.g_list,
             C_list=self.C_list,
@@ -398,7 +402,7 @@ class TestCircularConvolveSolve:
             subproblem_solver=LinearSubproblemSolver(),
         )
         x_lin = admm_lin.solve()
-        admm_dft = ADMM(
+        admm_dft = MultiBlockADMM(
             f=self.f,
             g_list=self.g_list,
             C_list=self.C_list,
@@ -435,7 +439,7 @@ class TestBlockCircularConvolveSolve:
 
     def test_fblock_init(self):
         with pytest.raises(ValueError):
-            slvr = ADMM(
+            slvr = MultiBlockADMM(
                 f=None,
                 g_list=self.g_list,
                 C_list=self.C_list,
@@ -444,7 +448,7 @@ class TestBlockCircularConvolveSolve:
                 subproblem_solver=FBlockCircularConvolveSolver(),
             )
         with pytest.raises(TypeError):
-            slvr = ADMM(
+            slvr = MultiBlockADMM(
                 f=loss.PoissonLoss(y=self.y),
                 g_list=self.g_list,
                 C_list=self.C_list,
@@ -453,7 +457,7 @@ class TestBlockCircularConvolveSolve:
                 subproblem_solver=FBlockCircularConvolveSolver(),
             )
         with pytest.raises(TypeError):
-            slvr = ADMM(
+            slvr = MultiBlockADMM(
                 f=loss.SquaredL2Loss(y=self.y, A=self.A.A),
                 g_list=self.g_list,
                 C_list=self.C_list,
@@ -464,7 +468,7 @@ class TestBlockCircularConvolveSolve:
 
     def test_g0block_init(self):
         with pytest.raises(ValueError):
-            slvr = ADMM(
+            slvr = MultiBlockADMM(
                 f=self.f,
                 g_list=self.g_list,
                 C_list=self.C_list,
@@ -473,7 +477,7 @@ class TestBlockCircularConvolveSolve:
                 subproblem_solver=G0BlockCircularConvolveSolver(),
             )
         with pytest.raises(TypeError):
-            slvr = ADMM(
+            slvr = MultiBlockADMM(
                 f=functional.ZeroFunctional(),
                 g_list=[loss.PoissonLoss(y=self.y)],
                 C_list=self.C_list,
@@ -482,7 +486,7 @@ class TestBlockCircularConvolveSolve:
                 subproblem_solver=G0BlockCircularConvolveSolver(),
             )
         with pytest.raises(TypeError):
-            slvr = ADMM(
+            slvr = MultiBlockADMM(
                 f=functional.ZeroFunctional(),
                 g_list=[loss.SquaredL2Loss(y=self.y)] + self.g_list,
                 C_list=[self.A.A] + self.C_list,
@@ -495,7 +499,7 @@ class TestBlockCircularConvolveSolve:
         maxiter = 50
         ρ = 1e1
         rho_list = [ρ]
-        admm_lin = ADMM(
+        admm_lin = MultiBlockADMM(
             f=self.f,
             g_list=self.g_list,
             C_list=self.C_list,
@@ -506,7 +510,7 @@ class TestBlockCircularConvolveSolve:
         )
         x_lin = admm_lin.solve()
 
-        admm_dft1 = ADMM(
+        admm_dft1 = MultiBlockADMM(
             f=self.f,
             g_list=self.g_list,
             C_list=self.C_list,
@@ -520,7 +524,7 @@ class TestBlockCircularConvolveSolve:
         assert metric.mse(x_lin, x_dft1) < 1e-9
         assert admm_dft1.subproblem_solver.accuracy <= 1e-6
 
-        admm_dft2 = ADMM(
+        admm_dft2 = MultiBlockADMM(
             f=functional.ZeroFunctional(),
             g_list=[loss.SquaredL2Loss(y=self.y)] + self.g_list,
             C_list=[self.A] + self.C_list,

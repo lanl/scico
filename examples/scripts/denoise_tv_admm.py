@@ -32,7 +32,7 @@ from xdesign import SiemensStar, discrete_phantom
 import scico.numpy as snp
 import scico.random
 from scico import functional, linop, loss, plot
-from scico.optimize.admm import ADMM, LinearSubproblemSolver
+from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 
 """
@@ -63,7 +63,7 @@ g_iso = λ_iso * functional.L21Norm()
 # The append=0 option makes the results of horizontal and vertical finite
 # differences the same shape, which is required for the L21Norm.
 C = linop.FiniteDifference(input_shape=x_gt.shape, append=0)
-solver = ADMM(
+solver = MultiBlockADMM(
     f=f,
     g_list=[g_iso],
     C_list=[C],
@@ -86,7 +86,7 @@ Denoise with anisotropic total variation for comparison.
 λ_aniso = 1.2e0
 g_aniso = λ_aniso * functional.L1Norm()
 
-solver = ADMM(
+solver = MultiBlockADMM(
     f=f,
     g_list=[g_aniso],
     C_list=[C],

@@ -38,7 +38,7 @@ from scico import metric, plot
 from scico.functional import BM3D
 from scico.linop import Diagonal, Identity
 from scico.linop.radon_svmbir import SVMBIRExtendedLoss, TomographicProjector
-from scico.optimize.admm import ADMM, LinearSubproblemSolver
+from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 
 """
@@ -171,7 +171,7 @@ f_extloss_parallel = SVMBIRExtendedLoss(
     prox_kwargs={"maxiter": 5, "ctol": 0.0},
 )
 
-solver_extloss_fan = ADMM(
+solver_extloss_fan = MultiBlockADMM(
     f=None,
     g_list=[f_extloss_fan, g0],
     C_list=[Identity(x_mrf_fan.shape), Identity(x_mrf_fan.shape)],
@@ -181,7 +181,7 @@ solver_extloss_fan = ADMM(
     subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 100}),
     itstat_options={"display": True},
 )
-solver_extloss_parallel = ADMM(
+solver_extloss_parallel = MultiBlockADMM(
     f=None,
     g_list=[f_extloss_parallel, g0],
     C_list=[Identity(x_mrf_parallel.shape), Identity(x_mrf_parallel.shape)],

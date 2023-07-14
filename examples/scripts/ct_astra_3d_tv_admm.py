@@ -30,7 +30,7 @@ from mpl_toolkits.axes_grid1 import make_axes_locatable
 from scico import functional, linop, loss, metric, plot
 from scico.examples import create_tangle_phantom
 from scico.linop.radon_astra import TomographicProjector
-from scico.optimize.admm import ADMM, LinearSubproblemSolver
+from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 
 """
@@ -71,7 +71,7 @@ f = loss.SquaredL2Loss(y=y, A=A)
 
 x0 = A.T(y)
 
-solver = ADMM(
+solver = MultiBlockADMM(
     f=f,
     g_list=[g],
     C_list=[C],

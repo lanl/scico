@@ -31,8 +31,8 @@ from ._admmaux import (
 from ._common import Optimizer
 
 
-class ADMM(Optimizer):
-    r"""Basic Alternating Direction Method of Multipliers (ADMM) algorithm.
+class MultiBlockADMM(Optimizer):
+    r"""Multi-Block Alternating Direction Method of Multipliers (ADMM) algorithm.
 
     |
 
@@ -103,7 +103,7 @@ class ADMM(Optimizer):
         subproblem_solver: Optional[SubproblemSolver] = None,
         **kwargs,
     ):
-        r"""Initialize an :class:`ADMM` object.
+        r"""Initialize a :class:`MultiBlockADMM` object.
 
         Args:
             f: Functional :math:`f` (usually a loss function).

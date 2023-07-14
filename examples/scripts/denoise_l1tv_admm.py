@@ -27,7 +27,7 @@ from xdesign import SiemensStar, discrete_phantom
 import scico.numpy as snp
 from scico import functional, linop, loss, metric, plot
 from scico.examples import spnoise
-from scico.optimize.admm import ADMM, LinearSubproblemSolver
+from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 from scipy.ndimage import median_filter
 
@@ -59,7 +59,7 @@ g_tv = λ * functional.L21Norm()
 # differences the same shape, which is required for the L21Norm.
 C = linop.FiniteDifference(input_shape=x_gt.shape, append=0)
 
-solver = ADMM(
+solver = MultiBlockADMM(
     f=None,
     g_list=[g_loss, g_tv],
     C_list=[linop.Identity(input_shape=y.shape), C],

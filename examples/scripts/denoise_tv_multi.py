@@ -28,7 +28,7 @@ import scico.numpy as snp
 import scico.random
 from scico import functional, linop, loss, plot
 from scico.optimize import PDHG, LinearizedADMM, ProximalADMM
-from scico.optimize.admm import ADMM, LinearSubproblemSolver
+from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 
 """
@@ -70,7 +70,7 @@ but it is worth noting that this difference becomes negligible when
 just-in-time compilation is disabled (e.g. via the JAX_DISABLE_JIT
 environment variable).
 """
-solver_admm = ADMM(
+solver_admm = MultiBlockADMM(
     f=f,
     g_list=[g],
     C_list=[C],
@@ -86,7 +86,7 @@ solver_admm.solve();  # fmt: skip
 """
 Solve via ADMM with a maximum of 2 CG iterations.
 """
-solver_admm = ADMM(
+solver_admm = MultiBlockADMM(
     f=f,
     g_list=[g],
     C_list=[C],

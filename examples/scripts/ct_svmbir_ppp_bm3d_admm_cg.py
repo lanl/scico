@@ -34,7 +34,7 @@ from scico import metric, plot
 from scico.functional import BM3D, NonNegativeIndicator
 from scico.linop import Diagonal, Identity
 from scico.linop.radon_svmbir import SVMBIRSquaredL2Loss, TomographicProjector
-from scico.optimize.admm import ADMM, LinearSubproblemSolver
+from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 
 """
@@ -97,7 +97,7 @@ f = SVMBIRSquaredL2Loss(y=y, A=A, W=Diagonal(weights), scale=0.5)
 g0 = σ * ρ * BM3D()
 g1 = NonNegativeIndicator()
 
-solver = ADMM(
+solver = MultiBlockADMM(
     f=f,
     g_list=[g0, g1],
     C_list=[Identity(x_mrf.shape), Identity(x_mrf.shape)],
