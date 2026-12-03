@@ -17,7 +17,9 @@ functions unique to SCICO in :mod:`.util`.
 
 import sys
 from functools import partial
-from typing import TYPE_CHECKING, Any, Union
+from typing import TYPE_CHECKING
+from typing import Any as _Any
+from typing import Union as _Union
 
 import numpy as np
 
@@ -60,7 +62,7 @@ _wrappers.wrap_recursively(vars(), mathematical_functions, _wrappers.map_func_ov
 _wrappers.wrap_recursively(vars(), reduction_functions, _wrappers.add_full_reduction)
 
 
-def ravel(ba: Union[Array | BlockArray]) -> Array:
+def ravel(ba: _Union[Array | BlockArray]) -> Array:
     """Completely flatten a :class:`BlockArray` into a single ``Array``.
 
     When called on an ``Array``, flattens the array.
@@ -83,7 +85,7 @@ _wrappers.wrap_recursively(
 )
 
 # clean up
-del np, jnp, _wrappers
+del np, jnp, _wrappers, partial, sys
 
 
 if TYPE_CHECKING:
@@ -92,4 +94,9 @@ if TYPE_CHECKING:
     # follow. Without this declaration every reference to one of them is
     # reported as a missing module attribute. Defined only for type checkers, so
     # attribute errors at run time are unaffected.
-    def __getattr__(name: str) -> Any: ...
+    def __getattr__(name: str) -> _Any: ...
+
+
+# Deleted after the block above rather than with the other names, since the `if`
+# statement itself refers to TYPE_CHECKING at run time.
+del TYPE_CHECKING

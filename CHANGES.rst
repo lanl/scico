@@ -29,6 +29,9 @@ Version 0.0.8   (unreleased)
 • Type alias ``typing.DType`` is now an alias of ``jax.typing.DTypeLike``
   rather than a union of the ``jax.numpy`` scalar types, which was not
   valid as a type annotation.
+• Names that the ``numpy`` and ``scipy.special`` modules inadvertently
+  exported through their own imports, such as ``numpy.partial`` and
+  ``scipy.special.Tuple``, are no longer present in those namespaces.
 • Various bug fixes and minor improvements.
 
 
