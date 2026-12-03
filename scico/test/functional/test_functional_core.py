@@ -214,8 +214,13 @@ class TestBlockArrayEval:
         functional.SetDistance,
         functional.SquaredSetDistance,
     ]
+    # Iterate over __all__ rather than __dict__ so that lazily resolved
+    # functionals are included. None is currently affected, since BM3D, BM4D and
+    # DnCNN all have has_eval False and so are excluded below in any case, but
+    # __dict__ omits anything the module __getattr__ has not yet resolved.
     to_check = []
-    for name, cls in functional.__dict__.items():
+    for name in functional.__all__:
+        cls = getattr(functional, name)
         if isinstance(cls, type):
             if issubclass(cls, functional.Functional):
                 if cls not in ignore and cls.has_eval is True:
