@@ -140,3 +140,6 @@ dmypy.json
 
 # macos files
 *.DS_Store
+
+# asv (airspeed velocity) benchmark environments, results and html
+.asv/
