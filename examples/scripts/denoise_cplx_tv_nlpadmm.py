@@ -39,7 +39,6 @@ components of the complex image.
 
 import komplot as kplt
 from mpl_toolkits.axes_grid1 import make_axes_locatable
-from xdesign import SiemensStar, discrete_phantom
 
 import scico.numpy as snp
 import scico.random
@@ -47,6 +46,7 @@ from scico import function, functional, linop, loss, metric, operator
 from scico.examples import phase_diff
 from scico.optimize import NonLinearPADMM, ProximalADMM
 from scico.util import device_info
+from scico.xdesign import SiemensStar, discrete_phantom
 
 """
 Create a ground truth image.
