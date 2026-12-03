@@ -1,14 +1,24 @@
 import re
-from inspect import getmembers, isfunction
+from inspect import getmembers, isroutine
 
 # Rewrite module names for certain functions imported into scico.numpy so that they are
 # included in the docs for that module. While a bit messy to do so here rather than in a
 # function run via app.connect, it is necessary (for some yet to be identified reason)
 # to do it here to ensure that the relevant API docs include a table of functions.
+#
+# The selector must be isroutine rather than isfunction: most of jax.numpy consists of
+# jaxlib PjitFunction objects rather than Python functions, and a few names are numpy
+# dispatchers, none of which isfunction recognizes. Those were silently omitted from the
+# scico.numpy docs, since autosummary lists a member only when its __module__ matches the
+# module being documented. isroutine is also the test sphinx itself applies in deciding
+# whether a member is documented as a function, so it selects exactly those members that
+# rewriting __module__ actually brings into the table; it does not match the few remaining
+# ufunc and custom_jvp objects, which sphinx documents as attributes instead. Naming the
+# jaxlib types directly would be no more complete and would not survive their renaming.
 import scico.numpy
 
 for module in (scico.numpy, scico.numpy.fft, scico.numpy.linalg, scico.numpy.testing):
-    for _, f in getmembers(module, isfunction):
+    for _, f in getmembers(module, isroutine):
         # Rewrite module name so that function is included in docs
         f.__module__ = module.__name__
         f.__doc__ = re.sub(

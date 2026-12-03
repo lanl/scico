@@ -1,10 +1,11 @@
 import re
-from inspect import getmembers, isfunction
+from inspect import getmembers, isroutine
 
-# Similar processing for scico.scipy
+# Similar processing for scico.scipy. See the comment in 80-scico_numpy.py for why the
+# selector is isroutine rather than isfunction.
 import scico.scipy
 
-ssp_func = getmembers(scico.scipy.special, isfunction)
+ssp_func = getmembers(scico.scipy.special, isroutine)
 for _, f in ssp_func:
     if f.__module__[0:11] == "scico.scipy" or f.__module__[0:14] == "jax._src.scipy":
         # Rewrite module name so that function is included in docs
