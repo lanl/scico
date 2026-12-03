@@ -10,6 +10,7 @@ rootpath = os.path.realpath(os.path.join(confpath, "..", ".."))
 sys.path.append(rootpath)
 
 from docsutil import (
+    JaxFunctionDocumenter,
     insert_inheritance_diagram,
     insert_type_params,
     package_classes,
@@ -145,6 +146,10 @@ def process_docstring(app, what, name, obj, options, lines):
 
 
 def setup(app):
+    # Replaces the default function documenter, which it subclasses, so that the jax
+    # callables that are not Python functions are documented as functions rather than as
+    # module attributes.
+    app.add_autodocumenter(JaxFunctionDocumenter, override=True)
     app.connect("builder-inited", class_inherit_diagrams)
     app.connect("builder-inited", jax_type_params)
     app.connect("autodoc-process-docstring", process_docstring)

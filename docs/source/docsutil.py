@@ -8,6 +8,7 @@
 
 """Utilities for building docs."""
 
+import functools
 import importlib
 import inspect
 import os
@@ -15,6 +16,8 @@ import pkgutil
 import sys
 from glob import glob
 from runpy import run_path
+
+from sphinx.ext.autodoc import FunctionDocumenter, ModuleDocumenter
 
 
 def run_conf_files(vardict=None, path=None):
@@ -282,3 +285,61 @@ def insert_type_params(*objects):
         for namespace in namespaces:
             for type_param in type_params:
                 namespace.setdefault(type_param.__name__, type_param)
+
+
+@functools.cache
+def jax_function_types():
+    """Get the types of jax callables that are not Python functions.
+
+    Returns:
+        A tuple of types, suitable as the second argument of
+        :func:`isinstance`.
+    """
+    import jax
+    import jax.numpy as jnp
+
+    return (jnp.ufunc, jax.custom_jvp)
+
+
+def is_function_like(obj):
+    """Determine whether an object should be documented as a function.
+
+    Includes the jax callables that are not Python functions, for which
+    see :class:`JaxFunctionDocumenter`, as well as everything
+    :func:`inspect.isroutine` accepts, which is the test sphinx itself
+    applies to a plain callable.
+
+    Args:
+        obj: Object to test.
+
+    Returns:
+        ``True`` if the object should be documented as a function.
+    """
+    return inspect.isroutine(obj) or isinstance(obj, jax_function_types())
+
+
+class JaxFunctionDocumenter(FunctionDocumenter):
+    """Document jax callables that are not Python functions as functions.
+
+    A few of the callables that scico re-exports from jax are not Python
+    functions: :mod:`jax.numpy` provides three of the bitwise operators
+    as :class:`jax.numpy.ufunc` objects, and :mod:`jax.scipy.special`
+    provides ``expi``, ``poch`` and ``sici`` as :class:`jax.custom_jvp`
+    objects. Each of them has a name, a docstring and a signature that
+    :func:`inspect.signature` resolves, and the distinction is not
+    visible to a user calling them, but
+    :class:`~sphinx.ext.autodoc.FunctionDocumenter` does not recognize
+    them, with the result that autodoc documents them as module
+    attributes and autosummary omits them from the table of functions.
+    This subclass claims them so that they are documented in the same
+    way as every other function in those modules.
+
+    Registered in place of the default function documenter, which it is
+    otherwise identical to, in the ``setup`` function in ``conf.py``.
+    """
+
+    @classmethod
+    def can_document_member(cls, member, membername, isattr, parent):
+        if super().can_document_member(member, membername, isattr, parent):
+            return True
+        return isinstance(member, jax_function_types()) and isinstance(parent, ModuleDocumenter)
