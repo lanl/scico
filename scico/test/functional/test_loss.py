@@ -94,6 +94,31 @@ class TestLoss:
         np.testing.assert_allclose(1e1 * ga, gb)
         np.testing.assert_allclose(gb, gc)
 
+    def test_squared_l2_grad_after_set_scale(self):
+        # The gradient is compiled on first use, capturing the scale at that
+        # point, so set_scale has to reconstruct it. Without that, grad
+        # silently returns the gradient of the loss as it was before the
+        # call. Evaluating the gradient before set_scale is what makes this
+        # test meaningful.
+        L = loss.SquaredL2Loss(y=self.y)
+        g0 = L.grad(self.v)
+        L.set_scale(4e0 * L.scale)
+        np.testing.assert_allclose(4e0 * g0, L.grad(self.v))
+
+    def test_squared_l2_grad_scaled_copy_after_eval(self):
+        # __mul__ and __truediv__ copy the loss, and the copy's gradient must
+        # be bound to the copy rather than to the original. Again, the
+        # original's gradient is evaluated first, so that it is already
+        # compiled when the copies are made.
+        L = loss.SquaredL2Loss(y=self.y)
+        g0 = L.grad(self.v)
+        Lm = 3e0 * L
+        Ld = L / 2e0
+        np.testing.assert_allclose(3e0 * g0, Lm.grad(self.v))
+        np.testing.assert_allclose(g0 / 2e0, Ld.grad(self.v))
+        # The original is unaffected by either.
+        np.testing.assert_allclose(g0, L.grad(self.v))
+
     def test_weighted_squared_l2(self):
         L = loss.SquaredL2Loss(y=self.y, A=self.Ao, W=self.W)
         assert L.has_eval
