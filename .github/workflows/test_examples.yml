@@ -11,6 +11,12 @@ on:
   # Allow this workflow to be run manually from the Actions tab
   workflow_dispatch:
 
+# Cancel any run of this workflow still in progress for the same branch or
+# pull request, since its result has been superseded
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -31,7 +37,7 @@ jobs:
         with:
             miniforge-version: latest
             activate-environment: test-env
-            python-version: "3.12"
+            python-version: "3.14"
       # Configure conda environment cache
       - name: Set up conda environment cache
         uses: actions/cache@v6
