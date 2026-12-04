@@ -13,7 +13,7 @@ functions have been extended to automatically map over block array
 blocks as described in :ref:`numpy_functions_blockarray`.
 """
 
-from typing import Tuple
+from typing import Tuple as _Tuple
 
 import jax.scipy.special as js
 
@@ -26,7 +26,7 @@ _wrappers.add_attributes(
 )
 
 # wrap select functions
-functions: Tuple[str, ...] = (
+functions: _Tuple[str, ...] = (
     "betainc",
     "entr",
     "erf",
