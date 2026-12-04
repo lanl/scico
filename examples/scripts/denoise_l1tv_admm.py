@@ -21,13 +21,13 @@ operator, and $\mathbf{x}$ is the denoised image.
 """
 
 import komplot as kplt
-from xdesign import SiemensStar, discrete_phantom
 
 import scico.numpy as snp
 from scico import functional, linop, loss, metric
 from scico.examples import spnoise
 from scico.optimize.admm import ADMM, LinearSubproblemSolver
 from scico.util import device_info
+from scico.xdesign import SiemensStar, discrete_phantom
 from scipy.ndimage import median_filter
 
 """

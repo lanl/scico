@@ -88,7 +88,6 @@ jobs:
           pip install "bm3d>=4.0.0"
           pip install "ray[tune]>=2.44"
           pip install hyperopt
-          pip install "setuptools<82.0.0"  # workaround for hyperopt 0.2.7
           pip install pydantic
           pip install "orbax-checkpoint>=0.5.0"
           pip install jaxdecomp
@@ -119,7 +118,7 @@ jobs:
       - name: Run doc tests
         if: matrix.group == 1
         run: |
-          pytest --ignore-glob="*test_*.py" --ignore=scico/linop/xray --doctest-modules scico
+          pytest --ignore-glob="*test_*.py" --ignore=scico/linop/xray --ignore=scico/xdesign.py --doctest-modules scico
           pytest --doctest-glob="*.rst" docs
 
   coverage:
