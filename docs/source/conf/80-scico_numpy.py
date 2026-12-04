@@ -1,7 +1,7 @@
 import re
 from inspect import getmembers
 
-from docsutil import is_function_like
+from docsutil import is_function_like, wrap_jax_callables
 
 # Rewrite module names for certain functions imported into scico.numpy so that they are
 # included in the docs for that module. While a bit messy to do so here rather than in a
@@ -13,11 +13,14 @@ from docsutil import is_function_like
 # or jax ufuncs. Those were silently omitted from the scico.numpy docs, since autosummary
 # lists a member only when its __module__ matches the module being documented, and an
 # omitted member produces no diagnostic. is_function_like selects everything sphinx
-# documents as a function, including the jax callables claimed by JaxFunctionDocumenter,
+# documents as a function, including the jax callables wrapped by wrap_jax_callables,
 # so it matches the set that rewriting __module__ actually brings into the table.
 import scico.numpy
 
 for module in (scico.numpy, scico.numpy.fft, scico.numpy.linalg, scico.numpy.testing):
+    # Must precede the loop below so that the docstring rewriting is applied to the
+    # wrappers rather than to the jax callables they replace.
+    wrap_jax_callables(module)
     for _, f in getmembers(module, is_function_like):
         # Rewrite module name so that function is included in docs
         f.__module__ = module.__name__

@@ -17,8 +17,6 @@ import sys
 from glob import glob
 from runpy import run_path
 
-from sphinx.ext.autodoc import FunctionDocumenter, ModuleDocumenter
-
 
 def run_conf_files(vardict=None, path=None):
     """Execute Python files in conf directory.
@@ -305,7 +303,7 @@ def is_function_like(obj):
     """Determine whether an object should be documented as a function.
 
     Includes the jax callables that are not Python functions, for which
-    see :class:`JaxFunctionDocumenter`, as well as everything
+    see :func:`wrap_jax_callables`, as well as everything
     :func:`inspect.isroutine` accepts, which is the test sphinx itself
     applies to a plain callable.
 
@@ -318,28 +316,54 @@ def is_function_like(obj):
     return inspect.isroutine(obj) or isinstance(obj, jax_function_types())
 
 
-class JaxFunctionDocumenter(FunctionDocumenter):
-    """Document jax callables that are not Python functions as functions.
+def wrap_jax_callables(module):
+    """Make the jax callables in a module documentable as functions.
 
     A few of the callables that scico re-exports from jax are not Python
-    functions: :mod:`jax.numpy` provides three of the bitwise operators
+    functions: :mod:`jax.numpy` provides some of the bitwise operators
     as :class:`jax.numpy.ufunc` objects, and :mod:`jax.scipy.special`
     provides ``expi``, ``poch`` and ``sici`` as :class:`jax.custom_jvp`
     objects. Each of them has a name, a docstring and a signature that
-    :func:`inspect.signature` resolves, and the distinction is not
-    visible to a user calling them, but
-    :class:`~sphinx.ext.autodoc.FunctionDocumenter` does not recognize
-    them, with the result that autodoc documents them as module
-    attributes and autosummary omits them from the table of functions.
-    This subclass claims them so that they are documented in the same
-    way as every other function in those modules.
+    :func:`inspect.signature` resolves, and the distinction is invisible
+    to a user calling them, but sphinx decides whether to document a
+    module member as a function with :func:`inspect.isroutine`, which
+    none of them satisfies. The consequence is that they are documented
+    as module data, or omitted altogether, and left out of the
+    autosummary table of functions.
 
-    Registered in place of the default function documenter, which it is
-    otherwise identical to, in the ``setup`` function in ``conf.py``.
+    Each is therefore replaced, in the module's namespace, by a plain
+    Python function that forwards to it and carries its name, docstring
+    and signature, which every version of sphinx documents in the same
+    way as the rest of the module. The replacement affects only the
+    documentation build, in which this is called from the configuration
+    files in ``docs/source/conf``; nothing is changed in the installed
+    package.
+
+    An earlier approach, a :class:`sphinx.ext.autodoc.FunctionDocumenter`
+    subclass registered with ``app.add_autodocumenter``, stopped working
+    in sphinx 9, which reads the documenter registry only in the autodoc
+    module it retains for backwards compatibility.
+
+    Args:
+        module: Module whose namespace is to be rewritten.
+
+    Returns:
+        A list of the names that were replaced.
     """
+    wrapped = []
+    for name, obj in inspect.getmembers(module, lambda o: isinstance(o, jax_function_types())):
 
-    @classmethod
-    def can_document_member(cls, member, membername, isattr, parent):
-        if super().can_document_member(member, membername, isattr, parent):
-            return True
-        return isinstance(member, jax_function_types()) and isinstance(parent, ModuleDocumenter)
+        def forward(*args, _callable=obj, **kwargs):
+            return _callable(*args, **kwargs)
+
+        forward.__name__ = name
+        forward.__qualname__ = name
+        forward.__module__ = module.__name__
+        forward.__doc__ = obj.__doc__
+        try:
+            forward.__signature__ = inspect.signature(obj)  # type: ignore[attr-defined]
+        except (TypeError, ValueError):  # pragma: no cover
+            pass
+        setattr(module, name, forward)
+        wrapped.append(name)
+    return wrapped
