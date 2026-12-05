@@ -23,6 +23,12 @@ Version 0.0.8   (unreleased)
 • New functions ``flax.examples.list_data_cache`` and
   ``flax.examples.clear_data_cache`` for inspecting and deleting cached
   example script training data.
+• Generate at least as many example script training images as requested,
+  rather than reducing the number to a multiple of the device count after
+  generating it.
+• Generate the training and testing partitions of the example script
+  training data separately, so that the content of each depends only on
+  the number of images requested for it.
 • Various bug fixes and minor improvements.
 
 
