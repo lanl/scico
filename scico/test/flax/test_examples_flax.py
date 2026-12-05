@@ -1,12 +1,17 @@
+import json
 import os
 import tempfile
 
 import numpy as np
 
+import jax
+
 import pytest
 
 from scico import random
+from scico.flax.examples import examples as examples_module
 from scico.flax.examples.data_generation import (
+    device_count_multiple,
     distributed_data_generation,
     generate_blur_data,
     generate_ct_data,
@@ -26,9 +31,17 @@ from scico.flax.examples.data_preprocessing import (
     rotation90,
 )
 from scico.flax.examples.examples import (
+    TEST_SEED_OFFSET,
+    clear_data_cache,
+    data_cache_key,
     get_cache_path,
+    get_data_cache_dir,
+    list_data_cache,
+    load_blur_data,
+    load_ct_data,
     runtime_error_array,
     runtime_error_scalar,
+    write_data_cache_params,
 )
 from scico.flax.examples.typed_dict import ConfigImageSetDict
 from scico.typing import Shape
@@ -93,6 +106,29 @@ def test_ct_data_generation():
     assert fbp.shape == (nimg, N, N, 1)
 
 
+@pytest.mark.skipif(
+    not have_ray or not have_xdesign,
+    reason="ray or xdesign package not installed",
+)
+@pytest.mark.parametrize("nimg", [1, 3, 8, 9])
+def test_ct_data_generation_count(nimg):
+    # At least the requested number of images must be generated, whether or not that number
+    # is a multiple of the device count, and the number generated must be a multiple of it,
+    # as required by the sharding of the parallel path.
+    N = 32
+    nproj = 45
+
+    def random_img_gen(seed, size, ndata):
+        np.random.seed(seed)
+        return np.random.randn(ndata, size, size, 1)
+
+    img, sino, fbp = generate_ct_data(nimg, N, nproj, imgfunc=random_img_gen)
+    assert img.shape[0] >= nimg
+    assert img.shape[0] % jax.device_count() == 0
+    assert sino.shape[0] == img.shape[0]
+    assert fbp.shape[0] == img.shape[0]
+
+
 @pytest.mark.skipif(not have_ray or not have_xdesign, reason="ray or xdesign package not installed")
 def test_blur_data_generation():
     N = 32
@@ -108,6 +144,24 @@ def test_blur_data_generation():
     img, blurn = generate_blur_data(nimg, N, blur_kernel, noise_sigma=0.01, imgfunc=random_img_gen)
     assert img.shape == (nimg, N, N, 1)
     assert blurn.shape == (nimg, N, N, 1)
+
+
+@pytest.mark.skipif(not have_ray or not have_xdesign, reason="ray or xdesign package not installed")
+@pytest.mark.parametrize("nimg", [1, 3, 8, 9])
+def test_blur_data_generation_count(nimg):
+    # As for the CT data: at least the number requested, and a multiple of the device count.
+    N = 32
+    n = 3
+    blur_kernel = np.ones((n, n)) / (n * n)
+
+    def random_img_gen(seed, size, ndata):
+        np.random.seed(seed)
+        return np.random.randn(ndata, size, size, 1)
+
+    img, blurn = generate_blur_data(nimg, N, blur_kernel, 0.01, imgfunc=random_img_gen)
+    assert img.shape[0] >= nimg
+    assert img.shape[0] % jax.device_count() == 0
+    assert blurn.shape[0] == img.shape[0]
 
 
 def test_rotation90():
@@ -339,3 +393,345 @@ def test_cache_path():
     else:
         assert cache_path_ == cache_path
         assert cache_path_display == cache_path
+
+
+def test_data_cache_key_type_distinction():
+    # Values of distinct type that have the same string form must not be
+    # conflated, in particular bool and int, since bool is an int subclass.
+    keys = [
+        data_cache_key({"a": True}),
+        data_cache_key({"a": 1}),
+        data_cache_key({"a": 1.0}),
+        data_cache_key({"a": "1"}),
+        data_cache_key({"a": None}),
+    ]
+    assert len(set(keys)) == len(keys)
+
+
+def test_data_cache_key_param_order():
+    # The key must not depend on the order in which parameters are specified.
+    assert data_cache_key({"size": 32, "nproj": 45}) == data_cache_key({"nproj": 45, "size": 32})
+
+
+def test_data_cache_key_param_change():
+    base = {"size": 32, "nproj": 45, "noise": 0.1, "flag": False, "tag": None}
+    key = data_cache_key(base)
+    for name, value in (
+        ("size", 64),
+        ("nproj", 60),
+        ("noise", 0.2),
+        ("flag", True),
+        ("tag", "variant"),
+    ):
+        changed = dict(base, **{name: value})
+        assert data_cache_key(changed) != key
+    # An additional parameter must also change the key.
+    assert data_cache_key(dict(base, extra=1)) != key
+
+
+def test_data_cache_key_length():
+    assert len(data_cache_key({"size": 32})) == 10
+    assert len(data_cache_key({"size": 32}, length=6)) == 6
+
+
+def test_data_cache_key_array_precision():
+    # The same kernel constructed at different floating point precisions must
+    # yield the same key, as relied upon by the deconvolution example scripts.
+    n = 3
+    kernel64 = np.ones((n, n)) / (n * n)
+    kernel32 = np.ones((n, n), dtype=np.float32) / (n * n)
+    assert kernel64.dtype != kernel32.dtype
+    assert data_cache_key({"kernel": kernel64}) == data_cache_key({"kernel": kernel32})
+
+
+def test_data_cache_key_array_value():
+    n = 3
+    kernel = np.ones((n, n), dtype=np.float32) / (n * n)
+    assert data_cache_key({"kernel": kernel}) != data_cache_key({"kernel": 2.0 * kernel})
+    assert data_cache_key({"kernel": kernel}) != data_cache_key({"kernel": kernel.reshape(-1)})
+    assert data_cache_key({"kernel": kernel}) != data_cache_key(
+        {"kernel": np.ones((n + 2, n + 2), dtype=np.float32) / (n + 2) ** 2}
+    )
+
+
+def test_data_cache_key_callable():
+    assert data_cache_key({"f": np.sqrt}) != data_cache_key({"f": np.square})
+    assert data_cache_key({"f": np.sqrt}) == data_cache_key({"f": np.sqrt})
+    assert data_cache_key({"f": np.sqrt}) != data_cache_key({"f": None})
+
+
+def test_data_cache_key_sequence():
+    assert data_cache_key({"stride": (2, 3)}) != data_cache_key({"stride": (3, 2)})
+    assert data_cache_key({"stride": (2, 3)}) == data_cache_key({"stride": [2, 3]})
+    assert data_cache_key({"stride": (2, 3)}) != data_cache_key({"stride": 2})
+
+
+def test_get_data_cache_dir():
+    temp_dir = tempfile.TemporaryDirectory()
+    params = {"size": 32, "nproj": 45}
+    data_dir, data_dir_display = get_data_cache_dir("ct_foam2", params, temp_dir.name)
+    assert data_dir == os.path.join(temp_dir.name, "ct_foam2", data_cache_key(params))
+    assert data_dir_display == data_dir
+    # A change of parameters must select a different directory.
+    other_dir, _ = get_data_cache_dir("ct_foam2", {"size": 64, "nproj": 45}, temp_dir.name)
+    assert other_dir != data_dir
+    assert os.path.dirname(other_dir) == os.path.dirname(data_dir)
+
+
+def test_get_data_cache_dir_default_path():
+    data_dir, data_dir_display = get_data_cache_dir("ct_foam2", {"size": 32})
+    assert data_dir_display.startswith("~/.cache/scico/examples/data/ct_foam2")
+    assert not data_dir.startswith("~")
+
+
+def make_data_cache_entry(cache_path, family, params):
+    """Create a cache entry with the specified family and parameters."""
+    data_dir, _ = get_data_cache_dir(family, params, cache_path)
+    os.makedirs(data_dir)
+    for name in ("train.npz", "test.npz"):
+        np.savez(os.path.join(data_dir, name), img=np.zeros((2, 4, 4, 1), dtype=np.float32))
+    write_data_cache_params(data_dir, params)
+    return data_dir
+
+
+def test_write_data_cache_params():
+    temp_dir = tempfile.TemporaryDirectory()
+    params = {"size": 32, "noise": 0.1, "flag": True, "f": np.sqrt}
+    data_dir = make_data_cache_entry(temp_dir.name, "ct_foam2", params)
+    with open(os.path.join(data_dir, "params.json")) as f:
+        record = json.load(f)
+    assert sorted(record.keys()) == sorted(params.keys())
+    assert record["size"] == "int:32"
+    assert record["flag"] == "bool:True"
+    assert record["f"].startswith("callable:")
+
+
+def test_list_data_cache():
+    temp_dir = tempfile.TemporaryDirectory()
+    assert list_data_cache(temp_dir.name) == []
+    make_data_cache_entry(temp_dir.name, "ct_foam2", {"size": 32, "nproj": 45})
+    make_data_cache_entry(temp_dir.name, "ct_foam2", {"size": 32, "nproj": 60})
+    make_data_cache_entry(temp_dir.name, "dn_bsds", {"size": 40})
+    listed = list_data_cache(temp_dir.name)
+    assert len(listed) == 3
+    assert [family for family, _, _ in listed] == ["ct_foam2", "ct_foam2", "dn_bsds"]
+    assert all(size > 0 for _, _, size in listed)
+
+
+def test_list_data_cache_ignores_other_content():
+    # Cache path content that is not a data cache entry must not be listed. The
+    # downloaded source image data is the case that matters.
+    temp_dir = tempfile.TemporaryDirectory()
+    bsds_path = os.path.join(temp_dir.name, "BSDS")
+    os.makedirs(bsds_path)
+    np.savez(os.path.join(bsds_path, "bsds500.npz"), imgstr=np.zeros((1, 4, 4, 3)))
+    with open(os.path.join(temp_dir.name, "stray.npz"), "w") as f:
+        f.write("not a cache entry")
+    assert list_data_cache(temp_dir.name) == []
+
+
+def test_clear_data_cache():
+    temp_dir = tempfile.TemporaryDirectory()
+    make_data_cache_entry(temp_dir.name, "ct_foam2", {"size": 32, "nproj": 45})
+    make_data_cache_entry(temp_dir.name, "ct_foam2", {"size": 32, "nproj": 60})
+    make_data_cache_entry(temp_dir.name, "dn_bsds", {"size": 40})
+    bsds_path = os.path.join(temp_dir.name, "BSDS")
+    os.makedirs(bsds_path)
+    bsds_file = os.path.join(bsds_path, "bsds500.npz")
+    np.savez(bsds_file, imgstr=np.zeros((1, 4, 4, 3)))
+
+    removed = clear_data_cache(family="ct_foam2", cache_path=temp_dir.name)
+    assert len(removed) == 2
+    # An emptied family directory should not be left behind.
+    assert not os.path.isdir(os.path.join(temp_dir.name, "ct_foam2"))
+    assert [family for family, _, _ in list_data_cache(temp_dir.name)] == ["dn_bsds"]
+
+    removed = clear_data_cache(cache_path=temp_dir.name)
+    assert len(removed) == 1
+    assert list_data_cache(temp_dir.name) == []
+    # The downloaded source image data must never be deleted.
+    assert os.path.isfile(bsds_file)
+
+
+def test_clear_data_cache_key():
+    temp_dir = tempfile.TemporaryDirectory()
+    params = {"size": 32, "nproj": 45}
+    make_data_cache_entry(temp_dir.name, "ct_foam2", params)
+    make_data_cache_entry(temp_dir.name, "ct_foam2", {"size": 32, "nproj": 60})
+    removed = clear_data_cache(key=data_cache_key(params), cache_path=temp_dir.name)
+    assert len(removed) == 1
+    remaining = list_data_cache(temp_dir.name)
+    assert len(remaining) == 1
+    assert remaining[0][1] != data_cache_key(params)
+
+
+def test_clear_data_cache_no_match():
+    temp_dir = tempfile.TemporaryDirectory()
+    make_data_cache_entry(temp_dir.name, "ct_foam2", {"size": 32, "nproj": 45})
+    assert clear_data_cache(family="dn_bsds", cache_path=temp_dir.name) == []
+    assert clear_data_cache(key="0123456789", cache_path=temp_dir.name) == []
+    assert len(list_data_cache(temp_dir.name)) == 1
+
+
+def test_device_count_multiple():
+    nproc = jax.device_count()
+    assert device_count_multiple(0) == 0
+    assert device_count_multiple(1) == nproc
+    assert device_count_multiple(nproc) == nproc
+    assert device_count_multiple(nproc + 1) == 2 * nproc
+    for nimg in range(1, 4 * nproc):
+        rounded = device_count_multiple(nimg)
+        assert rounded >= nimg
+        assert rounded % nproc == 0
+        assert rounded - nimg < nproc
+
+
+# Surplus returned by the generator stubs below, over the number of images requested of
+# them. generate_ct_data and generate_blur_data generate a multiple of the device count, so
+# any value is possible here; a fixed one keeps these tests independent of the device count
+# of the process running them, which is 1 rather than 8, the module's XLA_FLAGS assignment
+# coming too late to take effect.
+STUB_SURPLUS = 3
+
+# Default seeds of load_ct_data and load_blur_data respectively.
+CT_SEED = 1234
+BLUR_SEED = 4321
+
+
+def stub_images(nimg, size, channels=1):
+    """Build images whose values identify the generated set and the position within it.
+
+    The value of every pixel of image `i` of a set generated for `nimg` images is
+    ``1000 * nimg + i``, so that two sets generated for different numbers of images are
+    distinguishable, as are the images within a set.
+    """
+    total = nimg + STUB_SURPLUS
+    index = np.arange(total, dtype=np.float32).reshape((total, 1, 1, 1))
+    return np.zeros((total, size, size, channels), dtype=np.float32) + 1000 * nimg + index
+
+
+def fake_ct_generator(calls, nproj=45, det=19):
+    """Build a stand-in for generate_ct_data that honours its image count contract."""
+
+    def generate(nimg, size, nproj_=nproj, imgfunc=None, seed=0, verbose=False):
+        calls.append((nimg, seed))
+        img = stub_images(nimg, size)
+        sino = stub_images(nimg, nproj)[:, :, :det]
+        return img, sino, img.copy()
+
+    return generate
+
+
+def fake_blur_generator(calls):
+    """Build a stand-in for generate_blur_data that honours its image count contract."""
+
+    def generate(nimg, size, blur_kernel, noise_sigma, imgfunc=None, seed=0, verbose=False):
+        calls.append((nimg, seed))
+        img = stub_images(nimg, size)
+        return img, img.copy()
+
+    return generate
+
+
+def test_load_ct_data_partition_seeds(monkeypatch):
+    # The two partitions must be generated separately, each for the number of images
+    # requested of it, the testing data from the offset seed.
+    calls = []
+    monkeypatch.setattr(examples_module, "generate_ct_data", fake_ct_generator(calls))
+    temp_dir = tempfile.TemporaryDirectory()
+    load_ct_data(5, 2, 16, 45, cache_path=temp_dir.name)
+    assert calls == [(5, CT_SEED), (2, CT_SEED + TEST_SEED_OFFSET)]
+
+
+def test_load_ct_data_discards_surplus(monkeypatch):
+    # generate_ct_data generates a multiple of the device count, which may exceed the number
+    # requested; the surplus must not be returned as additional images.
+    calls = []
+    monkeypatch.setattr(examples_module, "generate_ct_data", fake_ct_generator(calls))
+    temp_dir = tempfile.TemporaryDirectory()
+    trdt, ttdt = load_ct_data(5, 2, 16, 45, cache_path=temp_dir.name)
+    assert trdt["img"].shape[0] == 5
+    assert ttdt["img"].shape[0] == 2
+    # Each partition must come from its own generated set, in order from its start.
+    np.testing.assert_array_equal(trdt["img"][:, 0, 0, 0], [5000, 5001, 5002, 5003, 5004])
+    np.testing.assert_array_equal(ttdt["img"][:, 0, 0, 0], [2000, 2001])
+
+
+def test_load_ct_data_partitions_independent(monkeypatch):
+    # The testing data must not depend on the number of training images requested. Were the
+    # two partitions taken from a single generated set, the testing data would start at
+    # train_nimg, and two runs differing only in train_nimg would see different testing data
+    # despite sharing a cache key.
+    calls = []
+    monkeypatch.setattr(examples_module, "generate_ct_data", fake_ct_generator(calls))
+    temp_dir = tempfile.TemporaryDirectory()
+    _, ttdt_wide = load_ct_data(5, 2, 16, 45, cache_path=temp_dir.name)
+    clear_data_cache(cache_path=temp_dir.name)
+    _, ttdt_narrow = load_ct_data(3, 2, 16, 45, cache_path=temp_dir.name)
+    for key in ttdt_wide:
+        np.testing.assert_array_equal(ttdt_wide[key], ttdt_narrow[key])
+
+
+def test_load_ct_data_cache_converges(monkeypatch):
+    # A second call with the same parameters must be satisfied from the cache. Before the
+    # generated count was rounded up to a multiple of the device count, the testing
+    # partition could be written with fewer images than requested, so that the loader
+    # reported too few images sampled and regenerated the data on every call.
+    calls = []
+    monkeypatch.setattr(examples_module, "generate_ct_data", fake_ct_generator(calls))
+    temp_dir = tempfile.TemporaryDirectory()
+    first = load_ct_data(5, 2, 16, 45, cache_path=temp_dir.name)
+    assert len(calls) == 2
+    second = load_ct_data(5, 2, 16, 45, cache_path=temp_dir.name)
+    assert len(calls) == 2, "the second call regenerated the data"
+    for part_first, part_second in zip(first, second):
+        for key in part_first:
+            np.testing.assert_array_equal(part_first[key], part_second[key])
+
+
+def test_load_blur_data_partition_seeds(monkeypatch):
+    calls = []
+    monkeypatch.setattr(examples_module, "generate_blur_data", fake_blur_generator(calls))
+    temp_dir = tempfile.TemporaryDirectory()
+    kernel = np.ones((3, 3), dtype=np.float32) / 9.0
+    load_blur_data(5, 2, 16, kernel, 0.01, cache_path=temp_dir.name)
+    assert calls == [(5, BLUR_SEED), (2, BLUR_SEED + TEST_SEED_OFFSET)]
+
+
+def test_load_blur_data_discards_surplus(monkeypatch):
+    calls = []
+    monkeypatch.setattr(examples_module, "generate_blur_data", fake_blur_generator(calls))
+    temp_dir = tempfile.TemporaryDirectory()
+    kernel = np.ones((3, 3), dtype=np.float32) / 9.0
+    train_ds, test_ds = load_blur_data(5, 2, 16, kernel, 0.01, cache_path=temp_dir.name)
+    assert train_ds["image"].shape[0] == 5
+    assert test_ds["image"].shape[0] == 2
+    np.testing.assert_array_equal(train_ds["image"][:, 0, 0, 0], [5000, 5001, 5002, 5003, 5004])
+    np.testing.assert_array_equal(test_ds["image"][:, 0, 0, 0], [2000, 2001])
+
+
+def test_load_blur_data_partitions_independent(monkeypatch):
+    calls = []
+    monkeypatch.setattr(examples_module, "generate_blur_data", fake_blur_generator(calls))
+    temp_dir = tempfile.TemporaryDirectory()
+    kernel = np.ones((3, 3), dtype=np.float32) / 9.0
+    _, test_wide = load_blur_data(5, 2, 16, kernel, 0.01, cache_path=temp_dir.name)
+    clear_data_cache(cache_path=temp_dir.name)
+    _, test_narrow = load_blur_data(3, 2, 16, kernel, 0.01, cache_path=temp_dir.name)
+    for key in test_wide:
+        np.testing.assert_array_equal(test_wide[key], test_narrow[key])
+
+
+def test_load_blur_data_cache_converges(monkeypatch):
+    calls = []
+    monkeypatch.setattr(examples_module, "generate_blur_data", fake_blur_generator(calls))
+    temp_dir = tempfile.TemporaryDirectory()
+    kernel = np.ones((3, 3), dtype=np.float32) / 9.0
+    args = (5, 2, 16, kernel, 0.01)
+    first = load_blur_data(*args, cache_path=temp_dir.name)
+    assert len(calls) == 2
+    second = load_blur_data(*args, cache_path=temp_dir.name)
+    assert len(calls) == 2, "the second call regenerated the data"
+    for part_first, part_second in zip(first, second):
+        for key in part_first:
+            np.testing.assert_array_equal(part_first[key], part_second[key])

@@ -15,6 +15,20 @@ Version 0.0.8   (unreleased)
 • Support ``jaxlib`` and ``jax`` versions 0.8.0 to 0.12.1.
 • Support ``flax`` versions 0.8.0 to 0.12.10.
 • Add limited support for sharded arrays.
+• Cache example script training data in a directory determined by the
+  parameters with which it was generated, so that a change of any of
+  those parameters results in generation of new data rather than an
+  error or use of data that does not match the request. Data cached by
+  earlier versions is no longer read, and may be deleted.
+• New functions ``flax.examples.list_data_cache`` and
+  ``flax.examples.clear_data_cache`` for inspecting and deleting cached
+  example script training data.
+• Generate at least as many example script training images as requested,
+  rather than reducing the number to a multiple of the device count after
+  generating it.
+• Generate the training and testing partitions of the example script
+  training data separately, so that the content of each depends only on
+  the number of images requested for it.
 • Various bug fixes and minor improvements.
 
 
