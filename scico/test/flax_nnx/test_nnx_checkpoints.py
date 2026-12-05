@@ -151,6 +151,41 @@ def test_checkpoint_exception(testobj):
 
 
 @pytest.mark.skipif(not have_orbax, reason="orbax.checkpoint package not installed")
+@pytest.mark.parametrize("restore", [checkpoint_restore, checkpoint_restore_with_config])
+def test_checkpoint_restore_empty_workdir(testobj, monkeypatch, restore):
+    """Restore from a directory that exists but holds no checkpoints.
+
+    The passed-in state should be returned unchanged, with the step, and
+    the configuration where applicable, as ``None``, and the checkpoint
+    manager should be closed even though no checkpoint is read.
+    """
+    import orbax.checkpoint as ocp
+
+    closed = []
+
+    class RecordingCheckpointManager(ocp.CheckpointManager):
+        def close(self):
+            closed.append(True)
+            super().close()
+
+    monkeypatch.setattr(ocp, "CheckpointManager", RecordingCheckpointManager)
+
+    model = DnCNNNet(
+        3, testobj.chn, testobj.model_conf["num_filters"], rngs=nnx.Rngs(np.random.randint(10))
+    )
+    tx = build_optax_optimizer(dict(testobj.train_conf))
+    optimizer = nnx.Optimizer(model, tx, wrt=nnx.Param)
+    state = nnx.state((model, optimizer))
+
+    with tempfile.TemporaryDirectory() as workdir:
+        returned = restore(state, workdir, ok_no_ckpt=True)
+
+    assert returned[0] is state
+    assert all(value is None for value in returned[1:])
+    assert closed == [True]
+
+
+@pytest.mark.skipif(not have_orbax, reason="orbax.checkpoint package not installed")
 def test_checkpoint_with_config(testobj):
     depth = 3
     model = DnCNNNet(
