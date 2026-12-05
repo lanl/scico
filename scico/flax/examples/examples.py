@@ -421,25 +421,22 @@ def load_ct_data(
         seed=seed,
         verbose=verbose,
     )
-    # Separate training and testing partitions.
+    # Separate training and testing partitions. Any surplus beyond the number of images
+    # requested is discarded, since generate_ct_data rounds the number it generates up to a
+    # multiple of the device count.
+    test_end = train_nimg + test_nimg
     trdt = {"img": img[:train_nimg], "sino": sino[:train_nimg], "fbp": fbp[:train_nimg]}
-    ttdt = {"img": img[train_nimg:], "sino": sino[train_nimg:], "fbp": fbp[train_nimg:]}
+    ttdt = {
+        "img": img[train_nimg:test_end],
+        "sino": sino[train_nimg:test_end],
+        "fbp": fbp[train_nimg:test_end],
+    }
 
     # Store images, sinograms and filtered back-projections.
     os.makedirs(data_dir, exist_ok=True)
     write_data_cache_params(data_dir, key_params)
-    np.savez(
-        npz_train_file,
-        img=img[:train_nimg],
-        sino=sino[:train_nimg],
-        fbp=fbp[:train_nimg],
-    )
-    np.savez(
-        npz_test_file,
-        img=img[train_nimg:],
-        sino=sino[train_nimg:],
-        fbp=fbp[train_nimg:],
-    )
+    np.savez(npz_train_file, **trdt)
+    np.savez(npz_test_file, **ttdt)
 
     if verbose:
         print_output_path(data_dir_display)
@@ -595,9 +592,12 @@ def load_blur_data(
         seed=seed,
         verbose=verbose,
     )
-    # Separate training and testing partitions.
+    # Separate training and testing partitions. Any surplus beyond the number of images
+    # requested is discarded, since generate_blur_data rounds the number it generates up to a
+    # multiple of the device count.
+    test_end = train_nimg + test_nimg
     train_ds = {"image": blrn[:train_nimg], "label": img[:train_nimg]}
-    test_ds = {"image": blrn[train_nimg:], "label": img[train_nimg:]}
+    test_ds = {"image": blrn[train_nimg:test_end], "label": img[train_nimg:test_end]}
 
     # Store original and blurred images.
     os.makedirs(data_dir, exist_ok=True)
