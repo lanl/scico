@@ -149,9 +149,15 @@ def checkpoint_restore_with_config(
             found.
 
     Returns:
-        A restored Flax train state and training configuration updated from
-        checkpoint file are returned. If no checkpoint files are present and checkpoints are
-        not strictly expected it returns the passed-in `state` and `config` unchanged.
+        A restored Flax train state and training configuration updated
+        from checkpoint file are returned. Among all the checkpoints
+        available in the specified path, this function looks for the
+        latest step, i.e. the checkpoint at the largest number of
+        training iterations, and reads the corresponding checkpoint. The
+        actual step index is also returned. If no checkpoint files are
+        present and checkpoints are not strictly expected, it returns
+        the passed-in `state` unchanged, and the configuration and step
+        as ``None``.
 
     Raises:
         FileNotFoundError: If a checkpoint is expected and is not found.
