@@ -71,18 +71,16 @@ def checkpoint_restore(
     if isinstance(workdir_, str):
         workdir_ = Path(workdir_)
     if workdir_.exists():
-        mngr = ocp.CheckpointManager(
+        with ocp.CheckpointManager(
             workdir_,
-        )
-        step = mngr.latest_step()
-        if step is not None:
-            restored = mngr.restore(
-                step, args=ocp.args.Composite(state=ocp.args.StandardRestore(state))
-            )
-            mngr.wait_until_finished()
-            mngr.close()
-            state = restored.state
-            print(f"Model read from checkpoint id {step}\n\n")
+        ) as mngr:
+            step = mngr.latest_step()
+            if step is not None:
+                restored = mngr.restore(
+                    step, args=ocp.args.Composite(state=ocp.args.StandardRestore(state))
+                )
+                state = restored.state
+                print(f"Model read from checkpoint id {step}\n\n")
     elif not ok_no_ckpt:
         raise FileNotFoundError("Could not read from checkpoint: " + str(workdir) + ".")
 
@@ -113,25 +111,23 @@ def checkpoint_save(state: nnx.State, epoch: int, config: ConfigDict, workdir: s
         if isinstance(workdir_, str):
             workdir_ = Path(workdir_)
         options = ocp.CheckpointManagerOptions(preservation_policy=LatestN(3), create=True)
-        mngr = ocp.CheckpointManager(
+        with ocp.CheckpointManager(
             workdir_,
             options=options,
-        )
-        step = epoch
-        ## Remove non-serializable partial functools in post_lst if it exists
-        # config_ = config.copy()
-        # if "post_lst" in config_:
-        #    config_.pop("post_lst", None)  # type: ignore
-        mngr.save(
-            step,
-            args=ocp.args.Composite(
-                state=ocp.args.StandardSave(state),
-                # config=ocp.args.JsonSave(config_),
-                config=ocp.args.JsonSave(serialize_metadata(config)),
-            ),
-        )
-        mngr.wait_until_finished()
-        mngr.close()
+        ) as mngr:
+            step = epoch
+            ## Remove non-serializable partial functools in post_lst if it exists
+            # config_ = config.copy()
+            # if "post_lst" in config_:
+            #    config_.pop("post_lst", None)  # type: ignore
+            mngr.save(
+                step,
+                args=ocp.args.Composite(
+                    state=ocp.args.StandardSave(state),
+                    # config=ocp.args.JsonSave(config_),
+                    config=ocp.args.JsonSave(serialize_metadata(config)),
+                ),
+            )
 
 
 def checkpoint_restore_with_config(
@@ -172,22 +168,20 @@ def checkpoint_restore_with_config(
     if isinstance(workdir_, str):
         workdir_ = Path(workdir_)
     if workdir_.exists():
-        mngr = ocp.CheckpointManager(
+        with ocp.CheckpointManager(
             workdir_,
-        )
-        step = mngr.latest_step()
-        if step is not None:
-            restored = mngr.restore(
-                step,
-                args=ocp.args.Composite(
-                    state=ocp.args.StandardRestore(state), config=ocp.args.JsonRestore()
-                ),
-            )
-            mngr.wait_until_finished()
-            mngr.close()
-            state = restored.state
-            config = deserialize_metadata(restored.config)
-            print(f"Model read from checkpoint id {step}\n\n")
+        ) as mngr:
+            step = mngr.latest_step()
+            if step is not None:
+                restored = mngr.restore(
+                    step,
+                    args=ocp.args.Composite(
+                        state=ocp.args.StandardRestore(state), config=ocp.args.JsonRestore()
+                    ),
+                )
+                state = restored.state
+                config = deserialize_metadata(restored.config)
+                print(f"Model read from checkpoint id {step}\n\n")
     elif not ok_no_ckpt:
         raise FileNotFoundError("Could not read from checkpoint: " + str(workdir) + ".")
 
