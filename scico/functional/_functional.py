@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from typing import List, Optional, Union
 
+import jax
+
 import scico
 from scico import numpy as snp
 from scico.linop import LinearOperator
@@ -36,7 +38,24 @@ class Functional:
     has_prox: Optional[bool] = None
 
     def __init__(self):
-        self._grad = scico.grad(self.__call__)
+        self._set_grad()
+
+    def _set_grad(self):
+        r"""Construct the gradient of this functional.
+
+        The gradient is wrapped in :func:`jax.jit`. Without it,
+        :meth:`grad` re-traces the functional on every call, which
+        dominates its cost, typically by one to two orders of
+        magnitude.
+
+        A consequence is that attributes of ``self`` on which
+        :meth:`__call__` depends are captured as constants when the
+        gradient is first evaluated, so any mutation of one of them
+        must be followed by a call to this method, or :meth:`grad`
+        silently returns a gradient of the functional as it was before
+        the mutation. :meth:`.Loss.set_scale` does this.
+        """
+        self._grad = jax.jit(scico.grad(self.__call__))
 
     def __str__(self):
         return f"""{self.__module__}.{self.__class__.__qualname__}"""
@@ -129,6 +148,13 @@ class Functional:
 
     def grad(self, x: Union[Array, BlockArray]):
         r"""Evaluate the gradient of this functional at :math:`\mb{x}`.
+
+        Note that the gradient is compiled on first use, and holds the
+        values of the attributes on which it depends at that point.
+        Functional attributes are intended to be set on initialization;
+        code that nevertheless modifies one after construction must
+        reconstruct the gradient, by calling the ``_set_grad`` method,
+        for the change to be reflected here.
 
         Args:
             x: Point at which to evaluate gradient.
