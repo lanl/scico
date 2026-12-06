@@ -23,12 +23,22 @@ Version 0.0.8   (unreleased)
 • New functions ``flax.examples.list_data_cache`` and
   ``flax.examples.clear_data_cache`` for inspecting and deleting cached
   example script training data.
-• Generate at least as many example script training images as requested,
+• Generate exactly as many example script training images as requested,
   rather than reducing the number to a multiple of the device count after
   generating it.
-• Generate the training and testing partitions of the example script
-  training data separately, so that the content of each depends only on
-  the number of images requested for it.
+• Determine each generated example script training image by its own index
+  in the generated data stream, so that its content depends neither on how
+  many images are generated with it nor on the resources of the host on
+  which they are generated.
+• Cache example script training data as a single pool of images from which
+  the training and testing partitions are selected on loading, so that the
+  content of each partition depends only on the number of images requested
+  for it, and a request for more images than the cache holds generates
+  only those missing from it.
+• Change parameters `nimg` of ``flax.examples.generate_ct_data`` and
+  ``flax.examples.generate_blur_data``, and `nimg` of
+  ``flax.examples.distributed_data_generation``, to `indices`, specifying
+  the indices of the images to generate rather than their number.
 • Various bug fixes and minor improvements.
 
 

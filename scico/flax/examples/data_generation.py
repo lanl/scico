@@ -12,7 +12,7 @@ Computation is distributed via ray to reduce processing time.
 
 from functools import partial
 from time import time
-from typing import Callable, List, Tuple, Union
+from typing import Callable, List, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -98,7 +98,7 @@ class Foam2(UnitCircle):
         )
 
 
-def generate_foam1_images(seed: float, size: int, ndata: int) -> np.ndarray:
+def generate_foam1_images(seed: int, size: int, ndata: int) -> np.ndarray:
     """Generate batch of xdesign foam-like structures.
 
     Generate batch of images with `xdesign` foam-like structure, which
@@ -123,7 +123,7 @@ def generate_foam1_images(seed: float, size: int, ndata: int) -> np.ndarray:
     return saux
 
 
-def generate_foam2_images(seed: float, size: int, ndata: int) -> np.ndarray:
+def generate_foam2_images(seed: int, size: int, ndata: int) -> np.ndarray:
     """Generate batch of foam2 structures.
 
     Generate batch of images with :class:`Foam2` structure
@@ -186,46 +186,47 @@ def batched_f(f_: Callable, vr: Array) -> Array:
     return res
 
 
-def device_count_multiple(nimg: int) -> int:
-    """Round a number of images up to a multiple of the device count.
+def pad_for_sharding(arr: Array) -> Array:
+    """Pad an array so that it can be sharded over the available devices.
 
     The parallel paths of :func:`generate_ct_data` and
-    :func:`generate_blur_data` shard the generated images over the
-    available devices, which requires their number to be a multiple of
-    the device count. Rounding the request up, rather than the result
-    down, ensures that at least as many images as requested are
-    generated.
+    :func:`generate_blur_data` shard their input over the available
+    devices, which requires the length of its leading axis to be a
+    multiple of the device count. Padding the array, and discarding the
+    results computed from the padding, keeps the number of images
+    generated exactly the number requested.
 
     Args:
-        nimg: Number of images requested.
+        arr: Array to pad along its leading axis.
 
     Returns:
-        The smallest multiple of :func:`jax.device_count` that is not
-        less than `nimg`.
+        `arr` with its leading axis extended, by repetition of its
+        initial entries, to a multiple of :func:`jax.device_count`.
     """
-    nproc = jax.device_count()
-    return -(-nimg // nproc) * nproc
+    pad = -arr.shape[0] % jax.device_count()
+    if pad == 0:
+        return arr
+    return jnp.concatenate((arr, arr[:pad]), axis=0)
 
 
 def generate_ct_data(
-    nimg: int,
+    indices: Sequence[int],
     size: int,
     nproj: int,
     imgfunc: Callable = generate_foam2_images,
     seed: int = 1234,
     verbose: bool = False,
 ) -> Tuple[Array, Array, Array]:
-    """Generate batch of computed tomography (CT) data.
+    """Generate computed tomography (CT) data.
 
-    Generate batch of CT data for training of machine learning network
-    models.
-
-    The number of images generated is `nimg` rounded up to a multiple
-    of the device count, as required by the sharding of the parallel
-    paths, and may therefore exceed `nimg`.
+    Generate CT data for training of machine learning network models.
+    Exactly one image is generated per entry of `indices`, in the order
+    given, each determined by `seed` and its own index alone, as
+    described in :func:`distributed_data_generation`.
 
     Args:
-        nimg: Minimum number of images to generate.
+        indices: Indices, in the stream determined by `seed`, of the
+            images to generate.
         size: Size of reconstruction images.
         nproj: Number of CT views.
         imgfunc: Function for generating input images (e.g. foams).
@@ -239,25 +240,22 @@ def generate_ct_data(
            - **sino** : (:class:`jax.Array`): Corresponding sinograms.
            - **fbp** : (:class:`jax.Array`) Corresponding filtered back projections.
     """
-    if not (have_ray and have_xdesign):
-        raise RuntimeError("Packages ray and xdesign are required for use of this function.")
+    # Package xdesign is required only by the default imgfunc, which checks for it itself.
+    if not have_ray:
+        raise RuntimeError("Package ray is required for use of this function.")
 
-    # Generate input data. The request is rounded up to a multiple of the device count,
-    # so that the truncation below cannot leave fewer images than were requested.
-    nimg = device_count_multiple(nimg)
+    # Generate input data.
+    nimg = len(indices)
     start_time = time()
-    img = distributed_data_generation(imgfunc, size, nimg, seed)
+    img = distributed_data_generation(imgfunc, size, indices, seed)
     time_dtgen = time() - start_time
     # clip to [0,1] range
     img = jnp.clip(img, 0, 1)
 
     nproc = jax.device_count()
-    if img.shape[0] % nproc > 0:
-        # Decrease the number of images to a multiple of nproc if it isn't already. Since
-        # distributed_data_generation returns at least the nimg requested of it, and that is
-        # a multiple of nproc, this cannot reduce it below nimg.
-        nimg = (img.shape[0] // nproc) * nproc
-        img = img[:nimg]
+    # Pad for sharding rather than discarding images, so that exactly the images requested
+    # are returned. The results computed from the padding are discarded below.
+    imgpad = pad_for_sharding(img)
 
     # Configure a CT projection operator to generate synthetic measurements.
     angles = np.linspace(0, jnp.pi, nproj)  # evenly spaced projection angles
@@ -269,11 +267,11 @@ def generate_ct_data(
     start_time = time()
     if nproc > 1:
         # shard array
-        imgshd = img.reshape((nproc, -1, size, size, 1))
+        imgshd = imgpad.reshape((nproc, -1, size, size, 1))
         sinoshd = batched_f(A, imgshd)
         sino = sinoshd.reshape((-1, nproj, sinoshd.shape[-2], 1))
     else:
-        sino = vector_f(A, img)
+        sino = vector_f(A, imgpad)
 
     time_sino = time() - start_time
 
@@ -285,6 +283,10 @@ def generate_ct_data(
     else:
         fbp = vector_f(A.fbp, sino)
     time_fbp = time() - start_time
+
+    # Discard the results computed from the sharding padding.
+    sino = sino[:nimg]
+    fbp = fbp[:nimg]
 
     # Normalize sinogram.
     sino = sino / size
@@ -303,7 +305,7 @@ def generate_ct_data(
 
 
 def generate_blur_data(
-    nimg: int,
+    indices: Sequence[int],
     size: int,
     blur_kernel: Array,
     noise_sigma: float,
@@ -311,17 +313,19 @@ def generate_blur_data(
     seed: int = 4321,
     verbose: bool = False,
 ) -> Tuple[Array, Array]:
-    """Generate batch of blurred data.
+    """Generate blurred data.
 
-    Generate batch of blurred data for training of machine learning
-    network models.
-
-    The number of images generated is `nimg` rounded up to a multiple
-    of the device count, as required by the sharding of the parallel
-    paths, and may therefore exceed `nimg`.
+    Generate blurred data for training of machine learning network
+    models. Exactly one image is generated per entry of `indices`, in
+    the order given, each determined by `seed` and its own index alone,
+    as described in :func:`distributed_data_generation`. The additive
+    noise is likewise drawn from a key folded with the image's index,
+    so that it too depends on neither the number of images generated
+    nor their order.
 
     Args:
-        nimg: Minimum number of images to generate.
+        indices: Indices, in the stream determined by `seed`, of the
+            images to generate.
         size: Size of reconstruction images.
         blur_kernel: Kernel for blurring the generated images.
         noise_sigma: Level of additive Gaussian noise to apply.
@@ -335,25 +339,21 @@ def generate_blur_data(
            - **img** : Generated foam images.
            - **blurn** : Corresponding blurred and noisy images.
     """
-    if not (have_ray and have_xdesign):
-        raise RuntimeError("Packages ray and xdesign are required for use of this function.")
-    # The request is rounded up to a multiple of the device count, so that the truncation
-    # below cannot leave fewer images than were requested.
-    nimg = device_count_multiple(nimg)
+    # Package xdesign is required only by the default imgfunc, which checks for it itself.
+    if not have_ray:
+        raise RuntimeError("Package ray is required for use of this function.")
+    nimg = len(indices)
     start_time = time()
-    img = distributed_data_generation(imgfunc, size, nimg, seed)
+    img = distributed_data_generation(imgfunc, size, indices, seed)
     time_dtgen = time() - start_time
 
     # Clip to [0,1] range.
     img = jnp.clip(img, 0, 1)
 
     nproc = jax.device_count()
-    if img.shape[0] % nproc > 0:
-        # Decrease the number of images to a multiple of nproc if it isn't already. Since
-        # distributed_data_generation returns at least the nimg requested of it, and that is
-        # a multiple of nproc, this cannot reduce it below nimg.
-        nimg = (img.shape[0] // nproc) * nproc
-        img = img[:nimg]
+    # Pad for sharding rather than discarding images, so that exactly the images requested
+    # are returned. The results computed from the padding are discarded below.
+    imgpad = pad_for_sharding(img)
 
     # Configure blur operator
     ishape = (size, size)
@@ -363,17 +363,22 @@ def generate_blur_data(
     start_time = time()
     if nproc > 1:
         # Shard array
-        imgshd = img.reshape((nproc, -1, size, size, 1))
+        imgshd = imgpad.reshape((nproc, -1, size, size, 1))
         blurshd = batched_f(A, imgshd)
         blur = blurshd.reshape((-1, size, size, 1))
     else:
-        blur = vector_f(A, img)
+        blur = vector_f(A, imgpad)
     time_blur = time() - start_time
+    # Discard the results computed from the sharding padding.
+    blur = blur[:nimg]
     # Normalize blurred images
     blur = blur / jnp.max(blur, axis=(1, 2), keepdims=True)
-    # Add Gaussian noise
+    # Add Gaussian noise, drawn for each image from a key folded with its own index, so
+    # that the noise on an image does not depend on how many images are generated with it.
     key = jax.random.key(seed)
-    noise = jax.random.normal(key, blur.shape)
+    noise = jnp.stack(
+        [jax.random.normal(jax.random.fold_in(key, int(k)), blur.shape[1:]) for k in indices]
+    )
     blurn = blur + noise_sigma * noise
     # Clip to [0,1] range.
     blurn = jnp.clip(blurn, 0, 1)
@@ -389,9 +394,18 @@ def generate_blur_data(
 
 
 def distributed_data_generation(
-    imgenf: Callable, size: int, nimg: int, seedg: float = 123
+    imgenf: Callable, size: int, indices: Sequence[int], seedg: int = 123
 ) -> np.ndarray:
     """Data generation distributed among processes using ray.
+
+    The images are taken to be entries of an indexed stream determined
+    by `seedg`: `imgenf` is called once per image, with seed `seedg + k`
+    for the image with index `k`. The content of an image is therefore
+    determined by `seedg` and its own index alone, and depends neither on
+    how many images are generated with it, nor on how they are divided
+    among processes, nor on the number of processes available. Since the
+    images are independent of one another, `indices` need not be
+    contiguous.
 
     *Warning:* callable `imgenf` should not make use of any jax functions
     to avoid the risk of errors when running with GPU devices, in which
@@ -400,13 +414,16 @@ def distributed_data_generation(
     of any declared GPUs as a `num_gpus` parameter of `@ray.remote`.
 
     Args:
-        imagenf: Function for batch-data generation.
+        imgenf: Function for data generation, called as
+            `imgenf(seed, size, 1)` for a single image.
         size: Size of image to generate.
-        ndata: Number of images to generate.
+        indices: Indices, in the stream determined by `seedg`, of the
+            images to generate.
         seedg: Base seed for data generation.
 
     Returns:
-        Array of generated data.
+        Array of generated data, one image per entry of `indices`, in the
+        order given.
     """
     if not have_ray:
         raise RuntimeError("Package ray is required for use of this function.")
@@ -427,21 +444,25 @@ def distributed_data_generation(
     else:
         num_gpus = 0
 
-    if nproc > nimg:
-        nproc = nimg
-    if nimg % nproc > 0:
-        # Increase nimg to be a multiple of nproc if it isn't already
-        nimg = (nimg // nproc + 1) * nproc
+    indices = list(indices)
+    if len(indices) == 0:
+        raise ValueError("At least one image index is required.")
+    if nproc > len(indices):
+        nproc = len(indices)
 
-    ndata_per_proc = int(nimg // nproc)
+    # Divide the indices among the processes. Any division will do, since the content of an
+    # image depends only on its own index.
+    chunks = [indices[n::nproc] for n in range(nproc)]
 
     @ray.remote(num_gpus=num_gpus)
-    def data_gen(seed, size, ndata, imgf):
-        return imgf(seed, size, ndata)
+    def data_gen(chunk, size, imgf, seedg):
+        # One call per image, seeded by the image's index in the stream.
+        return [imgf(seedg + k, size, 1) for k in chunk]
 
-    ray_return = ray.get(
-        [data_gen.remote(seed + seedg, size, ndata_per_proc, imgenf) for seed in range(nproc)]
-    )
-    imgs = np.vstack([t for t in ray_return])
+    ray_return = ray.get([data_gen.remote(chunk, size, imgenf, seedg) for chunk in chunks])
+
+    # Reassemble in the order in which the indices were given.
+    byindex = {k: img for chunk, imgs in zip(chunks, ray_return) for k, img in zip(chunk, imgs)}
+    imgs = np.vstack([byindex[k] for k in indices])
 
     return imgs

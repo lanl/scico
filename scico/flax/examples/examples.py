@@ -34,14 +34,22 @@ IMAGE_DATA_TEST_SPLIT = 0.2
 #: Seed for the random components of the preprocessing applied by
 #: :func:`load_image_data`.
 IMAGE_DATA_SEED = 1234
-#: Offset added to the data generation seed for the testing partition, so that the
-#: training and testing data are independent draws rather than two parts of one. Large
-#: enough to clear the per-process seeds, which are consecutive from the seed given.
-TEST_SEED_OFFSET = 10000
-#: Name of the scheme by which generated data is divided into training and testing
-#: partitions, included in the cache key so that data cached under an earlier scheme is not
-#: read. `independent` denotes partitions generated separately, from different seeds.
-DATA_PARTITION_SCHEME = "independent"
+#: Number of partitions into which the generated data stream is divided.
+NUM_DATA_PARTITIONS = 2
+#: Index, within a generated data stream, of the training partition.
+TRAIN_PARTITION = 0
+#: Index, within a generated data stream, of the testing partition.
+TEST_PARTITION = 1
+#: Name of the scheme by which data is generated, cached and divided into training and
+#: testing partitions, included in the cache key so that data cached under an earlier
+#: scheme is not read. `indexed-pool` denotes a single undifferentiated pool of images,
+#: each determined by its own index in the generated stream, from which the partitions are
+#: selected on loading.
+DATA_SCHEME = "indexed-pool"
+
+#: A pool of generated data: an `index` entry giving the index in the generated stream of
+#: each of its images, and one entry per data array, holding one image per index.
+DataPool = Dict[str, Any]
 
 
 def get_cache_path(cache_path: Optional[str] = None) -> Tuple[str, str]:
@@ -194,6 +202,105 @@ def write_data_cache_params(data_dir: str, params: Dict[str, Any]):
         json.dump(record, f, indent=2, sort_keys=True)
 
 
+def partition_indices(partition: int, nimg: int) -> List[int]:
+    """Indices, within a generated data stream, of a partition's images.
+
+    The partitions of a data stream are taken from disjoint residues
+    modulo :data:`NUM_DATA_PARTITIONS`, so that the `n`-th image of a
+    partition is determined by `n` alone: it depends neither on the
+    number of images taken for that partition, nor on the number taken
+    for any other.
+
+    Args:
+        partition: Index of the partition, e.g. :data:`TRAIN_PARTITION`.
+        nimg: Number of images in the partition.
+
+    Returns:
+        The indices of the partition's images, in order.
+    """
+    return [NUM_DATA_PARTITIONS * n + partition for n in range(nimg)]
+
+
+def read_data_pool(npz_file: str) -> Optional[DataPool]:
+    """Read a cached pool of generated data.
+
+    Args:
+        npz_file: Path of the `.npz` file holding the pool.
+
+    Returns:
+        The contents of the pool, including the `index` array giving the
+        index in the generated stream of each of its images, or ``None``
+        if the file does not exist.
+    """
+    if not os.path.isfile(npz_file):
+        return None
+    npz = np.load(npz_file)
+    return {key: npz[key] for key in npz.files}
+
+
+def pool_missing_indices(pool: Optional[DataPool], indices: Sequence[int]) -> List[int]:
+    """Determine which of the required images a pool does not hold.
+
+    Args:
+        pool: A pool as returned by :func:`read_data_pool`, or ``None``
+            if there is no cached pool.
+        indices: Indices of the required images.
+
+    Returns:
+        The required indices absent from the pool, in order, without
+        repetition.
+    """
+    present = set() if pool is None else {int(k) for k in pool["index"]}
+    missing: List[int] = []
+    for k in indices:
+        if k not in present:
+            present.add(k)
+            missing.append(k)
+    return missing
+
+
+def extend_data_pool(
+    pool: Optional[DataPool], indices: Sequence[int], data: Dict[str, Array]
+) -> DataPool:
+    """Add generated images to a pool of data.
+
+    Args:
+        pool: A pool as returned by :func:`read_data_pool`, or ``None``
+            if there is no cached pool.
+        indices: Indices in the generated stream of the images in `data`.
+        data: Generated images, one entry per image in each of its
+            arrays.
+
+    Returns:
+        The pool extended with the generated images, its entries ordered
+        by index.
+    """
+    extended: DataPool = {"index": np.asarray(indices, dtype=np.int64)}
+    extended.update({key: np.asarray(value) for key, value in data.items()})
+    if pool is not None:
+        extended = {key: np.concatenate((pool[key], extended[key])) for key in extended}
+    order = np.argsort(extended["index"], kind="stable")
+    # Entries are ordered by index so that a pool is independent of the order in which it
+    # was extended.
+    return {key: value[order] for key, value in extended.items()}
+
+
+def pool_positions(pool: DataPool, indices: Sequence[int]) -> np.ndarray:
+    """Determine the positions within a pool of the images at given indices.
+
+    Args:
+        pool: A pool as returned by :func:`read_data_pool`.
+        indices: Indices in the generated stream of the required images,
+            all of which the pool must hold.
+
+    Returns:
+        An index array selecting the required images from each of the
+        pool's arrays, in the order in which they were requested.
+    """
+    position = {int(k): n for n, k in enumerate(pool["index"])}
+    return np.array([position[k] for k in indices], dtype=np.int64)
+
+
 def list_data_cache(cache_path: Optional[str] = None) -> List[Tuple[str, str, int]]:
     """List the cached example script training data.
 
@@ -280,7 +387,8 @@ def _find_data_cache_entries(cache_path: str) -> List[Tuple[str, str, str]]:
             if not os.path.isdir(data_dir):
                 continue
             if any(
-                os.path.isfile(os.path.join(data_dir, name)) for name in ("train.npz", "test.npz")
+                os.path.isfile(os.path.join(data_dir, name))
+                for name in ("pool.npz", "train.npz", "test.npz")
             ):
                 entries.append((data_dir, family, key))
     return entries
@@ -332,24 +440,28 @@ def load_ct_data(
     where `key` is the :func:`data_cache_key` of the parameters
     determining the content of the data: all of the parameters of this
     function other than `train_nimg`, `test_nimg`, `cache_path` and
-    `verbose`, together with the name of the partitioning scheme. Data
-    generated with different parameters is
-    therefore cached separately, and a change of any of those
-    parameters results in generation of new data rather than an attempt
-    to use data that does not match the request. The parameters are
-    recorded in a `params.json` file alongside the data.
+    `verbose`, together with the name of the generation scheme. Data
+    generated with different parameters is therefore cached separately,
+    and a change of any of those parameters results in generation of
+    new data rather than an attempt to use data that does not match the
+    request. The parameters are recorded in a `params.json` file
+    alongside the data.
 
-    If no cached data is found for the requested parameters, or not
-    enough data is contained in the cache, a new data set is generated
-    and cached. The data is stored in `.npz` format for convenient
-    access via :func:`numpy.load`, in two distinct files, `train.npz`
-    and `test.npz`, to keep separated training and testing partitions.
+    The data is cached as a single undifferentiated pool of images, in a
+    `pool.npz` file in `.npz` format for convenient access via
+    :func:`numpy.load`, each image labelled with its index in the
+    generated stream. Since an image is determined by `seed` and its own
+    index alone, as described in
+    :func:`.distributed_data_generation`, the pool may be extended as
+    larger requests are made: a request for data the pool does not hold
+    generates only the images that are missing from it.
 
-    The two partitions are generated separately, the testing data from
-    a seed :data:`TEST_SEED_OFFSET` beyond `seed`, so that the content
-    of each depends only on the number of images requested for it. The
-    name of this scheme is itself part of the cache key, so that data
-    cached under an earlier one is not read.
+    The training and testing partitions are selected from the pool on
+    loading, from disjoint residues of its indices as described in
+    :func:`partition_indices`, so that the content of each depends only
+    on the number of images requested for it. The name of this scheme is
+    itself part of the cache key, so that data cached under an earlier
+    one is not read.
 
     Args:
         train_nimg: Number of images required for training.
@@ -379,99 +491,67 @@ def load_ct_data(
         "nproj": nproj,
         "imgfunc": imgfunc,
         "seed": seed,
-        "partition": DATA_PARTITION_SCHEME,
+        "scheme": DATA_SCHEME,
     }
     data_dir, data_dir_display = get_data_cache_dir("ct_foam2", key_params, cache_path)
-    npz_train_file = os.path.join(data_dir, "train.npz")
-    npz_test_file = os.path.join(data_dir, "test.npz")
+    npz_pool_file = os.path.join(data_dir, "pool.npz")
     if verbose:
         base_path, base_path_display = get_cache_path(cache_path)
         print_legacy_cache_warning(
             base_path, ("ct_foam2_train.npz", "ct_foam2_test.npz"), base_path_display
         )
 
-    if os.path.isfile(npz_train_file) and os.path.isfile(npz_test_file):
-        # Load data
-        trdt_in = np.load(npz_train_file)
-        ttdt_in = np.load(npz_test_file)
+    train_indices = partition_indices(TRAIN_PARTITION, train_nimg)
+    test_indices = partition_indices(TEST_PARTITION, test_nimg)
+
+    pool = read_data_pool(npz_pool_file)
+    if pool is not None:
         # Check image size
-        if trdt_in["img"].shape[1] != size:
-            runtime_error_scalar("size", "training", size, trdt_in["img"].shape[1])
-        if ttdt_in["img"].shape[1] != size:
-            runtime_error_scalar("size", "testing", size, ttdt_in["img"].shape[1])
+        if pool["img"].shape[1] != size:
+            runtime_error_scalar("size", "cached data", size, pool["img"].shape[1])
         # Check number of projections
-        if trdt_in["sino"].shape[1] != nproj:
-            runtime_error_scalar("views", "training", nproj, trdt_in["sino"].shape[1])
-        if ttdt_in["sino"].shape[1] != nproj:
-            runtime_error_scalar("views", "testing", nproj, ttdt_in["sino"].shape[1])
-        # Check that enough data is available
-        if trdt_in["img"].shape[0] >= train_nimg:
-            if ttdt_in["img"].shape[0] >= test_nimg:
-                trdt: CTDataSetDict = {
-                    "img": trdt_in["img"][:train_nimg],
-                    "sino": trdt_in["sino"][:train_nimg],
-                    "fbp": trdt_in["fbp"][:train_nimg],
-                }
-                ttdt: CTDataSetDict = {
-                    "img": ttdt_in["img"][:test_nimg],
-                    "sino": ttdt_in["sino"][:test_nimg],
-                    "fbp": ttdt_in["fbp"][:test_nimg],
-                }
-                if verbose:
-                    print_input_path(data_dir_display)
-                    print_data_size("training", trdt["img"].shape[0])
-                    print_data_size("testing ", ttdt["img"].shape[0])
-                    print_data_range("images  ", trdt["img"])
-                    print_data_range("sinogram", trdt["sino"])
-                    print_data_range("FBP     ", trdt["fbp"])
+        if pool["sino"].shape[1] != nproj:
+            runtime_error_scalar("views", "cached data", nproj, pool["sino"].shape[1])
 
-                return trdt, ttdt
+    # Generate whichever of the required images the cached pool does not already hold, and
+    # add them to it. Since each image is determined by its own index in the generated
+    # stream, those already cached need not be generated again.
+    missing = pool_missing_indices(pool, train_indices + test_indices)
+    if missing:
+        img, sino, fbp = generate_ct_data(
+            missing,
+            size,
+            nproj,
+            imgfunc=imgfunc,
+            seed=seed,
+            verbose=verbose,
+        )
+        pool = extend_data_pool(pool, missing, {"img": img, "sino": sino, "fbp": fbp})
+        os.makedirs(data_dir, exist_ok=True)
+        write_data_cache_params(data_dir, key_params)
+        np.savez(npz_pool_file, **pool)
 
-            elif verbose:
-                print_data_warning("testing", test_nimg, ttdt_in["img"].shape[0])
-        elif verbose:
-            print_data_warning("training", train_nimg, trdt_in["img"].shape[0])
-
-    # Generate new data. The training and testing partitions are generated separately, from
-    # seeds a fixed distance apart, so that the content of each depends only on the number
-    # of images requested for it. Were they two parts of a single generated set, the testing
-    # images would depend on `train_nimg`, and two runs differing only in `train_nimg` would
-    # see different testing data despite sharing a cache key.
-    img, sino, fbp = generate_ct_data(
-        train_nimg,
-        size,
-        nproj,
-        imgfunc=imgfunc,
-        seed=seed,
-        verbose=verbose,
-    )
-    img_test, sino_test, fbp_test = generate_ct_data(
-        test_nimg,
-        size,
-        nproj,
-        imgfunc=imgfunc,
-        seed=seed + TEST_SEED_OFFSET,
-        verbose=verbose,
-    )
-    # Any surplus beyond the number of images requested is discarded, since generate_ct_data
-    # rounds the number it generates up to a multiple of the device count.
-    trdt = {"img": img[:train_nimg], "sino": sino[:train_nimg], "fbp": fbp[:train_nimg]}
-    ttdt = {
-        "img": img_test[:test_nimg],
-        "sino": sino_test[:test_nimg],
-        "fbp": fbp_test[:test_nimg],
+    assert pool is not None  # guaranteed by the generation above when it was None
+    trsel = pool_positions(pool, train_indices)
+    ttsel = pool_positions(pool, test_indices)
+    trdt: CTDataSetDict = {
+        "img": pool["img"][trsel],
+        "sino": pool["sino"][trsel],
+        "fbp": pool["fbp"][trsel],
+    }
+    ttdt: CTDataSetDict = {
+        "img": pool["img"][ttsel],
+        "sino": pool["sino"][ttsel],
+        "fbp": pool["fbp"][ttsel],
     }
 
-    # Store images, sinograms and filtered back-projections.
-    os.makedirs(data_dir, exist_ok=True)
-    write_data_cache_params(data_dir, key_params)
-    np.savez(npz_train_file, **trdt)
-    np.savez(npz_test_file, **ttdt)
-
     if verbose:
-        print_output_path(data_dir_display)
-        print_data_size("training", train_nimg)
-        print_data_size("testing ", test_nimg)
+        if missing:
+            print_output_path(data_dir_display)
+        else:
+            print_input_path(data_dir_display)
+        print_data_size("training", trdt["img"].shape[0])
+        print_data_size("testing ", ttdt["img"].shape[0])
         print_data_range("images  ", trdt["img"])
         print_data_range("sinogram", trdt["sino"])
         print_data_range("FBP     ", trdt["fbp"])
@@ -501,8 +581,8 @@ def load_blur_data(
     `cache_path`, where `key` is the :func:`data_cache_key` of the
     parameters determining the content of the data: all of the
     parameters of this function other than `train_nimg`, `test_nimg`,
-    `cache_path` and `verbose`, together with the name of the
-    partitioning scheme. Data generated with different parameters is
+    `cache_path` and `verbose`, together with the name of the generation
+    scheme. Data generated with different parameters is
     therefore cached separately, and a change of any of those
     parameters results in generation of new data rather than an attempt
     to use data that does not match the request. The parameters
@@ -512,17 +592,14 @@ def load_blur_data(
     distinguishes between kernels that differ by less than the
     tolerance of an approximate comparison.
 
-    If no cached data is found for the requested parameters, or not
-    enough data is contained in the cache, a new data set is generated
-    and cached. The data is stored in `.npz` format for convenient
-    access via :func:`numpy.load`, in two distinct files, `train.npz`
-    and `test.npz`, to keep separated training and testing partitions.
-
-    The two partitions are generated separately, the testing data from
-    a seed :data:`TEST_SEED_OFFSET` beyond `seed`, so that the content
-    of each depends only on the number of images requested for it. The
-    name of this scheme is itself part of the cache key, so that data
-    cached under an earlier one is not read.
+    As in :func:`load_ct_data`, the data is cached as a single
+    undifferentiated pool of images in a `pool.npz` file, each labelled
+    with its index in the generated stream, so that a request for data
+    the pool does not hold generates only the images missing from it,
+    and the training and testing partitions are selected from the pool
+    on loading, from disjoint residues of its indices as described in
+    :func:`partition_indices`. The name of this scheme is itself part of
+    the cache key, so that data cached under an earlier one is not read.
 
     Args:
         train_nimg: Number of images required for training.
@@ -552,122 +629,68 @@ def load_blur_data(
         "noise_sigma": noise_sigma,
         "imgfunc": imgfunc,
         "seed": seed,
-        "partition": DATA_PARTITION_SCHEME,
+        "scheme": DATA_SCHEME,
     }
     data_dir, data_dir_display = get_data_cache_dir("dcnv_foam1", key_params, cache_path)
-    npz_train_file = os.path.join(data_dir, "train.npz")
-    npz_test_file = os.path.join(data_dir, "test.npz")
+    npz_pool_file = os.path.join(data_dir, "pool.npz")
     if verbose:
         base_path, base_path_display = get_cache_path(cache_path)
         print_legacy_cache_warning(
             base_path, ("dcnv_foam1_train.npz", "dcnv_foam1_test.npz"), base_path_display
         )
 
-    if os.path.isfile(npz_train_file) and os.path.isfile(npz_test_file):
-        # Load data and convert arrays to float32.
-        trdt = np.load(npz_train_file)  # Training
-        ttdt = np.load(npz_test_file)  # Testing
-        train_in = trdt["image"].astype(np.float32)
-        train_out = trdt["label"].astype(np.float32)
-        test_in = ttdt["image"].astype(np.float32)
-        test_out = ttdt["label"].astype(np.float32)
+    train_indices = partition_indices(TRAIN_PARTITION, train_nimg)
+    test_indices = partition_indices(TEST_PARTITION, test_nimg)
 
-        # Check image size
-        if train_in.shape[1] != size:
-            runtime_error_scalar("size", "training", size, train_in.shape[1])
-        if test_in.shape[1] != size:
-            runtime_error_scalar("size", "testing ", size, test_in.shape[1])
+    pool = read_data_pool(npz_pool_file)
+    if pool is not None:
+        # Check the parameters stored alongside the pool, and remove them from it so that it
+        # holds only per-image arrays.
+        noise_cached = pool.pop("noise")
+        blur_cached = pool.pop("blur").astype(np.float32)
+        if pool["image"].shape[1] != size:
+            runtime_error_scalar("size", "cached data", size, pool["image"].shape[1])
+        if noise_cached != noise_sigma:
+            runtime_error_scalar("noise", "cached data", noise_sigma, noise_cached)
+        if not np.allclose(blur_kernel, blur_cached):
+            runtime_error_array("blur", "cached data", np.abs(blur_kernel - blur_cached).max())
+        # Convert arrays to float32.
+        pool["image"] = pool["image"].astype(np.float32)
+        pool["label"] = pool["label"].astype(np.float32)
 
-        # Check noise_sigma
-        if trdt["noise"] != noise_sigma:
-            runtime_error_scalar("noise", "training", noise_sigma, trdt["noise"])
-        if ttdt["noise"] != noise_sigma:
-            runtime_error_scalar("noise", "testing ", noise_sigma, ttdt["noise"])
+    # Generate whichever of the required images the cached pool does not already hold, and
+    # add them to it. Since each image is determined by its own index in the generated
+    # stream, those already cached need not be generated again.
+    missing = pool_missing_indices(pool, train_indices + test_indices)
+    if missing:
+        img, blrn = generate_blur_data(
+            missing,
+            size,
+            blur_kernel,
+            noise_sigma,
+            imgfunc=imgfunc,
+            seed=seed,
+            verbose=verbose,
+        )
+        pool = extend_data_pool(pool, missing, {"image": blrn, "label": img})
+        os.makedirs(data_dir, exist_ok=True)
+        write_data_cache_params(data_dir, key_params)
+        np.savez(
+            npz_pool_file,
+            **pool,
+            noise=noise_sigma,
+            blur=blur_kernel.astype(np.float32),
+        )
 
-        # Check blur kernel
-        blur_train = trdt["blur"].astype(np.float32)
-        if not np.allclose(blur_kernel, blur_train):
-            runtime_error_array("blur", "testing ", np.abs(blur_kernel - blur_train).max())
-        blur_test = ttdt["blur"].astype(np.float32)
-        if not np.allclose(blur_kernel, blur_test):
-            runtime_error_array("blur", "testing ", np.abs(blur_kernel - blur_test).max())
-
-        # Check that enough images were restored.
-        if trdt["numimg"] >= train_nimg:
-            if ttdt["numimg"] >= test_nimg:
-                train_ds: DataSetDict = {
-                    "image": train_in,
-                    "label": train_out,
-                }
-                test_ds: DataSetDict = {
-                    "image": test_in,
-                    "label": test_out,
-                }
-                if verbose:
-                    print_info(
-                        "in",
-                        data_dir_display,
-                        train_ds["image"],
-                        train_ds["label"],
-                        test_ds["image"].shape[0],
-                    )
-
-                return train_ds, test_ds
-
-            elif verbose:
-                print_data_warning("testing ", test_nimg, ttdt["numimg"])
-        elif verbose:
-            print_data_warning("training", train_nimg, trdt["numimg"])
-
-    # Generate new data. As in load_ct_data, the training and testing partitions are
-    # generated separately, from seeds a fixed distance apart, so that the content of each
-    # depends only on the number of images requested for it.
-    img, blrn = generate_blur_data(
-        train_nimg,
-        size,
-        blur_kernel,
-        noise_sigma,
-        imgfunc=imgfunc,
-        seed=seed,
-        verbose=verbose,
-    )
-    img_test, blrn_test = generate_blur_data(
-        test_nimg,
-        size,
-        blur_kernel,
-        noise_sigma,
-        imgfunc=imgfunc,
-        seed=seed + TEST_SEED_OFFSET,
-        verbose=verbose,
-    )
-    # Any surplus beyond the number of images requested is discarded, since
-    # generate_blur_data rounds the number it generates up to a multiple of the device count.
-    train_ds = {"image": blrn[:train_nimg], "label": img[:train_nimg]}
-    test_ds = {"image": blrn_test[:test_nimg], "label": img_test[:test_nimg]}
-
-    # Store original and blurred images.
-    os.makedirs(data_dir, exist_ok=True)
-    write_data_cache_params(data_dir, key_params)
-    np.savez(
-        npz_train_file,
-        image=train_ds["image"],
-        label=train_ds["label"],
-        numimg=train_nimg,
-        noise=noise_sigma,
-        blur=blur_kernel.astype(np.float32),
-    )
-    np.savez(
-        npz_test_file,
-        image=test_ds["image"],
-        label=test_ds["label"],
-        numimg=test_nimg,
-        noise=noise_sigma,
-        blur=blur_kernel.astype(np.float32),
-    )
+    assert pool is not None  # guaranteed by the generation above when it was None
+    trsel = pool_positions(pool, train_indices)
+    ttsel = pool_positions(pool, test_indices)
+    train_ds: DataSetDict = {"image": pool["image"][trsel], "label": pool["label"][trsel]}
+    test_ds: DataSetDict = {"image": pool["image"][ttsel], "label": pool["label"][ttsel]}
 
     if verbose:
         print_info(
-            "out",
+            "out" if missing else "in",
             data_dir_display,
             train_ds["image"],
             train_ds["label"],
