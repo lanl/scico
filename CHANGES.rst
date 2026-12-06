@@ -12,6 +12,10 @@ Version 0.0.8   (unreleased)
 • New functional ``functional.BoxIndicator``.
 • New functions supporting computed laminography reconstructions.
 • Module ``scico.plot`` deprecated.
+• New module ``scico.xdesign`` providing access to the phantom generators
+  of the ``xdesign`` package, which cannot otherwise be imported with
+  ``setuptools`` 82.0.0 or later. The usage examples and
+  ``flax.examples`` now obtain those components from this module.
 • Support ``jaxlib`` and ``jax`` versions 0.8.0 to 0.12.1.
 • Support ``flax`` versions 0.8.0 to 0.12.10.
 • Add limited support for sharded arrays.
