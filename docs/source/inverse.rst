@@ -64,24 +64,24 @@ A significant advantage of SCICO being built on top of `JAX
 linear operators, which can be quite time consuming to implement even
 when the operator itself is straightforward, are computed
 automatically by exploiting the automatic differentation features of
-`JAX <https://jax.readthedocs.io/en/latest/>`__. If :code:`A` is a
-:class:`.LinearOperator`, then its adjoint is simply :code:`A.T` for
-real transforms and :code:`A.H` for complex transforms. Likewise,
+`JAX <https://jax.readthedocs.io/en/latest/>`__. If `A` is a
+:class:`.LinearOperator`, then its adjoint is simply `A.T` for
+real transforms and `A.H` for complex transforms. Likewise,
 Jacobian-vector products can be automatically computed for non-linear
 operators, allowing for simple linearization and gradient
 calculations.
 
 SCICO operators can be composed to construct new operators. (If both
 operands are linear, then the result is also linear.) For example, if
-:code:`A` and :code:`B` have been defined as distinct linear
+`A` and `B` have been defined as distinct linear
 operators, then
 
 .. code:: python
 
        C = B @ A
 
-defines a new linear operator :code:`C` that first applies operator
-:code:`A` and then applies operator :code:`B` to the result
+defines a new linear operator `C` that first applies operator
+`A` and then applies operator `B` to the result
 (i.e. :math:`C = B A` in math notation). This operator algebra can be
 used to build complicated forward operators from simpler building
 blocks.
@@ -108,8 +108,8 @@ this operator by
        H1 = scico.linop.Sum(input_shape, axis=1)
        H = scico.linop.VerticalStack((H0, H1))
 
-The result of applying ``H`` to an image with shape ``(130, 50)`` is a
-:class:`.BlockArray` with shape ``((50,), (130,))``. This result is
+The result of applying `H` to an image with shape :code:`(130, 50)` is a
+:class:`.BlockArray` with shape :code:`((50,), (130,))`. This result is
 compatible with the rest of SCICO and may be used, e.g., as the input
 of other operators.
 
@@ -252,7 +252,7 @@ is the alternating direction method of multipliers (ADMM)
 
 .. math:: \mathop{\mathrm{arg\,min}}_{\mb{x}} \; f(\mb{x}) + \sum_{i=1}^N g_i(C_i \mb{x}) \,.
 
-When :math:`f(\cdot)` is an instance of ``scico.loss.SquaredL2Loss``,
+When :math:`f(\cdot)` is an instance of `scico.loss.SquaredL2Loss`,
 i.e.,
 
 .. math:: f(\mb{x}) = (1/2) \| A \mb{x} - \mb{y} \|_2^2 \,,
