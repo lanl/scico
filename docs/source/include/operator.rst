@@ -24,7 +24,7 @@ linear operator by :math:`\mb{A} : \mathbb{R}^{n \times m} \to
 \mathbb{R}^{n \times (m-1)} \otimes \mathbb{R}^{(n-1) \times m}`. In
 SCICO, this linear operator will return a :class:`.BlockArray` with
 the horizontal and vertical differences stored as blocks. Letting
-:math:`y = \mb{A} x`, we have ``y.shape = ((n, m-1), (n-1, m))`` and
+:math:`y = \mb{A} x`, we have :code:`y.shape = ((n, m-1), (n-1, m))` and
 
 ::
 
@@ -43,23 +43,23 @@ SCICO supports a variety of operator calculus rules, allowing new
 operators to be defined in terms of old ones. The following table
 summarizes the available operations.
 
-+----------------+-----------------+
-| Operation      |  Result         |
-+----------------+-----------------+
-| ``(A+B)(x)``   | ``A(x) + B(x)`` |
-+----------------+-----------------+
-| ``(A-B)(x)``   | ``A(x) - B(x)`` |
-+----------------+-----------------+
-| ``(c * A)(x)`` | ``c * A(x)``    |
-+----------------+-----------------+
-| ``(A/c)(x)``   | ``A(x)/c``      |
-+----------------+-----------------+
-| ``(-A)(x)``    | ``-A(x)``       |
-+----------------+-----------------+
-| ``A(B)(x)``    | ``A(B(x))``     |
-+----------------+-----------------+
-| ``A(B)``       | ``Operator``    |
-+----------------+-----------------+
++--------------------+---------------------+
+| Operation          | Result              |
++--------------------+---------------------+
+| :code:`(A+B)(x)`   | :code:`A(x) + B(x)` |
++--------------------+---------------------+
+| :code:`(A-B)(x)`   | :code:`A(x) - B(x)` |
++--------------------+---------------------+
+| :code:`(c * A)(x)` | :code:`c * A(x)`    |
++--------------------+---------------------+
+| :code:`(A/c)(x)`   | :code:`A(x)/c`      |
++--------------------+---------------------+
+| :code:`(-A)(x)`    | :code:`-A(x)`       |
++--------------------+---------------------+
+| :code:`A(B)(x)`    | :code:`A(B(x))`     |
++--------------------+---------------------+
+| :code:`A(B)`       | ``Operator``        |
++--------------------+---------------------+
 
 
 Defining a New Operator
@@ -112,25 +112,25 @@ Using a LinearOperator
 ----------------------
 
 We implement two ways to evaluate a :class:`.LinearOperator`. The
-first is using standard callable syntax: ``A(x)``. The second mimics
-the NumPy matrix multiplication syntax: ``A @ x``. Both methods
+first is using standard callable syntax: :code:`A(x)`. The second mimics
+the NumPy matrix multiplication syntax: :code:`A @ x`. Both methods
 perform shape and type checks to validate the input before ultimately
 either calling `A._eval` or generating a new :class:`.LinearOperator`.
 
 For linear operators that map real-valued inputs to real-valued
-outputs, there are two ways to apply the adjoint: ``A.adj(y)`` and
-``A.T @ y``.
+outputs, there are two ways to apply the adjoint: :code:`A.adj(y)` and
+:code:`A.T @ y`.
 
 For complex-valued linear operators, there are three ways to apply the
-adjoint ``A.adj(y)``, ``A.H @ y``, and ``A.conj().T @ y``.  Note that
+adjoint :code:`A.adj(y)`, :code:`A.H @ y`, and :code:`A.conj().T @ y`.  Note that
 in this case, ``A.T`` returns the non-conjugated transpose of the
 :class:`.LinearOperator`.
 
 While the cost of evaluating the linear operator is virtually
-identical for ``A(x)`` and ``A @ x``, the ``A.H`` and ``A.conj().T``
+identical for :code:`A(x)` and :code:`A @ x`, the ``A.H`` and :code:`A.conj().T`
 methods are somewhat slower; especially the latter. This is because
 two intermediate linear operators must be created before the function
-is evaluated.  Evaluating ``A.conj().T @ y`` is equivalent to:
+is evaluated.  Evaluating :code:`A.conj().T @ y` is equivalent to:
 
 ::
 
@@ -147,15 +147,15 @@ applied inside of a jit-ed function.  For instance:
    f = jax.jit(lambda x:  A.conj().T @ x)
 
 
-+------------------+-----------------+
-|  Public Method   |  Private Method |
-+------------------+-----------------+
-|  ``__call__``    |  ``._eval``     |
-+------------------+-----------------+
-|  ``adj``         |  ``._adj``      |
-+------------------+-----------------+
-|  ``gram``        |  ``._gram``     |
-+------------------+-----------------+
++---------------+----------------+
+| Public Method | Private Method |
++---------------+----------------+
+| ``__call__``  | ``._eval``     |
++---------------+----------------+
+| ``adj``       | ``._adj``      |
++---------------+----------------+
+| ``gram``      | ``._gram``     |
++---------------+----------------+
 
 The public methods perform shape and type checking to validate the
 input before either calling the corresponding private method or
@@ -173,27 +173,27 @@ Given
 ``O`` an :class:`.Operator`,
 we have
 
-+----------------+----------------------------+
-| Operation      |  Result                    |
-+----------------+----------------------------+
-| ``(A+B)(x)``   | ``A(x) + B(x)``            |
-+----------------+----------------------------+
-| ``(A-B)(x)``   | ``A(x) - B(x)``            |
-+----------------+----------------------------+
-| ``(c * A)(x)`` | ``c * A(x)``               |
-+----------------+----------------------------+
-| ``(A/c)(x)``   | ``A(x)/c``                 |
-+----------------+----------------------------+
-| ``(-A)(x)``    | ``-A(x)``                  |
-+----------------+----------------------------+
-| ``(A@B)(x)``   | ``A@B@x``                  |
-+----------------+----------------------------+
-| ``A @ B``      | ``ComposedLinearOperator`` |
-+----------------+----------------------------+
-| ``A @ O``      | ``Operator``               |
-+----------------+----------------------------+
-| ``O(A)``       | ``Operator``               |
-+----------------+----------------------------+
++--------------------+----------------------------+
+| Operation          | Result                     |
++--------------------+----------------------------+
+| :code:`(A+B)(x)`   | :code:`A(x) + B(x)`        |
++--------------------+----------------------------+
+| :code:`(A-B)(x)`   | :code:`A(x) - B(x)`        |
++--------------------+----------------------------+
+| :code:`(c * A)(x)` | :code:`c * A(x)`           |
++--------------------+----------------------------+
+| :code:`(A/c)(x)`   | :code:`A(x)/c`             |
++--------------------+----------------------------+
+| :code:`(-A)(x)`    | :code:`-A(x)`              |
++--------------------+----------------------------+
+| :code:`(A@B)(x)`   | :code:`A@B@x`              |
++--------------------+----------------------------+
+| :code:`A @ B`      | ``ComposedLinearOperator`` |
++--------------------+----------------------------+
+| :code:`A @ O`      | ``Operator``               |
++--------------------+----------------------------+
+| :code:`O(A)`       | ``Operator``               |
++--------------------+----------------------------+
 
 
 

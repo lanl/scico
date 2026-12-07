@@ -200,7 +200,7 @@ behavior for non-differentiable functions. For non-differerentiable
 functions, :func:`scico.grad` may or may not return a valid
 subgradient. As an example, :code:`scico.grad(snp.abs)(0.)` returns ``0``,
 which is a valid subgradient. However, :code:`scico.grad(snp.linalg.norm)([0., 0.])`
-returns ``[nan, nan]``.
+returns :code:`[nan, nan]`.
 
 Differentiable functions that are written as the composition of a
 differentiable and non-differentiable function should be avoided. As
@@ -219,7 +219,7 @@ the gradient of `f` at 0, :func:`scico.grad` returns :data:`~numpy.NaN`:
    Array([nan, nan], dtype=float32)
 
 This can be fixed (assuming real-valued arrays only) by defining the
-squared :math:`\ell_2` norm directly as ``g = lambda x: snp.sum(x**2)``.
+squared :math:`\ell_2` norm directly as :code:`g = lambda x: snp.sum(x**2)`.
 The gradient will work as expected:
 
 ::

@@ -9,22 +9,22 @@ and are represented by instances of the :class:`.Functional` class.
 An instance of :class:`.Functional`, ``f``, may provide three core operations.
 
 * Evaluation
-   - ``f(x)`` returns the value of the functional
+   - :code:`f(x)` returns the value of the functional
      evaluated at the point ``x``.
    - A functional that can be evaluated
-     has the attribute ``f.has_eval == True``.
+     has the attribute :code:`f.has_eval == True`.
    - Not all functionals can be evaluated:  see `Plug-and-Play`_.
 * Gradient
-   - ``f.grad(x)`` returns the gradient of the functional evaluated at ``x``.
+   - :code:`f.grad(x)` returns the gradient of the functional evaluated at ``x``.
    - Gradients are calculated using JAX reverse-mode automatic differentiation,
      exposed through :func:`scico.grad`.
    - *Note:*  The gradient of a functional ``f`` can be evaluated even if that functional is not smooth.
-     All that is required is that the functional can be evaluated, ``f.has_eval == True``.
+     All that is required is that the functional can be evaluated, :code:`f.has_eval == True`.
      However, the result may not be a valid gradient (or subgradient) for all inputs.
 * Proximal operator
-   - ``f.prox(v, lam)`` returns the result of the scaled proximal
-     operator of ``f``, i.e., the proximal operator of ``lambda x:
-     lam * f(x)``, evaluated at the point ``v``.
+   - :code:`f.prox(v, lam)` returns the result of the scaled proximal
+     operator of ``f``, i.e., the proximal operator of :code:`lambda x:
+     lam * f(x)`, evaluated at the point ``v``.
    - The proximal operator of a functional :math:`f : \mathbb{R}^n \to
      \mathbb{R}` is the mapping :math:`\mathrm{prox}_f : \mathbb{R}^n
      \to \mathbb{R}^n` defined as
@@ -54,7 +54,7 @@ Scaled Functionals
 ^^^^^^^^^^^^^^^^^^
 
 Given a scalar ``c`` and a functional ``f`` with a defined proximal method, we can
-determine the proximal method of ``c * f`` as
+determine the proximal method of :code:`c * f` as
 
 .. math::
 
