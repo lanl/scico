@@ -18,7 +18,7 @@ from jax._src.lib import xla_client as xc
 from jax._src.sharding import Sharding
 
 import scico.numpy as snp
-from scico.typing import DType, Shape
+from scico.typing import DType, NumpyOrJaxArray, Shape
 from scipy.spatial.transform import Rotation
 
 from .._linop import LinearOperator
@@ -54,7 +54,7 @@ class XRayTransform3D(LinearOperator):
     def __init__(
         self,
         input_shape: Shape,
-        matrices: snp.Array,
+        matrices: NumpyOrJaxArray,
         det_shape: Shape,
         batch_size: int = 8,
         input_dtype: DType = np.float32,
@@ -92,13 +92,13 @@ class XRayTransform3D(LinearOperator):
             output_dtype=input_dtype,
         )
 
-    def project(self, im: snp.Array) -> snp.Array:
+    def project(self, im: NumpyOrJaxArray) -> snp.Array:
         """Compute X-ray projection."""
         return XRayTransform3D._project(
             im, self.matrices, self.det_shape, batch_size=self.batch_size, device=self.output_device
         )
 
-    def back_project(self, proj: snp.Array) -> snp.Array:
+    def back_project(self, proj: NumpyOrJaxArray) -> snp.Array:
         """Compute X-ray back projection"""
         return XRayTransform3D._back_project(
             proj,

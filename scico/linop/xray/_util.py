@@ -17,6 +17,8 @@ from jax import Array
 from jax.image import ResizeMethod, scale_and_translate
 from jax.scipy.ndimage import map_coordinates
 
+from scico.typing import NumpyOrJaxArray
+
 try:
     from .astra import XRayTransform2D
 
@@ -29,7 +31,7 @@ except ModuleNotFoundError as e:
 import scipy.spatial.transform as sst
 
 
-def image_centroid(v: Array, center_offset: bool = False) -> Tuple[float, ...]:
+def image_centroid(v: NumpyOrJaxArray, center_offset: bool = False) -> Tuple[float, ...]:
     """Compute the centroid of an image.
 
     Compute the centroid of an image or higher-dimensional array.
@@ -58,7 +60,7 @@ def image_centroid(v: Array, center_offset: bool = False) -> Tuple[float, ...]:
 
 
 def center_image(
-    v: Array,
+    v: NumpyOrJaxArray,
     axes: Optional[Tuple[int, ...]] = None,
     method: ResizeMethod = ResizeMethod.LANCZOS3,
 ) -> Array:
@@ -86,12 +88,12 @@ def center_image(
 
 
 def rotate_volume(
-    vol: Array,
+    vol: NumpyOrJaxArray,
     rot: jsst.Rotation,
-    x: Optional[Array] = None,
-    y: Optional[Array] = None,
-    z: Optional[Array] = None,
-    center: Optional[Array] = None,
+    x: Optional[NumpyOrJaxArray] = None,
+    y: Optional[NumpyOrJaxArray] = None,
+    z: Optional[NumpyOrJaxArray] = None,
+    center: Optional[NumpyOrJaxArray] = None,
 ) -> Array:
     """Rotate a 3D array.
 
@@ -133,7 +135,10 @@ def rotate_volume(
 
 
 def image_alignment_rotation(
-    img: Array, max_angle: float = 2.5, angle_step: float = 0.025, center_factor: float = 5e-3
+    img: NumpyOrJaxArray,
+    max_angle: float = 2.5,
+    angle_step: float = 0.025,
+    center_factor: float = 5e-3,
 ) -> float:
     r"""Estimate an image alignment rotation.
 
@@ -207,7 +212,7 @@ def image_alignment_rotation(
 
 
 def volume_alignment_rotation(
-    vol: Array,
+    vol: NumpyOrJaxArray,
     xslice: Optional[int] = None,
     yslice: Optional[int] = None,
     max_angle: float = 2.5,

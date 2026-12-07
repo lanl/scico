@@ -23,7 +23,7 @@ import jax.numpy as jnp
 from jax import Array, ShapeDtypeStruct, jit, linear_transpose
 from jax.scipy.ndimage import map_coordinates
 
-from scico.typing import DType, Shape
+from scico.typing import DType, NumpyOrJaxArray, Shape
 
 from .._linop import LinearOperator
 from ._axitom import backprojection, config, projection
@@ -172,7 +172,7 @@ class SymConeXRayTransform(LinearOperator):
             jit=True,
         )
 
-    def fdk(self, y: Array, num_angles: int = 360) -> Array:
+    def fdk(self, y: NumpyOrJaxArray, num_angles: int = 360) -> Array:
         """Reconstruct central slice from projection.
 
         Reconstruct the central slice of the cylindrically symmetric
@@ -189,5 +189,7 @@ class SymConeXRayTransform(LinearOperator):
           Reconstruction of the central slice of the volume.
         """
         angles = jnp.linspace(0, 360, num_angles, endpoint=False)
-        x = backprojection.fdk(y if self.axis == 1 else y.T, self.config, angles)
+        # axitom's fdk requires a jax array, so convert a numpy one here.
+        ya = jnp.asarray(y)
+        x = backprojection.fdk(ya if self.axis == 1 else ya.T, self.config, angles)
         return x if self.axis == 1 else x.T

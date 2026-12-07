@@ -10,6 +10,8 @@
 from types import EllipsisType
 from typing import List, Tuple, TypeAlias, Union
 
+import numpy as np
+
 from jax import Array
 from jax.typing import DTypeLike
 
@@ -42,3 +44,8 @@ inserts a new axis of length one)."""
 
 ArrayIndex: TypeAlias = Union[AxisIndex, Tuple[AxisIndex, ...]]
 """An entity suitable for indexing/slicing of multi-dimentional arrays."""
+
+NumpyOrJaxArray: TypeAlias = Union[Array, np.ndarray]
+"""A numpy or jax array, as distinct from the scalars and nested sequences
+that :data:`jax.typing.ArrayLike` and :data:`numpy.typing.ArrayLike` also
+admit, and from a :class:`.BlockArray`."""
