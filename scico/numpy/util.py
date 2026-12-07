@@ -17,8 +17,6 @@ import numpy as np
 
 import jax
 
-from typing_extensions import TypeGuard
-
 import scico.numpy as snp
 from scico.typing import ArrayIndex, Axes, AxisIndex, BlockShape, DType, Shape
 
