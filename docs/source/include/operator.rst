@@ -9,9 +9,9 @@ regularization. SCICO operators are represented by instances of the
 
 SCICO :class:`.Operator` objects extend the notion of "shape" and
 "size" from the usual NumPy ``ndarray`` class. Each
-:class:`.Operator` object has an ``input_shape`` and ``output_shape``;
+:class:`.Operator` object has an `input_shape` and `output_shape`;
 these shapes can be either tuples or a tuple of tuples (in the case of
-a :class:`.BlockArray`). The ``matrix_shape`` attribute describes the
+a :class:`.BlockArray`). The `matrix_shape` attribute describes the
 shape of the :class:`.LinearOperator` if it were to act on vectorized,
 or flattened, inputs.
 
@@ -58,7 +58,7 @@ summarizes the available operations.
 +--------------------+---------------------+
 | :code:`A(B)(x)`    | :code:`A(B(x))`     |
 +--------------------+---------------------+
-| :code:`A(B)`       | ``Operator``        |
+| :code:`A(B)`       | :class:`.Operator`  |
 +--------------------+---------------------+
 
 
@@ -85,8 +85,8 @@ Or use subclassing:
 
    >>> A = MyOp(input_shape=(32,))
 
-At a minimum, the ``_eval`` function must be overridden.  If either
-``output_shape`` or ``output_dtype`` are unspecified, they are
+At a minimum, the `_eval` function must be overridden.  If either
+`output_shape` or `output_dtype` are unspecified, they are
 determined by evaluating the operator on an input of appropriate shape
 and dtype.
 
@@ -123,11 +123,11 @@ outputs, there are two ways to apply the adjoint: :code:`A.adj(y)` and
 
 For complex-valued linear operators, there are three ways to apply the
 adjoint :code:`A.adj(y)`, :code:`A.H @ y`, and :code:`A.conj().T @ y`.  Note that
-in this case, ``A.T`` returns the non-conjugated transpose of the
+in this case, `A.T` returns the non-conjugated transpose of the
 :class:`.LinearOperator`.
 
 While the cost of evaluating the linear operator is virtually
-identical for :code:`A(x)` and :code:`A @ x`, the ``A.H`` and :code:`A.conj().T`
+identical for :code:`A(x)` and :code:`A @ x`, the `A.H` and :code:`A.conj().T`
 methods are somewhat slower; especially the latter. This is because
 two intermediate linear operators must be created before the function
 is evaluated.  Evaluating :code:`A.conj().T @ y` is equivalent to:
@@ -150,11 +150,11 @@ applied inside of a jit-ed function.  For instance:
 +---------------+----------------+
 | Public Method | Private Method |
 +---------------+----------------+
-| ``__call__``  | ``._eval``     |
+| `__call__`    | `._eval`       |
 +---------------+----------------+
-| ``adj``       | ``._adj``      |
+| `adj`         | `._adj`        |
 +---------------+----------------+
-| ``gram``      | ``._gram``     |
+| `gram`        | `._gram`       |
 +---------------+----------------+
 
 The public methods perform shape and type checking to validate the
@@ -167,33 +167,33 @@ Linear Operator Calculus
 
 SCICO supports several linear operator calculus rules.
 Given
-``A`` and ``B`` of class :class:`.LinearOperator` and of appropriate shape,
-``x`` an array of appropriate shape,
-``c`` a scalar, and
-``O`` an :class:`.Operator`,
+`A` and `B` of class :class:`.LinearOperator` and of appropriate shape,
+`x` an array of appropriate shape,
+`c` a scalar, and
+`O` an :class:`.Operator`,
 we have
 
-+--------------------+----------------------------+
-| Operation          | Result                     |
-+--------------------+----------------------------+
-| :code:`(A+B)(x)`   | :code:`A(x) + B(x)`        |
-+--------------------+----------------------------+
-| :code:`(A-B)(x)`   | :code:`A(x) - B(x)`        |
-+--------------------+----------------------------+
-| :code:`(c * A)(x)` | :code:`c * A(x)`           |
-+--------------------+----------------------------+
-| :code:`(A/c)(x)`   | :code:`A(x)/c`             |
-+--------------------+----------------------------+
-| :code:`(-A)(x)`    | :code:`-A(x)`              |
-+--------------------+----------------------------+
-| :code:`(A@B)(x)`   | :code:`A@B@x`              |
-+--------------------+----------------------------+
-| :code:`A @ B`      | ``ComposedLinearOperator`` |
-+--------------------+----------------------------+
-| :code:`A @ O`      | ``Operator``               |
-+--------------------+----------------------------+
-| :code:`O(A)`       | ``Operator``               |
-+--------------------+----------------------------+
++--------------------+----------------------------------+
+| Operation          | Result                           |
++--------------------+----------------------------------+
+| :code:`(A+B)(x)`   | :code:`A(x) + B(x)`              |
++--------------------+----------------------------------+
+| :code:`(A-B)(x)`   | :code:`A(x) - B(x)`              |
++--------------------+----------------------------------+
+| :code:`(c * A)(x)` | :code:`c * A(x)`                 |
++--------------------+----------------------------------+
+| :code:`(A/c)(x)`   | :code:`A(x)/c`                   |
++--------------------+----------------------------------+
+| :code:`(-A)(x)`    | :code:`-A(x)`                    |
++--------------------+----------------------------------+
+| :code:`(A@B)(x)`   | :code:`A@B@x`                    |
++--------------------+----------------------------------+
+| :code:`A @ B`      | :class:`.ComposedLinearOperator` |
++--------------------+----------------------------------+
+| :code:`A @ O`      | :class:`.Operator`               |
++--------------------+----------------------------------+
+| :code:`O(A)`       | :class:`.Operator`               |
++--------------------+----------------------------------+
 
 
 
@@ -219,10 +219,10 @@ Or, use subclassing:
 
    >>> A = MyLinearOperator(input_shape=(32,))
 
-At a minimum, the ``_eval`` method must be overridden.  If the
-``_adj`` method is not overriden, the adjoint is determined using
-:func:`scico.linear_adjoint`.  If either ``output_shape`` or
-``output_dtype`` are unspecified, they are determined by evaluating
+At a minimum, the `_eval` method must be overridden.  If the
+`_adj` method is not overriden, the adjoint is determined using
+:func:`scico.linear_adjoint`.  If either `output_shape` or
+`output_dtype` are unspecified, they are determined by evaluating
 the Operator on an input of appropriate shape and dtype.
 
 
