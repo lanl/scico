@@ -6,6 +6,9 @@ Version 0.0.8   (unreleased)
 ----------------------------
 
 • Computational improvement in ``linop.xray.XRayTransform3D``.
+• Computational improvement in ``functional.Functional.grad``, which
+  particularly benefits the ``optimize.PGM`` and
+  ``optimize.AcceleratedPGM`` solvers.
 • Enable certain parameters of array creation functions to trigger
   ``BlockArray`` creation when they receive lists (currently ``device``).
 • New interface to ASTRA Toolbox cone beam X-ray projectors.
