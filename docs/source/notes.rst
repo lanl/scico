@@ -198,9 +198,9 @@ Non-differentiable Functionals
 :func:`scico.grad` can be applied to any function, but has undefined
 behavior for non-differentiable functions. For non-differerentiable
 functions, :func:`scico.grad` may or may not return a valid
-subgradient. As an example, :code:`scico.grad(snp.abs)(0.) = 0`, which is
-a valid subgradient. However, :code:`scico.grad(snp.linalg.norm)([0., 0.])
-= [nan, nan]`.
+subgradient. As an example, :code:`scico.grad(snp.abs)(0.)` returns ``0``,
+ which is a valid subgradient. However, :code:`scico.grad(snp.linalg.norm)([0., 0.])`
+ returns ``[nan, nan]``.
 
 Differentiable functions that are written as the composition of a
 differentiable and non-differentiable function should be avoided. As
