@@ -252,7 +252,7 @@ def jax_indexed_shape(shape: Shape, idx: ArrayIndex) -> Tuple[int, ...]:
     def get_shape(in_shape, ind_expr):
         # convert slices representations back to slices
         ind_expr = tuple(
-            (slice(*exp[1]) if isinstance(exp, tuple) and len(exp) > 0 and exp[0] == slice else exp)
+            (slice(*exp[1]) if isinstance(exp, tuple) and len(exp) > 0 and exp[0] is slice else exp)
             for exp in ind_expr
         )
         return jax.numpy.empty(in_shape)[ind_expr].shape
