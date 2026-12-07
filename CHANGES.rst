@@ -32,6 +32,8 @@ Version 0.0.8   (unreleased)
 • Names that the ``numpy`` and ``scipy.special`` modules inadvertently
   exported through their own imports, such as ``numpy.partial`` and
   ``scipy.special.Tuple``, are no longer present in those namespaces.
+• Increase minimum supported Python version to 3.11.
+• Improve consistency of inline markup in docstrings and documentation.
 • Various bug fixes and minor improvements.
 
 
