@@ -180,7 +180,7 @@ class ADMM(Optimizer):
                 ["subproblem_solver.info['nfev']", "subproblem_solver.info['nit']"]
             )
         elif (
-            type(self.subproblem_solver) == LinearSubproblemSolver
+            type(self.subproblem_solver) is LinearSubproblemSolver
             and self.subproblem_solver.cg_function == "scico"
         ):
             itstat_fields.update({"CG It": "%5d", "CG Res": "%9.3e"})
