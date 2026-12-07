@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
 
+# Sphinx configuration values are module level names that it requires to be
+# lower case, which pylint reports as invalid constant names.
+# pylint: disable=invalid-name
+
 import os
 import sys
 
