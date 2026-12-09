@@ -34,12 +34,11 @@ import numpy.typing
 
 import jax
 from jax.sharding import Sharding
-from jax.typing import ArrayLike
 
 from scipy.spatial.transform import Rotation
 
 try:
-    from collections import Iterable  # type: ignore
+    from collections import Iterable  # type: ignore  # noqa: F401
 except ImportError:
     import collections
 
@@ -49,7 +48,7 @@ except ImportError:
 import astra
 
 from scico.linop import LinearOperator
-from scico.typing import Shape, TypeAlias
+from scico.typing import NumpyOrJaxArray, Shape, TypeAlias
 
 VolumeGeometry: TypeAlias = dict
 ProjectionGeometry: TypeAlias = dict
@@ -183,7 +182,7 @@ def _volume_index_to_astra_world_3d(idx: np.ndarray, vol_geom: VolumeGeometry) -
 
 
 def convert_from_scico_geometry(
-    in_shape: Shape, matrices: ArrayLike, det_shape: Shape
+    in_shape: Shape, matrices: NumpyOrJaxArray, det_shape: Shape
 ) -> np.ndarray:
     """Convert SCICO projection matrices into ASTRA "parallel3d_vec" vectors.
 
