@@ -10,24 +10,24 @@
 JIT must be disabled for tracing to function correctly (set environment
 variable :code:`JAX_DISABLE_JIT=1`, or call
 :code:`jax.config.update('jax_disable_jit', True)` before importing `jax`
-or `scico`). Call :code:`trace_scico_calls` to initialize tracing, and
-call :code:`register_variable` to associate a name with a variable so
+or `scico`). Call `trace_scico_calls` to initialize tracing, and
+call `register_variable` to associate a name with a variable so
 that it can be referenced by name in the call trace.
 
 The call trace is color-code as follows if
 `colorama <https://github.com/tartley/colorama>`_ is installed:
 
-- `module and class names`: light red
-- `function and method names`: dark red
-- `arguments and return values`: light blue
-- `names of registered variables`: light yellow
+- *module and class names*: light red
+- *function and method names*: dark red
+- *arguments and return values*: light blue
+- *names of registered variables*: light yellow
 
 When a method defined in a class is called for an object of a derived
 class type, the class of that object is displayed in light magenta, in
 square brackets. Function names and return values are distinguished by
 initial ``>>`` and ``<<`` characters respectively.
 
-A usage example is provided in the script :code:`trace_example.py`.
+A usage example is provided in the script ``trace_example.py``.
 """
 
 from __future__ import annotations
@@ -178,7 +178,7 @@ def _call_wrapped_function(func: Callable, *args, **kwargs) -> Any:
         # somewhat heuristic, and may fail, but there is no obvious
         # mechanism for reliably determining how the method was called in
         # the calling scope.
-        if inspect._findclass(func) == type(args[0]):  # type: ignore
+        if inspect._findclass(func) is type(args[0]):  # type: ignore
             call_args = args[1:]
         else:
             call_args = args
@@ -403,19 +403,20 @@ def apply_decorator(
             print(f"{indent}Class: {qualname}")
 
         # Iterate over methods in class
-        for name, func in inspect.getmembers(
-            cls, lambda obj: isinstance(obj, (types.FunctionType, PjitFunction))
+        # inspect.getmembers_static is used rather than inspect.getmembers
+        # because the latter uses plain getattr internally, which resolves
+        # the descriptor and thereby interferes with identification of
+        # static methods. A staticmethod has to be admitted by the
+        # predicate because the static value of one is not a plain
+        # function. A classmethod is deliberately not admitted, and so is
+        # not wrapped, as was also the case when getmembers was used.
+        for name, func in inspect.getmembers_static(
+            cls, lambda obj: isinstance(obj, (types.FunctionType, staticmethod, PjitFunction))
         ):
             if name in skip:
                 continue
             qualname = func.__module__ + "." + func.__qualname__  # type: ignore
             if not seen[qualname]:  # avoid multiple applications of decorator
-                # Can't use cls returned by inspect.getmembers because it uses plain
-                # getattr internally, which interferes with identification of static
-                # methods. From Python 3.11 onwards one could use
-                # inspect.getmembers_static instead of inspect.getmembers, but that
-                # would imply incompatibility with earlier Python versions.
-                func = inspect.getattr_static(cls, name)
                 setattr(cls, name, decorator(func))
                 seen[qualname] += 1
                 if verbose:
