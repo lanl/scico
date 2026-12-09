@@ -17,12 +17,12 @@ using a proximal ADMM variant of the Plug-and-Play Priors (PPP) algorithm
 import numpy as np
 
 import komplot as kplt
-from xdesign import Foam, discrete_phantom
 
 import scico.numpy as snp
 from scico import functional, linop, loss, metric, random
 from scico.optimize import ProximalADMM
 from scico.util import device_info
+from scico.xdesign import Foam, discrete_phantom
 
 """
 Create a ground truth image.

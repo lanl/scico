@@ -26,12 +26,12 @@ import numpy as np
 import jax.numpy as jnp
 
 import komplot as kplt
-from xdesign import Foam, discrete_phantom
 
 from scico import loss
 from scico.linop import CircularConvolve
 from scico.linop.xray.astra import XRayTransform2D
 from scico.solver import cg
+from scico.xdesign import Foam, discrete_phantom
 
 """
 Create a ground truth image.

@@ -26,13 +26,13 @@ import numpy as np
 
 import komplot as kplt
 from mpl_toolkits.axes_grid1 import make_axes_locatable
-from xdesign import Foam, discrete_phantom
 
 import scico.numpy as snp
 from scico import functional, linop, loss, metric
 from scico.linop.xray import XRayTransform2D
 from scico.optimize.admm import ADMM, LinearSubproblemSolver
 from scico.util import device_info
+from scico.xdesign import Foam, discrete_phantom
 
 """
 Create a ground truth image.

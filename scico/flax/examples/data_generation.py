@@ -17,7 +17,7 @@ from typing import Callable, List, Tuple, Union
 import numpy as np
 
 try:
-    import xdesign  # noqa: F401
+    import scico.xdesign  # noqa: F401
 except ImportError:
     have_xdesign = False
 
@@ -28,7 +28,7 @@ except ImportError:
     # pylint: enable=missing-class-docstring
 else:
     have_xdesign = True
-    from xdesign import (  # type: ignore
+    from scico.xdesign import (
         Foam,
         SimpleMaterial,
         UnitCircle,

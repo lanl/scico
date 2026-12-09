@@ -26,7 +26,6 @@ import numpy as np
 import komplot as kplt
 import svmbir
 from mpl_toolkits.axes_grid1 import make_axes_locatable
-from xdesign import Foam, discrete_phantom
 
 import scico.numpy as snp
 from scico import metric
@@ -35,6 +34,7 @@ from scico.linop import Diagonal, Identity
 from scico.linop.xray.svmbir import SVMBIRSquaredL2Loss, XRayTransform
 from scico.optimize.admm import ADMM, LinearSubproblemSolver
 from scico.util import device_info
+from scico.xdesign import Foam, discrete_phantom
 
 """
 Generate a ground truth image.
