@@ -7,8 +7,11 @@
 
 """Generation and loading of data used in Flax example scripts."""
 
+import hashlib
+import json
 import os
-from typing import Callable, Optional, Tuple, Union
+import shutil
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -16,9 +19,29 @@ from scico.flax.train.typed_dict import DataSetDict
 from scico.numpy import Array
 from scico.typing import Shape
 
-from .data_generation import generate_blur_data, generate_ct_data
+from .data_generation import (
+    generate_blur_data,
+    generate_ct_data,
+    generate_foam1_images,
+    generate_foam2_images,
+)
 from .data_preprocessing import ConfigImageSetDict, build_image_dataset, get_bsds_data
 from .typed_dict import CTDataSetDict
+
+#: Fraction of the source images held back for testing by
+#: :func:`load_image_data`.
+IMAGE_DATA_TEST_SPLIT = 0.2
+#: Seed for the random components of the preprocessing applied by
+#: :func:`load_image_data`.
+IMAGE_DATA_SEED = 1234
+#: Offset added to the data generation seed for the testing partition, so that the
+#: training and testing data are independent draws rather than two parts of one. Large
+#: enough to clear the per-process seeds, which are consecutive from the seed given.
+TEST_SEED_OFFSET = 10000
+#: Name of the scheme by which generated data is divided into training and testing
+#: partitions, included in the cache key so that data cached under an earlier scheme is not
+#: read. `independent` denotes partitions generated separately, from different seeds.
+DATA_PARTITION_SCHEME = "independent"
 
 
 def get_cache_path(cache_path: Optional[str] = None) -> Tuple[str, str]:
@@ -42,11 +65,258 @@ def get_cache_path(cache_path: Optional[str] = None) -> Tuple[str, str]:
     return cache_path, cache_path_display
 
 
+def _canonicalize_cache_param(value: Any) -> Any:
+    """Construct a canonical descriptor of a cache key parameter.
+
+    Convert a parameter value into a canonical, JSON-serializable
+    descriptor, suitable both for hashing by :func:`data_cache_key` and
+    for inclusion in the parameter record written alongside cached data.
+
+    Arrays are described by their shape, dtype and a digest of their
+    values. Arrays of floating point type are cast to
+    :attr:`~numpy.float32` before the digest is computed, so that the
+    same kernel constructed at different floating point precisions is
+    given the same descriptor. Callables are described by their
+    qualified name, which does not distinguish between distinct
+    instances of the same callable class.
+
+    Args:
+        value: Parameter value to describe.
+
+    Returns:
+        A canonical descriptor of `value`.
+    """
+    if value is None:
+        return "none"
+    if isinstance(value, bool):  # must precede the int branch since bool is an int
+        return f"bool:{value}"
+    if isinstance(value, (int, np.integer)):
+        return f"int:{int(value)}"
+    if isinstance(value, (float, np.floating)):
+        return f"float:{float(value):.12g}"
+    if isinstance(value, str):
+        return f"str:{value}"
+    if isinstance(value, (tuple, list)):
+        return [_canonicalize_cache_param(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k): _canonicalize_cache_param(value[k]) for k in sorted(value)}
+    if callable(value):  # must precede the array branch since operators have a shape
+        name = getattr(value, "__qualname__", None) or type(value).__qualname__
+        module = getattr(value, "__module__", None) or type(value).__module__
+        return f"callable:{module}.{name}"
+    if hasattr(value, "shape") and hasattr(value, "dtype"):
+        arr = np.asarray(value)
+        if np.issubdtype(arr.dtype, np.floating):
+            arr = arr.astype(np.float32)
+        digest = hashlib.sha256(np.ascontiguousarray(arr).tobytes()).hexdigest()[:12]
+        return f"array:{tuple(arr.shape)}:{arr.dtype}:{digest}"
+    return f"repr:{value!r}"
+
+
+def data_cache_key(params: Dict[str, Any], length: int = 10) -> str:
+    """Construct a cache key from data generation parameters.
+
+    Construct a short string that identifies a set of data generation
+    parameters, for use as a component of a cache path. Parameter sets
+    that differ in any value are given distinct keys, with two
+    exceptions: arrays of floating point type are compared after a cast
+    to :attr:`~numpy.float32`, so that the same array constructed at
+    different precisions yields the same key, and callables are
+    compared by qualified name, which does not distinguish between
+    distinct instances of the same callable class.
+
+    The number of training and testing images should *not* be included
+    in `params`. The data cache has superset semantics: a cached file
+    holding more images than requested is used by taking a prefix of
+    the data it contains, so that a smaller request can be satisfied
+    from the data generated for a larger one.
+
+    Args:
+        params: Parameters determining the content of the generated
+            data.
+        length: Number of characters of the digest to return.
+
+    Returns:
+        A key identifying the parameter set.
+    """
+    canonical = json.dumps(
+        {key: _canonicalize_cache_param(params[key]) for key in sorted(params)},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode()).hexdigest()[:length]
+
+
+def get_data_cache_dir(
+    family: str, params: Dict[str, Any], cache_path: Optional[str] = None
+) -> Tuple[str, str]:
+    """Get the cache directory for a data family and parameter set.
+
+    The returned directory is `cache_path`/`family`/`key`, where `key`
+    is the :func:`data_cache_key` of `params`. Data generated with
+    different parameters is therefore cached separately rather than
+    overwriting or invalidating data generated with other parameters.
+
+    Args:
+        family: Name identifying the type of data, e.g. `ct_foam2`.
+        params: Parameters determining the content of the generated
+            data, as described in :func:`data_cache_key`.
+        cache_path: Base cache path. If ``None`` the SCICO default
+            cache path is used.
+
+    Returns:
+        The data cache directory and a display string with private user
+        path information stripped.
+    """
+    cache_path, cache_path_display = get_cache_path(cache_path)
+    key = data_cache_key(params)
+    return (
+        os.path.join(cache_path, family, key),
+        os.path.join(cache_path_display, family, key),
+    )
+
+
+def write_data_cache_params(data_dir: str, params: Dict[str, Any]):
+    """Write a record of the parameters of cached data.
+
+    Write the parameters from which the cache key of `data_dir` was
+    constructed to a `params.json` file within it, so that the content
+    of an otherwise opaque cache directory can be identified.
+
+    Args:
+        data_dir: Data cache directory, as returned by
+            :func:`get_data_cache_dir`.
+        params: Parameters determining the content of the generated
+            data.
+    """
+    record = {key: _canonicalize_cache_param(params[key]) for key in sorted(params)}
+    with open(os.path.join(data_dir, "params.json"), "w") as f:
+        json.dump(record, f, indent=2, sort_keys=True)
+
+
+def list_data_cache(cache_path: Optional[str] = None) -> List[Tuple[str, str, int]]:
+    """List the cached example script training data.
+
+    Args:
+        cache_path: Base cache path. If ``None`` the SCICO default
+            cache path is used.
+
+    Returns:
+        A list of (`family`, `key`, `size`) tuples, one per cache entry,
+        where `size` is the total size in bytes of the files in that
+        entry.
+    """
+    cache_path, _ = get_cache_path(cache_path)
+    entries: List[Tuple[str, str, int]] = []
+    for data_dir, family, key in _find_data_cache_entries(cache_path):
+        size = sum(os.path.getsize(os.path.join(data_dir, name)) for name in os.listdir(data_dir))
+        entries.append((family, key, size))
+    return sorted(entries)
+
+
+def clear_data_cache(
+    family: Optional[str] = None,
+    key: Optional[str] = None,
+    cache_path: Optional[str] = None,
+) -> List[str]:
+    """Delete cached example script training data.
+
+    Delete the cache entries matching `family` and `key`, which are
+    unrestricted when ``None``. Only directories recognized as data
+    cache entries are deleted; the downloaded source image data, which
+    is expensive to replace and independent of the data generation
+    parameters, is never deleted.
+
+    Args:
+        family: Name identifying the type of data, e.g. `ct_foam2`, or
+            ``None`` for all families.
+        key: Cache key, as constructed by :func:`data_cache_key`, or
+            ``None`` for all keys.
+        cache_path: Base cache path. If ``None`` the SCICO default
+            cache path is used.
+
+    Returns:
+        A list of the cache entry directories that were deleted.
+    """
+    cache_path, _ = get_cache_path(cache_path)
+    deleted: List[str] = []
+    for data_dir, entry_family, entry_key in _find_data_cache_entries(cache_path):
+        if family is not None and entry_family != family:
+            continue
+        if key is not None and entry_key != key:
+            continue
+        shutil.rmtree(data_dir)
+        deleted.append(data_dir)
+        family_dir = os.path.dirname(data_dir)
+        if not os.listdir(family_dir):
+            os.rmdir(family_dir)
+    return sorted(deleted)
+
+
+def _find_data_cache_entries(cache_path: str) -> List[Tuple[str, str, str]]:
+    """Find the data cache entries within a cache path.
+
+    A data cache entry is a `cache_path`/`family`/`key` directory
+    containing at least one of the data files written by the data
+    loaders. Identifying entries by their content, rather than by a
+    list of known family names, ensures that no other content of the
+    cache path can be mistaken for an entry.
+
+    Args:
+        cache_path: Base cache path.
+
+    Returns:
+        A list of (`directory`, `family`, `key`) tuples, one per entry.
+    """
+    entries: List[Tuple[str, str, str]] = []
+    if not os.path.isdir(cache_path):
+        return entries
+    for family in sorted(os.listdir(cache_path)):
+        family_dir = os.path.join(cache_path, family)
+        if not os.path.isdir(family_dir):
+            continue
+        for key in sorted(os.listdir(family_dir)):
+            data_dir = os.path.join(family_dir, key)
+            if not os.path.isdir(data_dir):
+                continue
+            if any(
+                os.path.isfile(os.path.join(data_dir, name)) for name in ("train.npz", "test.npz")
+            ):
+                entries.append((data_dir, family, key))
+    return entries
+
+
+def print_legacy_cache_warning(
+    cache_path: str, names: Sequence[str], cache_path_display: str
+):  # pragma: no cover
+    """Display a warning for superseded cache files, if any are present.
+
+    Display a warning naming any of the cache files written by versions
+    of SCICO that cached data in a single file per data family, rather
+    than one per set of data generation parameters. Such files are never
+    read or deleted by the data loaders, and may be deleted by hand.
+
+    Args:
+        cache_path: Base cache path.
+        names: Names of the superseded cache files for the relevant
+            data family.
+        cache_path_display: Display form of the base cache path.
+    """
+    stale = [name for name in names if os.path.isfile(os.path.join(cache_path, name))]
+    if stale:
+        print(
+            "NOTE: Data cached by an earlier version of SCICO is no longer read, and may be\n"
+            f"      deleted from path {cache_path_display}: " + ", ".join(stale)
+        )
+
+
 def load_ct_data(
     train_nimg: int,
     test_nimg: int,
     size: int,
     nproj: int,
+    imgfunc: Callable = generate_foam2_images,
+    seed: int = 1234,
     cache_path: Optional[str] = None,
     verbose: bool = False,
 ) -> Tuple[CTDataSetDict, ...]:  # pragma: no cover
@@ -54,24 +324,40 @@ def load_ct_data(
     Load or generate CT data.
 
     Load or generate CT data for training of machine learning network
-    models. If cached file exists and enough data of the requested
-    size is available, data is loaded and returned.
+    models. If cached data generated with the same parameters exists,
+    and enough data of the requested size is available, data is loaded
+    and returned.
 
-    If either `size` or `nproj` requested does not match the data read
-    from the cached file, a `RunTimeError` is generated.
+    Data is cached in a `ct_foam2/<key>` subdirectory of `cache_path`,
+    where `key` is the :func:`data_cache_key` of the parameters
+    determining the content of the data: all of the parameters of this
+    function other than `train_nimg`, `test_nimg`, `cache_path` and
+    `verbose`, together with the name of the partitioning scheme. Data
+    generated with different parameters is
+    therefore cached separately, and a change of any of those
+    parameters results in generation of new data rather than an attempt
+    to use data that does not match the request. The parameters are
+    recorded in a `params.json` file alongside the data.
 
-    If no cached file is found or not enough data is contained in the
-    file a new data set is generated and stored in `cache_path`. The
-    data is stored in ``.npz`` format for convenient access via
-    :func:`numpy.load`. The data is saved in two distinct files:
-    ``ct_foam2_train.npz`` and ``ct_foam2_test.npz`` to keep separated
-    training and testing partitions.
+    If no cached data is found for the requested parameters, or not
+    enough data is contained in the cache, a new data set is generated
+    and cached. The data is stored in `.npz` format for convenient
+    access via :func:`numpy.load`, in two distinct files, `train.npz`
+    and `test.npz`, to keep separated training and testing partitions.
+
+    The two partitions are generated separately, the testing data from
+    a seed :data:`TEST_SEED_OFFSET` beyond `seed`, so that the content
+    of each depends only on the number of images requested for it. The
+    name of this scheme is itself part of the cache key, so that data
+    cached under an earlier one is not read.
 
     Args:
         train_nimg: Number of images required for training.
         test_nimg: Number of images required for testing.
         size: Size of reconstruction images.
         nproj: Number of CT views.
+        imgfunc: Function for generating the input images.
+        seed: Seed for data generation.
         cache_path: Directory in which generated data is saved.
             Default: ``None``.
         verbose: Flag indicating whether to print status messages.
@@ -87,12 +373,22 @@ def load_ct_data(
                sinograms (key `sino`) and filtered back projections
                (key `fbp`) for testing.
     """
-    # Set default cache path if not specified
-    cache_path, cache_path_display = get_cache_path(cache_path)
-
-    # Create cache directory and generate data if not already present.
-    npz_train_file = os.path.join(cache_path, "ct_foam2_train.npz")
-    npz_test_file = os.path.join(cache_path, "ct_foam2_test.npz")
+    # Construct cache path for the requested data generation parameters.
+    key_params = {
+        "size": size,
+        "nproj": nproj,
+        "imgfunc": imgfunc,
+        "seed": seed,
+        "partition": DATA_PARTITION_SCHEME,
+    }
+    data_dir, data_dir_display = get_data_cache_dir("ct_foam2", key_params, cache_path)
+    npz_train_file = os.path.join(data_dir, "train.npz")
+    npz_test_file = os.path.join(data_dir, "test.npz")
+    if verbose:
+        base_path, base_path_display = get_cache_path(cache_path)
+        print_legacy_cache_warning(
+            base_path, ("ct_foam2_train.npz", "ct_foam2_test.npz"), base_path_display
+        )
 
     if os.path.isfile(npz_train_file) and os.path.isfile(npz_test_file):
         # Load data
@@ -122,7 +418,7 @@ def load_ct_data(
                     "fbp": ttdt_in["fbp"][:test_nimg],
                 }
                 if verbose:
-                    print_input_path(cache_path_display)
+                    print_input_path(data_dir_display)
                     print_data_size("training", trdt["img"].shape[0])
                     print_data_size("testing ", ttdt["img"].shape[0])
                     print_data_range("images  ", trdt["img"])
@@ -136,40 +432,49 @@ def load_ct_data(
         elif verbose:
             print_data_warning("training", train_nimg, trdt_in["img"].shape[0])
 
-    # Generate new data.
-    nimg = train_nimg + test_nimg
+    # Generate new data. The training and testing partitions are generated separately, from
+    # seeds a fixed distance apart, so that the content of each depends only on the number
+    # of images requested for it. Were they two parts of a single generated set, the testing
+    # images would depend on `train_nimg`, and two runs differing only in `train_nimg` would
+    # see different testing data despite sharing a cache key.
     img, sino, fbp = generate_ct_data(
-        nimg,
+        train_nimg,
         size,
         nproj,
+        imgfunc=imgfunc,
+        seed=seed,
         verbose=verbose,
     )
-    # Separate training and testing partitions.
+    img_test, sino_test, fbp_test = generate_ct_data(
+        test_nimg,
+        size,
+        nproj,
+        imgfunc=imgfunc,
+        seed=seed + TEST_SEED_OFFSET,
+        verbose=verbose,
+    )
+    # Any surplus beyond the number of images requested is discarded, since generate_ct_data
+    # rounds the number it generates up to a multiple of the device count.
     trdt = {"img": img[:train_nimg], "sino": sino[:train_nimg], "fbp": fbp[:train_nimg]}
-    ttdt = {"img": img[train_nimg:], "sino": sino[train_nimg:], "fbp": fbp[train_nimg:]}
+    ttdt = {
+        "img": img_test[:test_nimg],
+        "sino": sino_test[:test_nimg],
+        "fbp": fbp_test[:test_nimg],
+    }
 
     # Store images, sinograms and filtered back-projections.
-    os.makedirs(cache_path, exist_ok=True)
-    np.savez(
-        npz_train_file,
-        img=img[:train_nimg],
-        sino=sino[:train_nimg],
-        fbp=fbp[:train_nimg],
-    )
-    np.savez(
-        npz_test_file,
-        img=img[train_nimg:],
-        sino=sino[train_nimg:],
-        fbp=fbp[train_nimg:],
-    )
+    os.makedirs(data_dir, exist_ok=True)
+    write_data_cache_params(data_dir, key_params)
+    np.savez(npz_train_file, **trdt)
+    np.savez(npz_test_file, **ttdt)
 
     if verbose:
-        print_output_path(cache_path_display)
+        print_output_path(data_dir_display)
         print_data_size("training", train_nimg)
         print_data_size("testing ", test_nimg)
-        print_data_range("images  ", img)
-        print_data_range("sinogram", sino)
-        print_data_range("FBP     ", fbp)
+        print_data_range("images  ", trdt["img"])
+        print_data_range("sinogram", trdt["sino"])
+        print_data_range("FBP     ", trdt["fbp"])
 
     return trdt, ttdt
 
@@ -180,24 +485,44 @@ def load_blur_data(
     size: int,
     blur_kernel: Array,
     noise_sigma: float,
+    imgfunc: Callable = generate_foam1_images,
+    seed: int = 4321,
     cache_path: Optional[str] = None,
     verbose: bool = False,
 ) -> Tuple[DataSetDict, ...]:  # pragma: no cover
     """Load or generate blurred data based on xdesign foam structures.
 
     Load or generate blurred data for training of machine learning
-    network models. If cached file exists and enough data of the
-    requested size is available, data is loaded and returned.
+    network models. If cached data generated with the same parameters
+    exists, and enough data of the requested size is available, data is
+    loaded and returned.
 
-    If `size`, `blur_kernel` or `noise_sigma` requested do not match
-    the data read from the cached file, a `RunTimeError` is generated.
+    Data is cached in a `dcnv_foam1/<key>` subdirectory of
+    `cache_path`, where `key` is the :func:`data_cache_key` of the
+    parameters determining the content of the data: all of the
+    parameters of this function other than `train_nimg`, `test_nimg`,
+    `cache_path` and `verbose`, together with the name of the
+    partitioning scheme. Data generated with different parameters is
+    therefore cached separately, and a change of any of those
+    parameters results in generation of new data rather than an attempt
+    to use data that does not match the request. The parameters
+    are recorded in a `params.json` file alongside the data. Note that
+    `blur_kernel` is compared via the cache key, which is computed from
+    the kernel values cast to :attr:`~numpy.float32`, and therefore
+    distinguishes between kernels that differ by less than the
+    tolerance of an approximate comparison.
 
-    If no cached file is found or not enough data is contained in the
-    file a new data set is generated and stored in `cache_path`. The
-    data is stored in ``.npz`` format for convenient access via
-    :func:`numpy.load`. The data is saved in two distinct files:
-    ``dcnv_foam1_train.npz`` and ``dcnv_foam1_test.npz`` to keep separated
-    training and testing partitions.
+    If no cached data is found for the requested parameters, or not
+    enough data is contained in the cache, a new data set is generated
+    and cached. The data is stored in `.npz` format for convenient
+    access via :func:`numpy.load`, in two distinct files, `train.npz`
+    and `test.npz`, to keep separated training and testing partitions.
+
+    The two partitions are generated separately, the testing data from
+    a seed :data:`TEST_SEED_OFFSET` beyond `seed`, so that the content
+    of each depends only on the number of images requested for it. The
+    name of this scheme is itself part of the cache key, so that data
+    cached under an earlier one is not read.
 
     Args:
         train_nimg: Number of images required for training.
@@ -205,6 +530,8 @@ def load_blur_data(
         size: Size of reconstruction images.
         blur_kernel: Kernel for blurring the generated images.
         noise_sigma: Level of additive Gaussian noise to apply.
+        imgfunc: Function for generating the input images.
+        seed: Seed for data generation.
         cache_path: Directory in which generated data is saved.
             Default: ``None``.
         verbose: Flag indicating whether to print status messages.
@@ -218,12 +545,23 @@ def load_blur_data(
            - **test_ds** : Dictionary of testing data (includes images
                            and labels).
     """
-    # Set default cache path if not specified
-    cache_path, cache_path_display = get_cache_path(cache_path)
-
-    # Create cache directory and generate data if not already present.
-    npz_train_file = os.path.join(cache_path, "dcnv_foam1_train.npz")
-    npz_test_file = os.path.join(cache_path, "dcnv_foam1_test.npz")
+    # Construct cache path for the requested data generation parameters.
+    key_params = {
+        "size": size,
+        "blur_kernel": blur_kernel,
+        "noise_sigma": noise_sigma,
+        "imgfunc": imgfunc,
+        "seed": seed,
+        "partition": DATA_PARTITION_SCHEME,
+    }
+    data_dir, data_dir_display = get_data_cache_dir("dcnv_foam1", key_params, cache_path)
+    npz_train_file = os.path.join(data_dir, "train.npz")
+    npz_test_file = os.path.join(data_dir, "test.npz")
+    if verbose:
+        base_path, base_path_display = get_cache_path(cache_path)
+        print_legacy_cache_warning(
+            base_path, ("dcnv_foam1_train.npz", "dcnv_foam1_test.npz"), base_path_display
+        )
 
     if os.path.isfile(npz_train_file) and os.path.isfile(npz_test_file):
         # Load data and convert arrays to float32.
@@ -268,7 +606,7 @@ def load_blur_data(
                 if verbose:
                     print_info(
                         "in",
-                        cache_path_display,
+                        data_dir_display,
                         train_ds["image"],
                         train_ds["label"],
                         test_ds["image"].shape[0],
@@ -281,21 +619,35 @@ def load_blur_data(
         elif verbose:
             print_data_warning("training", train_nimg, trdt["numimg"])
 
-    # Generate new data.
-    nimg = train_nimg + test_nimg
+    # Generate new data. As in load_ct_data, the training and testing partitions are
+    # generated separately, from seeds a fixed distance apart, so that the content of each
+    # depends only on the number of images requested for it.
     img, blrn = generate_blur_data(
-        nimg,
+        train_nimg,
         size,
         blur_kernel,
         noise_sigma,
+        imgfunc=imgfunc,
+        seed=seed,
         verbose=verbose,
     )
-    # Separate training and testing partitions.
+    img_test, blrn_test = generate_blur_data(
+        test_nimg,
+        size,
+        blur_kernel,
+        noise_sigma,
+        imgfunc=imgfunc,
+        seed=seed + TEST_SEED_OFFSET,
+        verbose=verbose,
+    )
+    # Any surplus beyond the number of images requested is discarded, since
+    # generate_blur_data rounds the number it generates up to a multiple of the device count.
     train_ds = {"image": blrn[:train_nimg], "label": img[:train_nimg]}
-    test_ds = {"image": blrn[train_nimg:], "label": img[train_nimg:]}
+    test_ds = {"image": blrn_test[:test_nimg], "label": img_test[:test_nimg]}
 
     # Store original and blurred images.
-    os.makedirs(cache_path, exist_ok=True)
+    os.makedirs(data_dir, exist_ok=True)
+    write_data_cache_params(data_dir, key_params)
     np.savez(
         npz_train_file,
         image=train_ds["image"],
@@ -316,7 +668,7 @@ def load_blur_data(
     if verbose:
         print_info(
             "out",
-            cache_path_display,
+            data_dir_display,
             train_ds["image"],
             train_ds["label"],
             test_ds["image"].shape[0],
@@ -338,6 +690,7 @@ def load_image_data(
     transf: Optional[Callable] = None,
     stride: Optional[int] = None,
     augment: bool = False,
+    data_tag: Optional[str] = None,
 ) -> Tuple[DataSetDict, ...]:  # pragma: no cover
     """Load or load and preprocess image data.
 
@@ -347,22 +700,35 @@ def load_image_data(
     the intended applications, different preprocessings can be performed
     to the source data.
 
-    If a cached file exists, and enough images were sampled, data is
-    loaded and returned.
+    If cached data generated with the same parameters exists, and
+    enough images were sampled, data is loaded and returned.
 
-    If either `size` or type of data (gray scale or color) requested
-    does not match the data read from the cached file, a
-    `RunTimeError` is generated. In contrast, there is no checking for
-    the specific contamination (i.e. noise level, blur kernel, etc.).
+    Data is cached in a `<data_mode>_bsds/<key>` subdirectory of
+    `cache_path`, where `key` is the :func:`data_cache_key` of the
+    parameters determining the content of the data, i.e. all of the
+    parameters of this function other than `train_nimg`, `test_nimg`,
+    `cache_path` and `verbose`. Data generated with different
+    parameters is therefore cached separately, and a change of any of
+    those parameters results in generation of new data rather than an
+    attempt to use data that does not match the request. The parameters
+    are recorded in a `params.json` file alongside the data.
 
-    If no cached file is found or not enough images were sampled and
-    stored in the file, a new data set is generated and stored in
-    `cache_path`. The data is stored in ``.npz`` format for convenient
-    access via :func:`numpy.load`. The data is saved in two distinct
-    files: ``*_bsds_train.npz`` and ``*_bsds_test.npz`` to keep separated
-    training and testing partitions. The * stands for `dn` if
-    denoising problem or `dcnv` if deconvolution problem. Other types
-    of pre-processings may be specified via the `transf` operator.
+    Since `transf` is a callable, it can only be represented in the
+    cache key by its qualified name, which does not distinguish between
+    distinct instances of the same callable class. The `data_tag`
+    parameter, which is included in the cache key, should be used to
+    distinguish between data generated by different instances of the
+    same `transf` class.
+
+    If no cached data is found for the requested parameters, or not
+    enough images were sampled and stored in the cache, a new data set
+    is generated and cached. The data is stored in `.npz` format for
+    convenient access via :func:`numpy.load`, in two distinct files,
+    `train.npz` and `test.npz`, to keep separated training and testing
+    partitions. The `data_mode` component of the cache path is `dn` for
+    a denoising problem or `dcnv` for a deconvolution problem. Other
+    types of pre-processings may be specified via the `transf`
+    operator.
 
     Args:
         train_nimg: Number of images required for sampling training data.
@@ -388,6 +754,9 @@ def load_image_data(
             image).
         augment: Augment training data set by flip and 90 degrees
             rotation. Default: ``False`` (i.e. no augmentation).
+        data_tag: Optional string included in the cache key, for
+            distinguishing between data generated by different
+            instances of the same `transf` class. Default: ``None``.
 
     Returns:
        tuple: A tuple (train_ds, test_ds) containing:
@@ -400,9 +769,29 @@ def load_image_data(
     # Set default cache path if not specified
     cache_path, cache_path_display = get_cache_path(cache_path)
 
-    # Create cache directory and generate data if not already present.
-    npz_train_file = os.path.join(cache_path, data_mode + "_bsds_train.npz")
-    npz_test_file = os.path.join(cache_path, data_mode + "_bsds_test.npz")
+    # Construct cache path for the requested data generation parameters.
+    key_params = {
+        "size": size,
+        "gray_flag": gray_flag,
+        "data_mode": data_mode,
+        "noise_level": noise_level,
+        "noise_range": noise_range,
+        "transf": transf,
+        "stride": stride,
+        "augment": augment,
+        "data_tag": data_tag,
+        "test_split": IMAGE_DATA_TEST_SPLIT,
+        "seed": IMAGE_DATA_SEED,
+    }
+    data_dir, data_dir_display = get_data_cache_dir(data_mode + "_bsds", key_params, cache_path)
+    npz_train_file = os.path.join(data_dir, "train.npz")
+    npz_test_file = os.path.join(data_dir, "test.npz")
+    if verbose:
+        print_legacy_cache_warning(
+            cache_path,
+            (data_mode + "_bsds_train.npz", data_mode + "_bsds_test.npz"),
+            cache_path_display,
+        )
 
     if os.path.isfile(npz_train_file) and os.path.isfile(npz_test_file):
         # Load data and convert arrays to float32.
@@ -436,16 +825,10 @@ def load_image_data(
             if verbose:
                 print_info(
                     "in",
-                    cache_path_display,
+                    data_dir_display,
                     train_ds["image"],
                     train_ds["label"],
                     test_ds["image"].shape[0],
-                )
-
-                print(
-                    "NOTE: If blur kernel or noise parameter are changed, the cache "
-                    "must be manually\n      deleted to ensure that the training data"
-                    " is regenerated with the new\n      parameters."
                 )
 
             return train_ds, test_ds
@@ -479,12 +862,13 @@ def load_image_data(
         "data_mode": data_mode,
         "noise_level": noise_level,
         "noise_range": noise_range,
-        "test_split": 0.2,
-        "seed": 1234,
+        "test_split": IMAGE_DATA_TEST_SPLIT,
+        "seed": IMAGE_DATA_SEED,
     }
     train_ds, test_ds = build_image_dataset(imgs_train, imgs_test, config, transf)
     # Store generated images.
-    os.makedirs(cache_path, exist_ok=True)
+    os.makedirs(data_dir, exist_ok=True)
+    write_data_cache_params(data_dir, key_params)
     np.savez(
         npz_train_file,
         image=train_ds["image"],
@@ -501,7 +885,7 @@ def load_image_data(
     if verbose:
         print_info(
             "out",
-            cache_path_display,
+            data_dir_display,
             train_ds["image"],
             train_ds["label"],
             test_ds["image"].shape[0],
