@@ -15,6 +15,30 @@ Version 0.0.8   (unreleased)
 • Support ``jaxlib`` and ``jax`` versions 0.8.0 to 0.12.1.
 • Support ``flax`` versions 0.8.0 to 0.12.10.
 • Add limited support for sharded arrays.
+• Cache example script training data in a directory determined by the
+  parameters with which it was generated, so that a change of any of
+  those parameters results in generation of new data rather than an
+  error or use of data that does not match the request. Data cached by
+  earlier versions is no longer read, and may be deleted.
+• New functions ``flax.examples.list_data_cache`` and
+  ``flax.examples.clear_data_cache`` for inspecting and deleting cached
+  example script training data.
+• Generate exactly as many example script training images as requested,
+  rather than reducing the number to a multiple of the device count after
+  generating it.
+• Determine each generated example script training image by its own index
+  in the generated data stream, so that its content depends neither on how
+  many images are generated with it nor on the resources of the host on
+  which they are generated.
+• Cache example script training data as a single pool of images from which
+  the training and testing partitions are selected on loading, so that the
+  content of each partition depends only on the number of images requested
+  for it, and a request for more images than the cache holds generates
+  only those missing from it.
+• Change parameters `nimg` of ``flax.examples.generate_ct_data`` and
+  ``flax.examples.generate_blur_data``, and `nimg` of
+  ``flax.examples.distributed_data_generation``, to `indices`, specifying
+  the indices of the images to generate rather than their number.
 • Increase minimum supported Python version to 3.11.
 • Improve consistency of inline markup in docstrings and documentation.
 • Various bug fixes and minor improvements.
