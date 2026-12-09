@@ -29,6 +29,8 @@ Version 0.0.8   (unreleased)
 • Generate the training and testing partitions of the example script
   training data separately, so that the content of each depends only on
   the number of images requested for it.
+• Increase minimum supported Python version to 3.11.
+• Improve consistency of inline markup in docstrings and documentation.
 • Various bug fixes and minor improvements.
 
 
