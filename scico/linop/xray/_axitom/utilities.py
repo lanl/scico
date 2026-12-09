@@ -138,7 +138,6 @@ def rotate_coordinates(
     # Each product is a jax array whichever type the coordinate arrays have:
     # jax's Array sets __array_priority__ to 100, against numpy's 0, so numpy
     # defers to jax's reflected operators rather than returning an ndarray.
-    # Verified for a numpy array against both a jax array and a jax scalar.
     # numpy's stubs do not model that priority, so mypy infers the union when
     # numpy is followed; the casts record what the operators in fact return.
     return cast(Array, rx), cast(Array, ry)
