@@ -23,6 +23,9 @@ Version 0.0.8   (unreleased)
 • New functions ``flax.examples.list_data_cache`` and
   ``flax.examples.clear_data_cache`` for inspecting and deleting cached
   example script training data.
+• Extensive type annotation additions and corrections, with stricter
+  ``mypy`` and ``flake8`` checking in CI, the former now configured in
+  ``pyproject.toml``.
 • Increase minimum supported Python version to 3.11.
 • Improve consistency of inline markup in docstrings and documentation.
 • Various bug fixes and minor improvements.
