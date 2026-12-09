@@ -222,7 +222,10 @@ def test_preprocess_images(output_size, gray_flag, num_img_req):
             assert output.shape[0] == num_img_req
 
 
-def test_preprocess_images_multi_flag():
+# 2 patches per side, and therefore 4 patches per image, specified both as a
+# single stride for both axes and as a stride per axis
+@pytest.mark.parametrize("stride", [64, (64, 64)])
+def test_preprocess_images_multi_flag(stride):
     num_img = 10
     N = 128
     C = 3
@@ -233,7 +236,6 @@ def test_preprocess_images_multi_flag():
     gray_flag = True
     num_img_req = 4
 
-    stride = 64  # 2 per side = 4 patches per image
     try:
         output = preprocess_images(
             images, output_size, gray_flag, num_img_req, multi_flag=True, stride=stride

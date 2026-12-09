@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from functools import wraps
-from typing import Callable, Optional, Union
+from typing import Callable, Optional, Union, cast, overload
 
 import numpy as np
 
@@ -30,13 +30,13 @@ from scico.typing import BlockShape, DType, Shape
 def _wrap_add_sub(func: Callable) -> Callable:
     r"""Wrapper function for defining `__add__` and `__sub__`.
 
-    Wrapper function for defining `__add__` and ` __sub__` between
+    Wrapper function for defining `__add__` and `__sub__` between
     :class:`LinearOperator` and derived classes. Operations
     between :class:`LinearOperator` and :class:`.Operator`
     types are also supported.
 
     Handles shape checking and function dispatch based on types of
-    operands `a` and `b` in the call `func(a, b)`. Note that `func`
+    operands `a` and `b` in the call :code:`func(a, b)`. Note that `func`
     will always be a method of the type of `a`, and since this wrapper
     should only be applied within :class:`LinearOperator` or derived
     classes, we can assume that `a` is always an instance of
@@ -53,15 +53,15 @@ def _wrap_add_sub(func: Callable) -> Callable:
       is raised.
     - If the shapes of `a` and `b` do not match, a :exc:`ValueError` is
       raised.
-    - If `b` is an instance of the type of `a` then `func(a, b)` is
+    - If `b` is an instance of the type of `a` then :code:`func(a, b)` is
       called where `func` is the argument of this wrapper, i.e.
       the unwrapped function defined in the class of `a`.
-    - If `a` is an instance of the type of `b` then `func(a, b)` is
+    - If `a` is an instance of the type of `b` then :code:`func(a, b)` is
       called where `func` is the unwrapped function defined in the class
       of `b`.
-    - If `b` is a :class:`LinearOperator` then `func(a, b)` is called
+    - If `b` is a :class:`LinearOperator` then :code:`func(a, b)` is called
       where `func` is the operator defined in :class:`LinearOperator`.
-    - Othwerwise, `func(a, b)` is called where `func` is the operator
+    - Othwerwise, :code:`func(a, b)` is called where `func` is the operator
       defined in :class:`.Operator`.
 
     Args:
@@ -125,8 +125,8 @@ class LinearOperator(Operator):
 
     def __init__(
         self,
-        input_shape: Union[Shape, BlockShape],
-        output_shape: Optional[Union[Shape, BlockShape]] = None,
+        input_shape: Union[int, Shape, BlockShape],
+        output_shape: Optional[Union[int, Shape, BlockShape]] = None,
         eval_fn: Optional[Callable] = None,
         adj_fn: Optional[Callable] = None,
         input_dtype: DType = np.float32,
@@ -135,10 +135,14 @@ class LinearOperator(Operator):
     ):
         r"""
         Args:
-            input_shape: Shape of input array.
+            input_shape: Shape of input array. A bare integer is
+                accepted as a shorthand for a one-dimensional shape, and
+                is recorded in the `input_shape` attribute as a
+                length-one tuple.
             output_shape: Shape of output array. Defaults to ``None``.
                 If ``None``, `output_shape` is determined by evaluating
-                `self.__call__` on an input array of zeros.
+                `self.__call__` on an input array of zeros. A bare
+                integer is accepted, as for `input_shape`.
             eval_fn: Function used in evaluating this
                 :class:`LinearOperator`. Defaults to ``None``. If
                 ``None``, then `self.__call__` must be defined in any
@@ -184,18 +188,18 @@ class LinearOperator(Operator):
         if jit:
             self.jit()
 
-    def _set_adjoint(self):
+    def _set_adjoint(self) -> None:
         """Automatically create adjoint method."""
         adj_fun = linear_adjoint(
             self._eval, jax.ShapeDtypeStruct(self.input_shape, dtype=self.input_dtype)
         )
         self._adj = lambda x: adj_fun(x)[0]
 
-    def _set_gram(self):
+    def _set_gram(self) -> None:
         """Automatically create gram method."""
         self._gram = lambda x: self.adj(self(x))
 
-    def jit(self):
+    def jit(self) -> None:
         """Replace the private functions :meth:`._eval`, :meth:`_adj`, :meth:`._gram`
         with jitted versions.
         """
@@ -206,8 +210,12 @@ class LinearOperator(Operator):
             self._set_gram()
 
         self._eval = jax.jit(self._eval)
-        self._adj = jax.jit(self._adj)
-        self._gram = jax.jit(self._gram)
+        # _set_adjoint and _set_gram, called just above when the corresponding
+        # attribute is still None, each assign it unconditionally, so neither is
+        # None by this point. mypy cannot see that through the method call, and
+        # both attributes are declared Optional because they are None until set.
+        self._adj = jax.jit(cast(Callable, self._adj))
+        self._gram = jax.jit(cast(Callable, self._gram))
 
     @_wrap_add_sub
     def __add__(self, other):
@@ -257,6 +265,13 @@ class LinearOperator(Operator):
             output_dtype=result_type(self.output_dtype, other),
         )
 
+    def __neg__(self) -> LinearOperator:
+        # Operator.__neg__ returns -1.0 * self and is annotated as returning an
+        # Operator, because that is all it can promise for a nonlinear operator.
+        # Scaling a LinearOperator yields a LinearOperator, so this override
+        # records the narrower return type.
+        return cast(LinearOperator, super().__neg__())
+
     def __matmul__(self, other):
         # self @ other
         return self(other)
@@ -276,17 +291,35 @@ class LinearOperator(Operator):
             f"Operation __rmatmul__ not defined between {type(self)} and {type(other)}."
         )
 
-    def __call__(
-        self, x: Union[LinearOperator, Array, BlockArray]
-    ) -> Union[LinearOperator, Array, BlockArray]:
+    # As for Operator.__call__, the return type depends on the argument type, with
+    # the additional case that composition with a LinearOperator yields a
+    # LinearOperator rather than a plain Operator. The implementation signature
+    # admits Operator because the fall-through to Operator.__call__ handles it.
+    #
+    # The override is sound: every argument the supertype accepts is accepted here
+    # too, so nothing is narrowed, and the extra overload only refines the return
+    # type for an argument that is already an Operator, which is safe because
+    # LinearOperator is a subtype of Operator and return types are covariant. mypy
+    # compares overload lists pairwise and cannot express that, so it reports the
+    # override as incompatible.
+    @overload  # type: ignore[override]
+    def __call__(self, x: LinearOperator) -> LinearOperator: ...
+
+    @overload
+    def __call__(self, x: Operator) -> Operator: ...
+
+    @overload
+    def __call__(self, x: Union[Array, BlockArray]) -> Union[Array, BlockArray]: ...
+
+    def __call__(self, x: Union[Operator, Array, BlockArray]) -> Union[Operator, Array, BlockArray]:
         r"""Evaluate this :class:`LinearOperator` at the point :math:`\mb{x}`.
 
         Args:
             x: Point at which to evaluate this :class:`LinearOperator`.
                If `x` is a :class:`jax.Array` or :class:`.BlockArray`,
-               must have `shape == self.input_shape`. If `x` is a
+               must have :code:`shape == self.input_shape`. If `x` is a
                :class:`LinearOperator`, must have
-               `x.output_shape == self.input_shape`.
+               :code:`x.output_shape == self.input_shape`.
         """
         if isinstance(x, LinearOperator):
             return ComposedLinearOperator(self, x)
@@ -304,9 +337,9 @@ class LinearOperator(Operator):
         Args:
             y: Point at which to compute adjoint. If `y` is
                 :class:`jax.Array` or :class:`.BlockArray`, must have
-                `shape == self.output_shape`. If `y` is a
+                :code:`shape == self.output_shape`. If `y` is a
                 :class:`LinearOperator`, must have
-                `y.output_shape == self.output_shape`.
+                :code:`y.output_shape == self.output_shape`.
 
         Returns:
             Adjoint evaluated at `y`.
@@ -335,10 +368,10 @@ class LinearOperator(Operator):
         :class:`LinearOperator` `A` (`A.input_dtype` is
         :attr:`~numpy.float32` or :attr:`~numpy.float64`), the
         :class:`LinearOperator` `A.T` implements the adjoint:
-        `A.T(y) == A.adj(y)`. For a complex-valued :class:`LinearOperator`
+        :code:`A.T(y) == A.adj(y)`. For a complex-valued :class:`LinearOperator`
         `A` (`A.input_dtype` is :attr:`~numpy.complex64` or
         :attr:`~numpy.complex128`), the :class:`LinearOperator` `A.T` is
-        not the adjoint. For the conjugate transpose, use `.conj().T` or
+        not the adjoint. For the conjugate transpose, use :code:`.conj().T` or
         :meth:`.H`.
         """
         if is_complex_dtype(self.input_dtype):
@@ -370,8 +403,8 @@ class LinearOperator(Operator):
         :class:`LinearOperator` `A.H` is equivalent to `A.T`. For a
         complex-valued :class:`LinearOperator` `A` (`A.input_dtype` is
         :attr:`~numpy.complex64` or :attr:`~numpy.complex128`), the
-        :class:`LinearOperator` `A.H` implements the adjoint of `A :
-        A.H @ y == A.adj(y) == A.conj().T @ y)`.
+        :class:`LinearOperator` `A.H` implements the adjoint of `A`:
+        :code:`A.H @ y == A.adj(y) == A.conj().T @ y`.
 
         For the non-conjugate transpose, see :meth:`.T`.
         """
@@ -388,7 +421,7 @@ class LinearOperator(Operator):
         """Complex conjugate of this :class:`LinearOperator`.
 
         Return a new :class:`LinearOperator` `Ac` such that
-        `Ac(x) = conj(A)(x)`.
+        :code:`Ac(x) = conj(A)(x)`.
         """
         # A.conj() x == (A @ x.conj()).conj()
         return LinearOperator(
@@ -405,7 +438,7 @@ class LinearOperator(Operator):
         """Gram operator of this :class:`LinearOperator`.
 
         Return a new :class:`LinearOperator` `G` such that
-        `G(x) = A.adj(A(x)))`.
+        :code:`G(x) = A.adj(A(x))`.
         """
         if self._gram is None:
             self._set_gram()
@@ -422,17 +455,17 @@ class LinearOperator(Operator):
     def gram(
         self, x: Union[LinearOperator, Array, BlockArray]
     ) -> Union[LinearOperator, Array, BlockArray]:
-        """Compute `A.adj(A(x)).`
+        """Compute :code:`A.adj(A(x))`.
 
         Args:
             x: Point at which to evaluate the gram operator. If `x` is
                a :class:`jax.Array` or :class:`.BlockArray`, must have
-               `shape == self.input_shape`. If `x` is a
+               :code:`shape == self.input_shape`. If `x` is a
                :class:`LinearOperator`, must have
-               `x.output_shape == self.input_shape`.
+               :code:`x.output_shape == self.input_shape`.
 
         Returns:
-            Result of `A.adj(A(x))`.
+            Result of :code:`A.adj(A(x))`.
         """
         if self._gram is None:
             self._set_gram()
@@ -450,12 +483,12 @@ class ComposedLinearOperator(LinearOperator):
     def __init__(self, A: LinearOperator, B: LinearOperator, jit: bool = False):
         r"""
         A :class:`ComposedLinearOperator` `AB` implements
-        `AB @ x == A @ B @ x`. :class:`LinearOperator` `A` and `B` are
+        :code:`AB @ x == A @ B @ x`. :class:`LinearOperator` `A` and `B` are
         stored as attributes of the :class:`ComposedLinearOperator`.
 
         :class:`LinearOperator` `A` and `B` must have compatible shapes
-        and dtypes: `A.input_shape == B.output_shape` and
-        `A.input_dtype == B.input_dtype`.
+        and dtypes: :code:`A.input_shape == B.output_shape` and
+        :code:`A.input_dtype == B.input_dtype`.
 
         Args:
             A: First (left) :class:`LinearOperator`.

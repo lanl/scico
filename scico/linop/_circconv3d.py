@@ -60,7 +60,7 @@ class CircularConvolve3D(CircularConvolve):
             h_is_dft: Flag indicating whether `h` is in the DFT domain.
             h_center: Array of length `ndims` specifying the center of
                 the filter. Defaults to the upper left corner, i.e.,
-                `h_center = [0, 0, ..., 0]`, may be noninteger. May be a
+                :code:`h_center = [0, 0, ..., 0]`, may be noninteger. May be a
                 ``float`` or ``int`` if `h` is one-dimensional.
             jit:  If ``True``, jit the evaluation, adjoint, and gram
                 functions of the :class:`LinearOperator`.
@@ -117,7 +117,7 @@ class CircularConvolve3D(CircularConvolve):
             hx = hx.real
         return hx
 
-    def _adj(self, x: snp.Array) -> snp.Array:  # type: ignore
+    def _adj(self, x: snp.Array) -> snp.Array:
         x_dft = pfft3d(x)
         H_adj_x = pifft3d(
             snp.conj(self.h_dft) * x_dft,
