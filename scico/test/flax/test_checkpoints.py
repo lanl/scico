@@ -130,3 +130,39 @@ def test_checkpoint_exception(testobj):
 
     with pytest.raises(FileNotFoundError):
         state_in = checkpoint_restore(state, workdir)
+
+
+@pytest.mark.skipif(not have_orbax, reason="orbax.checkpoint package not installed")
+def test_checkpoint_restore_empty_workdir(testobj, monkeypatch):
+    """Restore from a directory that exists but holds no checkpoints.
+
+    The passed-in state should be returned unchanged, and the checkpoint
+    manager should be closed even though no checkpoint is read.
+    """
+    import orbax.checkpoint as ocp
+
+    closed = []
+
+    class RecordingCheckpointManager(ocp.CheckpointManager):
+        def close(self):
+            closed.append(True)
+            super().close()
+
+    monkeypatch.setattr(ocp, "CheckpointManager", RecordingCheckpointManager)
+
+    depth = 3
+    model = sflax.DnCNNNet(depth, testobj.chn, testobj.model_conf["num_filters"])
+
+    key = jax.random.key(123)
+
+    # State initialization
+    learning_rate = create_cnst_lr_schedule(testobj.train_conf)
+    state = create_basic_train_state(
+        key, testobj.train_conf, model, (testobj.N, testobj.N), learning_rate
+    )
+
+    with tempfile.TemporaryDirectory() as workdir:
+        state_in = checkpoint_restore(state, workdir, ok_no_ckpt=True)
+
+    assert state_in is state
+    assert closed == [True]
