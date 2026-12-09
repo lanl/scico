@@ -268,10 +268,8 @@ class LinearOperator(Operator):
     def __neg__(self) -> LinearOperator:
         # Operator.__neg__ returns -1.0 * self and is annotated as returning an
         # Operator, because that is all it can promise for a nonlinear operator.
-        # Scaling a LinearOperator yields a LinearOperator, verified for Identity,
-        # Diagonal, MatrixOperator, Convolve and FiniteDifference, so this override
-        # records the narrower return type. Narrowing a return type in an override
-        # is covariant and therefore sound.
+        # Scaling a LinearOperator yields a LinearOperator, so this override
+        # records the narrower return type.
         return cast(LinearOperator, super().__neg__())
 
     def __matmul__(self, other):
