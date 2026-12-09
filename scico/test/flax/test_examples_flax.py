@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 
@@ -26,9 +27,14 @@ from scico.flax.examples.data_preprocessing import (
     rotation90,
 )
 from scico.flax.examples.examples import (
+    clear_data_cache,
+    data_cache_key,
     get_cache_path,
+    get_data_cache_dir,
+    list_data_cache,
     runtime_error_array,
     runtime_error_scalar,
+    write_data_cache_params,
 )
 from scico.flax.examples.typed_dict import ConfigImageSetDict
 from scico.typing import Shape
@@ -341,3 +347,181 @@ def test_cache_path():
     else:
         assert cache_path_ == cache_path
         assert cache_path_display == cache_path
+
+
+def test_data_cache_key_type_distinction():
+    # Values of distinct type that have the same string form must not be
+    # conflated, in particular bool and int, since bool is an int subclass.
+    keys = [
+        data_cache_key({"a": True}),
+        data_cache_key({"a": 1}),
+        data_cache_key({"a": 1.0}),
+        data_cache_key({"a": "1"}),
+        data_cache_key({"a": None}),
+    ]
+    assert len(set(keys)) == len(keys)
+
+
+def test_data_cache_key_param_order():
+    # The key must not depend on the order in which parameters are specified.
+    assert data_cache_key({"size": 32, "nproj": 45}) == data_cache_key({"nproj": 45, "size": 32})
+
+
+def test_data_cache_key_param_change():
+    base = {"size": 32, "nproj": 45, "noise": 0.1, "flag": False, "tag": None}
+    key = data_cache_key(base)
+    for name, value in (
+        ("size", 64),
+        ("nproj", 60),
+        ("noise", 0.2),
+        ("flag", True),
+        ("tag", "variant"),
+    ):
+        changed = dict(base, **{name: value})
+        assert data_cache_key(changed) != key
+    # An additional parameter must also change the key.
+    assert data_cache_key(dict(base, extra=1)) != key
+
+
+def test_data_cache_key_length():
+    assert len(data_cache_key({"size": 32})) == 10
+    assert len(data_cache_key({"size": 32}, length=6)) == 6
+
+
+def test_data_cache_key_array_precision():
+    # The same kernel constructed at different floating point precisions must
+    # yield the same key, as relied upon by the deconvolution example scripts.
+    n = 3
+    kernel64 = np.ones((n, n)) / (n * n)
+    kernel32 = np.ones((n, n), dtype=np.float32) / (n * n)
+    assert kernel64.dtype != kernel32.dtype
+    assert data_cache_key({"kernel": kernel64}) == data_cache_key({"kernel": kernel32})
+
+
+def test_data_cache_key_array_value():
+    n = 3
+    kernel = np.ones((n, n), dtype=np.float32) / (n * n)
+    assert data_cache_key({"kernel": kernel}) != data_cache_key({"kernel": 2.0 * kernel})
+    assert data_cache_key({"kernel": kernel}) != data_cache_key({"kernel": kernel.reshape(-1)})
+    assert data_cache_key({"kernel": kernel}) != data_cache_key(
+        {"kernel": np.ones((n + 2, n + 2), dtype=np.float32) / (n + 2) ** 2}
+    )
+
+
+def test_data_cache_key_callable():
+    assert data_cache_key({"f": np.sqrt}) != data_cache_key({"f": np.square})
+    assert data_cache_key({"f": np.sqrt}) == data_cache_key({"f": np.sqrt})
+    assert data_cache_key({"f": np.sqrt}) != data_cache_key({"f": None})
+
+
+def test_data_cache_key_sequence():
+    assert data_cache_key({"stride": (2, 3)}) != data_cache_key({"stride": (3, 2)})
+    assert data_cache_key({"stride": (2, 3)}) == data_cache_key({"stride": [2, 3]})
+    assert data_cache_key({"stride": (2, 3)}) != data_cache_key({"stride": 2})
+
+
+def test_get_data_cache_dir():
+    temp_dir = tempfile.TemporaryDirectory()
+    params = {"size": 32, "nproj": 45}
+    data_dir, data_dir_display = get_data_cache_dir("ct_foam2", params, temp_dir.name)
+    assert data_dir == os.path.join(temp_dir.name, "ct_foam2", data_cache_key(params))
+    assert data_dir_display == data_dir
+    # A change of parameters must select a different directory.
+    other_dir, _ = get_data_cache_dir("ct_foam2", {"size": 64, "nproj": 45}, temp_dir.name)
+    assert other_dir != data_dir
+    assert os.path.dirname(other_dir) == os.path.dirname(data_dir)
+
+
+def test_get_data_cache_dir_default_path():
+    data_dir, data_dir_display = get_data_cache_dir("ct_foam2", {"size": 32})
+    assert data_dir_display.startswith("~/.cache/scico/examples/data/ct_foam2")
+    assert not data_dir.startswith("~")
+
+
+def make_data_cache_entry(cache_path, family, params):
+    """Create a cache entry with the specified family and parameters."""
+    data_dir, _ = get_data_cache_dir(family, params, cache_path)
+    os.makedirs(data_dir)
+    for name in ("train.npz", "test.npz"):
+        np.savez(os.path.join(data_dir, name), img=np.zeros((2, 4, 4, 1), dtype=np.float32))
+    write_data_cache_params(data_dir, params)
+    return data_dir
+
+
+def test_write_data_cache_params():
+    temp_dir = tempfile.TemporaryDirectory()
+    params = {"size": 32, "noise": 0.1, "flag": True, "f": np.sqrt}
+    data_dir = make_data_cache_entry(temp_dir.name, "ct_foam2", params)
+    with open(os.path.join(data_dir, "params.json")) as f:
+        record = json.load(f)
+    assert sorted(record.keys()) == sorted(params.keys())
+    assert record["size"] == "int:32"
+    assert record["flag"] == "bool:True"
+    assert record["f"].startswith("callable:")
+
+
+def test_list_data_cache():
+    temp_dir = tempfile.TemporaryDirectory()
+    assert list_data_cache(temp_dir.name) == []
+    make_data_cache_entry(temp_dir.name, "ct_foam2", {"size": 32, "nproj": 45})
+    make_data_cache_entry(temp_dir.name, "ct_foam2", {"size": 32, "nproj": 60})
+    make_data_cache_entry(temp_dir.name, "dn_bsds", {"size": 40})
+    listed = list_data_cache(temp_dir.name)
+    assert len(listed) == 3
+    assert [family for family, _, _ in listed] == ["ct_foam2", "ct_foam2", "dn_bsds"]
+    assert all(size > 0 for _, _, size in listed)
+
+
+def test_list_data_cache_ignores_other_content():
+    # Cache path content that is not a data cache entry must not be listed. The
+    # downloaded source image data is the case that matters.
+    temp_dir = tempfile.TemporaryDirectory()
+    bsds_path = os.path.join(temp_dir.name, "BSDS")
+    os.makedirs(bsds_path)
+    np.savez(os.path.join(bsds_path, "bsds500.npz"), imgstr=np.zeros((1, 4, 4, 3)))
+    with open(os.path.join(temp_dir.name, "stray.npz"), "w") as f:
+        f.write("not a cache entry")
+    assert list_data_cache(temp_dir.name) == []
+
+
+def test_clear_data_cache():
+    temp_dir = tempfile.TemporaryDirectory()
+    make_data_cache_entry(temp_dir.name, "ct_foam2", {"size": 32, "nproj": 45})
+    make_data_cache_entry(temp_dir.name, "ct_foam2", {"size": 32, "nproj": 60})
+    make_data_cache_entry(temp_dir.name, "dn_bsds", {"size": 40})
+    bsds_path = os.path.join(temp_dir.name, "BSDS")
+    os.makedirs(bsds_path)
+    bsds_file = os.path.join(bsds_path, "bsds500.npz")
+    np.savez(bsds_file, imgstr=np.zeros((1, 4, 4, 3)))
+
+    removed = clear_data_cache(family="ct_foam2", cache_path=temp_dir.name)
+    assert len(removed) == 2
+    # An emptied family directory should not be left behind.
+    assert not os.path.isdir(os.path.join(temp_dir.name, "ct_foam2"))
+    assert [family for family, _, _ in list_data_cache(temp_dir.name)] == ["dn_bsds"]
+
+    removed = clear_data_cache(cache_path=temp_dir.name)
+    assert len(removed) == 1
+    assert list_data_cache(temp_dir.name) == []
+    # The downloaded source image data must never be deleted.
+    assert os.path.isfile(bsds_file)
+
+
+def test_clear_data_cache_key():
+    temp_dir = tempfile.TemporaryDirectory()
+    params = {"size": 32, "nproj": 45}
+    make_data_cache_entry(temp_dir.name, "ct_foam2", params)
+    make_data_cache_entry(temp_dir.name, "ct_foam2", {"size": 32, "nproj": 60})
+    removed = clear_data_cache(key=data_cache_key(params), cache_path=temp_dir.name)
+    assert len(removed) == 1
+    remaining = list_data_cache(temp_dir.name)
+    assert len(remaining) == 1
+    assert remaining[0][1] != data_cache_key(params)
+
+
+def test_clear_data_cache_no_match():
+    temp_dir = tempfile.TemporaryDirectory()
+    make_data_cache_entry(temp_dir.name, "ct_foam2", {"size": 32, "nproj": 45})
+    assert clear_data_cache(family="dn_bsds", cache_path=temp_dir.name) == []
+    assert clear_data_cache(key="0123456789", cache_path=temp_dir.name) == []
+    assert len(list_data_cache(temp_dir.name)) == 1
