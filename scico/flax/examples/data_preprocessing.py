@@ -252,6 +252,8 @@ def preprocess_images(
         assert stride is not None
         if isinstance(stride, int):
             stride_multi = (stride, stride)
+        else:
+            stride_multi = (stride[0], stride[1])
         S = np.zeros((num_img, images.shape[1], images.shape[2], C), dtype=dtype)
     else:
         tsfm_crop = CenterCrop(output_size)

@@ -64,17 +64,15 @@ def checkpoint_restore(
     if isinstance(workdir_, str):
         workdir_ = Path(workdir_)
     if workdir_.exists():
-        mngr = ocp.CheckpointManager(
+        with ocp.CheckpointManager(
             workdir_,
-        )
-        step = mngr.latest_step()
-        if step is not None:
-            restored = mngr.restore(
-                step, args=ocp.args.Composite(state=ocp.args.StandardRestore(state))
-            )
-            mngr.wait_until_finished()
-            mngr.close()
-            state = restored.state
+        ) as mngr:
+            step = mngr.latest_step()
+            if step is not None:
+                restored = mngr.restore(
+                    step, args=ocp.args.Composite(state=ocp.args.StandardRestore(state))
+                )
+                state = restored.state
     elif not ok_no_ckpt:
         raise FileNotFoundError("Could not read from checkpoint: " + str(workdir) + ".")
 
@@ -100,21 +98,19 @@ def checkpoint_save(state: TrainState, config: ConfigDict, workdir: Union[str, P
     if isinstance(workdir_, str):
         workdir_ = Path(workdir_)
     options = ocp.CheckpointManagerOptions(preservation_policy=LatestN(3), create=True)
-    mngr = ocp.CheckpointManager(
+    with ocp.CheckpointManager(
         workdir_,
         options=options,
-    )
-    step = int(state.step)
-    # Remove non-serializable partial functools in post_lst if it exists
-    config_ = config.copy()
-    if "post_lst" in config_:
-        config_.pop("post_lst", None)  # type: ignore
-    mngr.save(
-        step,
-        args=ocp.args.Composite(
-            state=ocp.args.StandardSave(state),
-            config=ocp.args.JsonSave(config_),
-        ),
-    )
-    mngr.wait_until_finished()
-    mngr.close()
+    ) as mngr:
+        step = int(state.step)
+        # Remove non-serializable partial functools in post_lst if it exists
+        config_ = config.copy()
+        if "post_lst" in config_:
+            config_.pop("post_lst", None)  # type: ignore
+        mngr.save(
+            step,
+            args=ocp.args.Composite(
+                state=ocp.args.StandardSave(state),
+                config=ocp.args.JsonSave(config_),
+            ),
+        )
