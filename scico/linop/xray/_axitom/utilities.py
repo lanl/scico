@@ -54,13 +54,6 @@ def _find_center_of_gravity_in_projection(
     object_pixels = binary_proj[non_zero_columns, :][:, non_zero_rows]
     area_x = area_x[non_zero_columns]
     area_y = area_y[non_zero_rows]
-    # non_zero_rows and non_zero_columns are Any, numpy being unfollowed under
-    # --follow-imports=skip, and the two-argument overload of np.meshgrid is
-    # generic in both scalar types, so it cannot be solved from them. Annotating
-    # the targets is what mypy asks for. These no longer draw an
-    # annotation-unchecked note, as they did while this function was unannotated:
-    # that note reports a variable annotation inside a body mypy is not checking,
-    # and the body of an annotated function is checked.
     xs: np.ndarray
     ys: np.ndarray
     xs, ys = np.meshgrid(non_zero_rows, non_zero_columns)

@@ -252,8 +252,8 @@ class SeparableFunctional(Functional):
         )
 
     # A SeparableFunctional is defined only on a BlockArray, as the class docstring
-    # states; see the comment on Functional.__call__ for why the narrowing is
-    # suppressed rather than expressed in the type system.
+    # states; see the comment on Functional.__call__ or issue #716 for why the narrowing
+    # is suppressed rather than expressed in the type system.
     def __call__(self, x: BlockArray) -> float:  # type: ignore[override]
         if len(x.shape) == len(self.functional_list):
             return snp.sum(snp.array([fi(xi) for fi, xi in zip(self.functional_list, x)]))
