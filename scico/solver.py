@@ -770,7 +770,7 @@ class MatrixATADSolver:
                 raise ValueError("If Diagonal, 'D' should have a 0D or 1D diagonal.")
         else:
             Dm = jnp.array(D)
-            if not Dm.ndim in [1, 2]:
+            if Dm.ndim not in [1, 2]:
                 raise ValueError("If array or MatrixOperator, 'D' should be 1D or 2D.")
 
         Wm: Array
