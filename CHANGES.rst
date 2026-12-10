@@ -19,6 +19,11 @@ Version 0.0.8   (unreleased)
   ``get_epfl_deconv_data``, ``ucb_diffusercam_data`` and
   ``get_ucb_diffusercam_data`` moved from module ``scico.examples`` to
   module ``scico.data``.
+• Extensive type annotation additions and corrections, with stricter
+  ``mypy`` and ``flake8`` checking in CI, the former now configured in
+  ``pyproject.toml``.
+• Increase minimum supported Python version to 3.11.
+• Improve consistency of inline markup in docstrings and documentation.
 • Various bug fixes and minor improvements.
 
 
