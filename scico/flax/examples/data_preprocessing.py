@@ -252,6 +252,8 @@ def preprocess_images(
         assert stride is not None
         if isinstance(stride, int):
             stride_multi = (stride, stride)
+        else:
+            stride_multi = (stride[0], stride[1])
         S = np.zeros((num_img, images.shape[1], images.shape[2], C), dtype=dtype)
     else:
         tsfm_crop = CenterCrop(output_size)
@@ -289,7 +291,10 @@ def preprocess_images(
 
 
 def build_image_dataset(
-    imgs_train, imgs_test, config: ConfigImageSetDict, transf: Optional[Callable] = None
+    imgs_train: Array,
+    imgs_test: Array,
+    config: ConfigImageSetDict,
+    transf: Optional[Callable] = None,
 ) -> Tuple[DataSetDict, ...]:
     """Preprocess and assemble dataset for training.
 
@@ -373,7 +378,7 @@ def images_read(path: str, ext: str = "jpg") -> Array:  # pragma: no cover
 
     Read a collection of color images from a set of files in the
     specified directory. All files with extension `ext` (i.e.
-    matching glob `*.ext`) in directory `path` are assumed to be image
+    matching glob ``*.ext``) in directory `path` are assumed to be image
     files and are read. Images may have different aspect ratios,
     therefore, they are transposed to keep the aspect ratio of the first
     image read.
@@ -398,16 +403,16 @@ def images_read(path: str, ext: str = "jpg") -> Array:  # pragma: no cover
     return np.stack(slices)
 
 
-def get_bsds_data(path: str, verbose: bool = False):  # pragma: no cover
+def get_bsds_data(path: str, verbose: bool = False) -> None:  # pragma: no cover
     """Download BSDS500 data from the BSDB project.
 
     Download the BSDS500 dataset, a set of 500 color images of size
     481x321 or 321x481, from the Berkeley Segmentation Dataset and
     Benchmark project.
 
-    The downloaded data is converted to `.npz` format for
+    The downloaded data is converted to ``.npz`` format for
     convenient access via :func:`numpy.load`. The converted data
-    is saved in a file `bsds500.npz` in the directory specified by
+    is saved in a file ``bsds500.npz`` in the directory specified by
     `path`. Note that train and test folders are merged to get a
     set of 400 images for training while the val folder is reserved
     as a set of 100 images for testing. This is done in multiple
@@ -469,7 +474,7 @@ def build_blur_kernel(
     kernel_size: Shape,
     blur_sigma: float,
     dtype: Any = np.float32,
-):
+) -> Array:
     """Construct a blur kernel as specified.
 
     Args:

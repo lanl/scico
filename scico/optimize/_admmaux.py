@@ -55,7 +55,12 @@ class SubproblemSolver:
             solver is attached.
     """
 
-    def internal_init(self, admm: soa.ADMM):
+    #: True if the solver computes its accuracy after each solve. Declared, but
+    #: not given a value, because :class:`.ADMM` reads it while only the solvers
+    #: that support an accuracy check set it in their initializers.
+    check_solve: bool
+
+    def internal_init(self, admm: soa.ADMM) -> None:
         """Second stage initializer to be called by :meth:`.ADMM.__init__`.
 
         Args:
@@ -63,6 +68,19 @@ class SubproblemSolver:
                :class:`.SubproblemSolver` object is to be attached.
         """
         self.admm = admm
+
+    def solve(self, x0: Union[Array, BlockArray]) -> Union[Array, BlockArray]:
+        """Solve the ADMM step.
+
+        Args:
+            x0: Initial value.
+
+        Returns:
+            Computed solution.
+        """
+        # Subclasses are required to override this method; it is declared here
+        # because ADMM.step calls it on whichever solver it was given.
+        raise NotImplementedError(f"Solver {type(self)} does not implement the solve method.")
 
 
 class GenericSubproblemSolver(SubproblemSolver):
@@ -118,13 +136,13 @@ class GenericSubproblemSolver(SubproblemSolver):
 class LinearSubproblemSolver(SubproblemSolver):
     r"""Solver for quadratic functionals.
 
-    Solver for the case in which :code:`f` is a quadratic function of
+    Solver for the case in which `f` is a quadratic function of
     :math:`\mb{x}`. It is a specialization of :class:`.SubproblemSolver`
-    for the case where :code:`f` is an :math:`\ell_2` or weighted
-    :math:`\ell_2` norm, and :code:`f.A` is a linear operator, so that
+    for the case where `f` is an :math:`\ell_2` or weighted
+    :math:`\ell_2` norm, and `f.A` is a linear operator, so that
     the subproblem involves solving a linear equation. This requires that
-    :code:`f.functional` be an instance of :class:`.SquaredL2Loss` and
-    for the forward operator :code:`f.A` to be an instance of
+    `f.functional` be an instance of :class:`.SquaredL2Loss` and
+    for the forward operator `f.A` to be an instance of
     :class:`.LinearOperator`.
 
     The :math:`\mb{x}`-update step is
@@ -172,7 +190,7 @@ class LinearSubproblemSolver(SubproblemSolver):
                 including how to specify a preconditioner.
                 Default values are the same as those of
                 :func:`scico.solver.cg`, except for
-                `"tol": 1e-4` and `"maxiter": 100`.
+                :code:`"tol": 1e-4` and :code:`"maxiter": 100`.
             cg_function: String indicating which CG implementation to
                 use. One of "jax" or "scico"; default "scico". If
                 "scico", uses :func:`scico.solver.cg`. If "jax", uses
@@ -202,7 +220,7 @@ class LinearSubproblemSolver(SubproblemSolver):
         self.info = None
         self.device = device
 
-    def internal_init(self, admm: soa.ADMM):
+    def internal_init(self, admm: soa.ADMM) -> None:
         if admm.f is not None:
             if not isinstance(admm.f, SquaredL2Loss):
                 raise TypeError(
@@ -331,7 +349,7 @@ class MatrixSubproblemSolver(LinearSubproblemSolver):
         self.solve_kwargs = default_solve_kwargs
         self.device = device
 
-    def internal_init(self, admm: soa.ADMM):
+    def internal_init(self, admm: soa.ADMM) -> None:
         if admm.f is not None:
             if not isinstance(admm.f, SquaredL2Loss):
                 raise TypeError(
@@ -365,7 +383,9 @@ class MatrixSubproblemSolver(LinearSubproblemSolver):
         )
         self.solver = MatrixATADSolver(A, Csum, W, **self.solve_kwargs)
 
-    def solve(self, x0: Array) -> Array:
+    # This solver is backed by MatrixATADSolver, which handles arrays only, so it
+    # narrows the Union[Array, BlockArray] declared by LinearSubproblemSolver.solve.
+    def solve(self, x0: Array) -> Array:  # type: ignore[override]
         """Solve the ADMM step.
 
         Args:

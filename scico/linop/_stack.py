@@ -50,9 +50,9 @@ class VerticalStack(VerticalStackOperator, LinearOperator):
     def __init__(
         self,
         ops: Sequence[LinearOperator],
-        collapse_output: Optional[bool] = True,
+        collapse_output: bool = True,
         jit: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ):
         r"""
         Args:
@@ -68,7 +68,7 @@ class VerticalStack(VerticalStackOperator, LinearOperator):
 
         super().__init__(ops=ops, collapse_output=collapse_output, jit=jit, **kwargs)
 
-    def _adj(self, y: Union[Array, BlockArray]) -> Array:  # type: ignore
+    def _adj(self, y: Union[Array, BlockArray]) -> Array:
         return sum([op.adj(y_block) for y_block, op in zip(y, self.ops)])  # type: ignore
 
 
@@ -104,20 +104,20 @@ class DiagonalStack(DiagonalStackOperator, LinearOperator):
 
     By default, if the inputs :math:`\mb{x}_1, \mb{x}_2, \dots,
     \mb{x}_N` all have the same (possibly nested) shape, `S`, this
-    operator will work on the stack, i.e., have an input shape of `(N,
+    operator will work on the stack, i.e., have an input shape of :code:`(N,
     *S)`. If the inputs have distinct shapes, `S1`, `S2`, ..., `SN`,
     this operator will work on the block concatenation, i.e.,
-    have an input shape of `(S1, S2, ..., SN)`. The same holds for the
+    have an input shape of :code:`(S1, S2, ..., SN)`. The same holds for the
     output shape.
     """
 
     def __init__(
         self,
         ops: Sequence[LinearOperator],
-        collapse_input: Optional[bool] = True,
-        collapse_output: Optional[bool] = True,
+        collapse_input: bool = True,
+        collapse_output: bool = True,
         jit: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ):
         """
         Args:
@@ -140,7 +140,7 @@ class DiagonalStack(DiagonalStackOperator, LinearOperator):
             **kwargs,
         )
 
-    def _adj(self, y: Union[Array, BlockArray]) -> Union[Array, BlockArray]:  # type: ignore
+    def _adj(self, y: Union[Array, BlockArray]) -> Union[Array, BlockArray]:
         result = tuple(op.T @ y_n for op, y_n in zip(self.ops, y))  # type: ignore
         if self.collapse_input:
             return snp.stack(result)
@@ -180,9 +180,9 @@ class DiagonalReplicated(DiagonalReplicatedOperator, LinearOperator):
     computed using :func:`jax.pmap` or :func:`jax.vmap`. The input shape
     for linear operator :math:`A` should exclude the array axis on which
     :math:`A` is replicated to form :math:`H`. For example, if :math:`A`
-    has input shape `(3, 4)` and :math:`H` is constructed to replicate
+    has input shape :code:`(3, 4)` and :math:`H` is constructed to replicate
     on axis 0 with 2 replicates, the input shape of :math:`H` will be
-    `(2, 3, 4)`.
+    :code:`(2, 3, 4)`.
 
     Linear operators taking :class:`.BlockArray` input are not supported.
     """
@@ -194,7 +194,7 @@ class DiagonalReplicated(DiagonalReplicatedOperator, LinearOperator):
         input_axis: int = 0,
         output_axis: Optional[int] = None,
         map_type: str = "auto",
-        **kwargs,
+        **kwargs: Any,
     ):
         """
         Args:
