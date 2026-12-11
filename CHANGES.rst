@@ -6,6 +6,8 @@ Version 0.0.8   (unreleased)
 ----------------------------
 
 • Computational improvement in ``linop.xray.XRayTransform3D``.
+• Remove a redundant host-side array copy from the ``jax.pure_callback``
+  wrappers around ASTRA Toolbox projector calls in ``linop.xray.astra``.
 • Enable certain parameters of array creation functions to trigger
   ``BlockArray`` creation when they receive lists (currently ``device``).
 • New interface to ASTRA Toolbox cone beam X-ray projectors.
