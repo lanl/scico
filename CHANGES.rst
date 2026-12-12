@@ -6,6 +6,10 @@ Version 0.0.8   (unreleased)
 ----------------------------
 
 • Computational improvement in ``linop.xray.XRayTransform3D``.
+• Substantially reduced import time of ``functional`` and ``optimize`` by
+  deferring the import of the optional ``bm3d`` and ``bm4d`` packages, and
+  of ``flax``, until one of ``functional.BM3D``, ``functional.BM4D`` or
+  ``functional.DnCNN`` is first used.
 • Enable certain parameters of array creation functions to trigger
   ``BlockArray`` creation when they receive lists (currently ``device``).
 • New interface to ASTRA Toolbox cone beam X-ray projectors.
