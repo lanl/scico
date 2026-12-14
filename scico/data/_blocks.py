@@ -276,6 +276,6 @@ def sample_image_blocks(
         write_offset = next_offset
 
     if sampled_blocks is None:
-        return np.empty((0,), dtype=np.float64)
+        return np.empty((0,), dtype=np.uint8)
 
     return sampled_blocks
