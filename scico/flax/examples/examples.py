@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2022-2025 by SCICO Developers
+# Copyright (C) 2022-2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -168,7 +168,7 @@ def get_data_cache_dir(
     )
 
 
-def write_data_cache_params(data_dir: str, params: Dict[str, Any]):
+def write_data_cache_params(data_dir: str, params: Dict[str, Any]) -> None:
     """Write a record of the parameters of cached data.
 
     Write the parameters from which the cache key of `data_dir` was
@@ -280,7 +280,7 @@ def _find_data_cache_entries(cache_path: str) -> List[Tuple[str, str, str]]:
 
 def print_legacy_cache_warning(
     cache_path: str, names: Sequence[str], cache_path_display: str
-):  # pragma: no cover
+) -> None:  # pragma: no cover
     """Display a warning for superseded cache files, if any are present.
 
     Display a warning naming any of the cache files written by versions
