@@ -225,7 +225,7 @@ def test_blur_data_generation():
     N = 32
     nimg = 8
     n = 3  # convolution kernel size
-    blur_kernel = np.ones((n, n)) / (n * n)
+    blur_kernel = np.ones((n, n), dtype=np.float32) / (n * n)
 
     img, blurn = generate_blur_data(
         range(nimg), N, blur_kernel, noise_sigma=0.01, imgfunc=random_data_gen
