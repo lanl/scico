@@ -186,6 +186,27 @@ def batched_f(f_: Callable, vr: Array) -> Array:
     return res
 
 
+def device_count_multiple(nimg: int) -> int:
+    """Round a number of images up to a multiple of the device count.
+
+    The parallel paths of :func:`generate_ct_data` and
+    :func:`generate_blur_data` shard the generated images over the
+    available devices, which requires their number to be a multiple of
+    the device count. Rounding the request up, rather than the result
+    down, ensures that at least as many images as requested are
+    generated.
+
+    Args:
+        nimg: Number of images requested.
+
+    Returns:
+        The smallest multiple of :func:`jax.device_count` that is not
+        less than `nimg`.
+    """
+    nproc = jax.device_count()
+    return -(-nimg // nproc) * nproc
+
+
 def generate_ct_data(
     nimg: int,
     size: int,
@@ -199,8 +220,12 @@ def generate_ct_data(
     Generate batch of CT data for training of machine learning network
     models.
 
+    The number of images generated is `nimg` rounded up to a multiple
+    of the device count, as required by the sharding of the parallel
+    paths, and may therefore exceed `nimg`.
+
     Args:
-        nimg: Number of images to generate.
+        nimg: Minimum number of images to generate.
         size: Size of reconstruction images.
         nproj: Number of CT views.
         imgfunc: Function for generating input images (e.g. foams).
@@ -217,7 +242,9 @@ def generate_ct_data(
     if not (have_ray and have_xdesign):
         raise RuntimeError("Packages ray and xdesign are required for use of this function.")
 
-    # Generate input data.
+    # Generate input data. The request is rounded up to a multiple of the device count,
+    # so that the truncation below cannot leave fewer images than were requested.
+    nimg = device_count_multiple(nimg)
     start_time = time()
     img = distributed_data_generation(imgfunc, size, nimg, seed)
     time_dtgen = time() - start_time
@@ -226,7 +253,9 @@ def generate_ct_data(
 
     nproc = jax.device_count()
     if img.shape[0] % nproc > 0:
-        # Decrease nimg to be a multiple of nproc if it isn't already
+        # Decrease the number of images to a multiple of nproc if it isn't already. Since
+        # distributed_data_generation returns at least the nimg requested of it, and that is
+        # a multiple of nproc, this cannot reduce it below nimg.
         nimg = (img.shape[0] // nproc) * nproc
         img = img[:nimg]
 
@@ -287,8 +316,12 @@ def generate_blur_data(
     Generate batch of blurred data for training of machine learning
     network models.
 
+    The number of images generated is `nimg` rounded up to a multiple
+    of the device count, as required by the sharding of the parallel
+    paths, and may therefore exceed `nimg`.
+
     Args:
-        nimg: Number of images to generate.
+        nimg: Minimum number of images to generate.
         size: Size of reconstruction images.
         blur_kernel: Kernel for blurring the generated images.
         noise_sigma: Level of additive Gaussian noise to apply.
@@ -304,6 +337,9 @@ def generate_blur_data(
     """
     if not (have_ray and have_xdesign):
         raise RuntimeError("Packages ray and xdesign are required for use of this function.")
+    # The request is rounded up to a multiple of the device count, so that the truncation
+    # below cannot leave fewer images than were requested.
+    nimg = device_count_multiple(nimg)
     start_time = time()
     img = distributed_data_generation(imgfunc, size, nimg, seed)
     time_dtgen = time() - start_time
@@ -313,7 +349,9 @@ def generate_blur_data(
 
     nproc = jax.device_count()
     if img.shape[0] % nproc > 0:
-        # Decrease nimg to be a multiple of nproc if it isn't already
+        # Decrease the number of images to a multiple of nproc if it isn't already. Since
+        # distributed_data_generation returns at least the nimg requested of it, and that is
+        # a multiple of nproc, this cannot reduce it below nimg.
         nimg = (img.shape[0] // nproc) * nproc
         img = img[:nimg]
 

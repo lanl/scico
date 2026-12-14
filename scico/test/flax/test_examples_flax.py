@@ -4,10 +4,14 @@ import tempfile
 
 import numpy as np
 
+import jax
+
 import pytest
 
 from scico import random
+from scico.flax.examples import examples as examples_module
 from scico.flax.examples.data_generation import (
+    device_count_multiple,
     distributed_data_generation,
     generate_blur_data,
     generate_ct_data,
@@ -27,12 +31,15 @@ from scico.flax.examples.data_preprocessing import (
     rotation90,
 )
 from scico.flax.examples.examples import (
+    TEST_SEED_OFFSET,
     _imgfunc_cache_tag,
     clear_data_cache,
     data_cache_key,
     get_cache_path,
     get_data_cache_dir,
     list_data_cache,
+    load_blur_data,
+    load_ct_data,
     runtime_error_array,
     runtime_error_scalar,
     write_data_cache_params,
@@ -100,6 +107,29 @@ def test_ct_data_generation():
     assert fbp.shape == (nimg, N, N, 1)
 
 
+@pytest.mark.skipif(
+    not have_ray or not have_xdesign,
+    reason="ray or xdesign package not installed",
+)
+@pytest.mark.parametrize("nimg", [1, 3, 8, 9])
+def test_ct_data_generation_count(nimg):
+    # At least the requested number of images must be generated, whether or not that number
+    # is a multiple of the device count, and the number generated must be a multiple of it,
+    # as required by the sharding of the parallel path.
+    N = 32
+    nproj = 45
+
+    def random_img_gen(seed, size, ndata):
+        np.random.seed(seed)
+        return np.random.randn(ndata, size, size, 1)
+
+    img, sino, fbp = generate_ct_data(nimg, N, nproj, imgfunc=random_img_gen)
+    assert img.shape[0] >= nimg
+    assert img.shape[0] % jax.device_count() == 0
+    assert sino.shape[0] == img.shape[0]
+    assert fbp.shape[0] == img.shape[0]
+
+
 @pytest.mark.skipif(not have_ray or not have_xdesign, reason="ray or xdesign package not installed")
 def test_blur_data_generation():
     N = 32
@@ -115,6 +145,24 @@ def test_blur_data_generation():
     img, blurn = generate_blur_data(nimg, N, blur_kernel, noise_sigma=0.01, imgfunc=random_img_gen)
     assert img.shape == (nimg, N, N, 1)
     assert blurn.shape == (nimg, N, N, 1)
+
+
+@pytest.mark.skipif(not have_ray or not have_xdesign, reason="ray or xdesign package not installed")
+@pytest.mark.parametrize("nimg", [1, 3, 8, 9])
+def test_blur_data_generation_count(nimg):
+    # As for the CT data: at least the number requested, and a multiple of the device count.
+    N = 32
+    n = 3
+    blur_kernel = np.ones((n, n)) / (n * n)
+
+    def random_img_gen(seed, size, ndata):
+        np.random.seed(seed)
+        return np.random.randn(ndata, size, size, 1)
+
+    img, blurn = generate_blur_data(nimg, N, blur_kernel, 0.01, imgfunc=random_img_gen)
+    assert img.shape[0] >= nimg
+    assert img.shape[0] % jax.device_count() == 0
+    assert blurn.shape[0] == img.shape[0]
 
 
 def test_rotation90():
@@ -538,3 +586,167 @@ def test_clear_data_cache_no_match():
     assert clear_data_cache(family="dn_bsds", cache_path=temp_dir.name) == []
     assert clear_data_cache(key="0123456789", cache_path=temp_dir.name) == []
     assert len(list_data_cache(temp_dir.name)) == 1
+
+
+def test_device_count_multiple():
+    nproc = jax.device_count()
+    assert device_count_multiple(0) == 0
+    assert device_count_multiple(1) == nproc
+    assert device_count_multiple(nproc) == nproc
+    assert device_count_multiple(nproc + 1) == 2 * nproc
+    for nimg in range(1, 4 * nproc):
+        rounded = device_count_multiple(nimg)
+        assert rounded >= nimg
+        assert rounded % nproc == 0
+        assert rounded - nimg < nproc
+
+
+# Surplus returned by the generator stubs below, over the number of images requested of
+# them. generate_ct_data and generate_blur_data generate a multiple of the device count, so
+# any value is possible here; a fixed one keeps these tests independent of the device count
+# of the process running them, which is 1 rather than 8, the module's XLA_FLAGS assignment
+# coming too late to take effect.
+STUB_SURPLUS = 3
+
+# Default seeds of load_ct_data and load_blur_data respectively.
+CT_SEED = 1234
+BLUR_SEED = 4321
+
+
+def stub_images(nimg, size, channels=1):
+    """Build images whose values identify the generated set and the position within it.
+
+    The value of every pixel of image `i` of a set generated for `nimg` images is
+    ``1000 * nimg + i``, so that two sets generated for different numbers of images are
+    distinguishable, as are the images within a set.
+    """
+    total = nimg + STUB_SURPLUS
+    index = np.arange(total, dtype=np.float32).reshape((total, 1, 1, 1))
+    return np.zeros((total, size, size, channels), dtype=np.float32) + 1000 * nimg + index
+
+
+def fake_ct_generator(calls, nproj=45, det=19):
+    """Build a stand-in for generate_ct_data that honours its image count contract."""
+
+    def generate(nimg, size, nproj_=nproj, imgfunc=None, seed=0, verbose=False):
+        calls.append((nimg, seed))
+        img = stub_images(nimg, size)
+        sino = stub_images(nimg, nproj)[:, :, :det]
+        return img, sino, img.copy()
+
+    return generate
+
+
+def fake_blur_generator(calls):
+    """Build a stand-in for generate_blur_data that honours its image count contract."""
+
+    def generate(nimg, size, blur_kernel, noise_sigma, imgfunc=None, seed=0, verbose=False):
+        calls.append((nimg, seed))
+        img = stub_images(nimg, size)
+        return img, img.copy()
+
+    return generate
+
+
+def test_load_ct_data_partition_seeds(monkeypatch):
+    # The two partitions must be generated separately, each for the number of images
+    # requested of it, the testing data from the offset seed.
+    calls = []
+    monkeypatch.setattr(examples_module, "generate_ct_data", fake_ct_generator(calls))
+    temp_dir = tempfile.TemporaryDirectory()
+    load_ct_data(5, 2, 16, 45, cache_path=temp_dir.name)
+    assert calls == [(5, CT_SEED), (2, CT_SEED + TEST_SEED_OFFSET)]
+
+
+def test_load_ct_data_discards_surplus(monkeypatch):
+    # generate_ct_data generates a multiple of the device count, which may exceed the number
+    # requested; the surplus must not be returned as additional images.
+    calls = []
+    monkeypatch.setattr(examples_module, "generate_ct_data", fake_ct_generator(calls))
+    temp_dir = tempfile.TemporaryDirectory()
+    trdt, ttdt = load_ct_data(5, 2, 16, 45, cache_path=temp_dir.name)
+    assert trdt["img"].shape[0] == 5
+    assert ttdt["img"].shape[0] == 2
+    # Each partition must come from its own generated set, in order from its start.
+    np.testing.assert_array_equal(trdt["img"][:, 0, 0, 0], [5000, 5001, 5002, 5003, 5004])
+    np.testing.assert_array_equal(ttdt["img"][:, 0, 0, 0], [2000, 2001])
+
+
+def test_load_ct_data_partitions_independent(monkeypatch):
+    # The testing data must not depend on the number of training images requested. Were the
+    # two partitions taken from a single generated set, the testing data would start at
+    # train_nimg, and two runs differing only in train_nimg would see different testing data
+    # despite sharing a cache key.
+    calls = []
+    monkeypatch.setattr(examples_module, "generate_ct_data", fake_ct_generator(calls))
+    temp_dir = tempfile.TemporaryDirectory()
+    _, ttdt_wide = load_ct_data(5, 2, 16, 45, cache_path=temp_dir.name)
+    clear_data_cache(cache_path=temp_dir.name)
+    _, ttdt_narrow = load_ct_data(3, 2, 16, 45, cache_path=temp_dir.name)
+    for key in ttdt_wide:
+        np.testing.assert_array_equal(ttdt_wide[key], ttdt_narrow[key])
+
+
+def test_load_ct_data_cache_converges(monkeypatch):
+    # A second call with the same parameters must be satisfied from the cache. Before the
+    # generated count was rounded up to a multiple of the device count, the testing
+    # partition could be written with fewer images than requested, so that the loader
+    # reported too few images sampled and regenerated the data on every call.
+    calls = []
+    monkeypatch.setattr(examples_module, "generate_ct_data", fake_ct_generator(calls))
+    temp_dir = tempfile.TemporaryDirectory()
+    first = load_ct_data(5, 2, 16, 45, cache_path=temp_dir.name)
+    assert len(calls) == 2
+    second = load_ct_data(5, 2, 16, 45, cache_path=temp_dir.name)
+    assert len(calls) == 2, "the second call regenerated the data"
+    for part_first, part_second in zip(first, second):
+        for key in part_first:
+            np.testing.assert_array_equal(part_first[key], part_second[key])
+
+
+def test_load_blur_data_partition_seeds(monkeypatch):
+    calls = []
+    monkeypatch.setattr(examples_module, "generate_blur_data", fake_blur_generator(calls))
+    temp_dir = tempfile.TemporaryDirectory()
+    kernel = np.ones((3, 3), dtype=np.float32) / 9.0
+    load_blur_data(5, 2, 16, kernel, 0.01, cache_path=temp_dir.name)
+    assert calls == [(5, BLUR_SEED), (2, BLUR_SEED + TEST_SEED_OFFSET)]
+
+
+def test_load_blur_data_discards_surplus(monkeypatch):
+    calls = []
+    monkeypatch.setattr(examples_module, "generate_blur_data", fake_blur_generator(calls))
+    temp_dir = tempfile.TemporaryDirectory()
+    kernel = np.ones((3, 3), dtype=np.float32) / 9.0
+    train_ds, test_ds = load_blur_data(5, 2, 16, kernel, 0.01, cache_path=temp_dir.name)
+    assert train_ds["image"].shape[0] == 5
+    assert test_ds["image"].shape[0] == 2
+    np.testing.assert_array_equal(train_ds["image"][:, 0, 0, 0], [5000, 5001, 5002, 5003, 5004])
+    np.testing.assert_array_equal(test_ds["image"][:, 0, 0, 0], [2000, 2001])
+
+
+def test_load_blur_data_partitions_independent(monkeypatch):
+    calls = []
+    monkeypatch.setattr(examples_module, "generate_blur_data", fake_blur_generator(calls))
+    temp_dir = tempfile.TemporaryDirectory()
+    kernel = np.ones((3, 3), dtype=np.float32) / 9.0
+    _, test_wide = load_blur_data(5, 2, 16, kernel, 0.01, cache_path=temp_dir.name)
+    clear_data_cache(cache_path=temp_dir.name)
+    _, test_narrow = load_blur_data(3, 2, 16, kernel, 0.01, cache_path=temp_dir.name)
+    for key in test_wide:
+        np.testing.assert_array_equal(test_wide[key], test_narrow[key])
+
+
+def test_load_blur_data_cache_converges(monkeypatch):
+    calls = []
+    monkeypatch.setattr(examples_module, "generate_blur_data", fake_blur_generator(calls))
+    temp_dir = tempfile.TemporaryDirectory()
+    kernel = np.ones((3, 3), dtype=np.float32) / 9.0
+    args = (5, 2, 16, kernel, 0.01)
+    first = load_blur_data(*args, cache_path=temp_dir.name)
+    assert len(calls) == 2
+    second = load_blur_data(*args, cache_path=temp_dir.name)
+    assert len(calls) == 2, "the second call regenerated the data"
+    for part_first, part_second in zip(first, second):
+        for key in part_first:
+            np.testing.assert_array_equal(part_first[key], part_second[key])

@@ -34,6 +34,14 @@ IMAGE_DATA_TEST_SPLIT = 0.2
 #: Seed for the random components of the preprocessing applied by
 #: :func:`load_image_data`.
 IMAGE_DATA_SEED = 1234
+#: Offset added to the data generation seed for the testing partition, so that the
+#: training and testing data are independent draws rather than two parts of one. Large
+#: enough to clear the per-process seeds, which are consecutive from the seed given.
+TEST_SEED_OFFSET = 10000
+#: Name of the scheme by which generated data is divided into training and testing
+#: partitions, included in the cache key so that data cached under an earlier scheme is not
+#: read. `independent` denotes partitions generated separately, from different seeds.
+DATA_PARTITION_SCHEME = "independent"
 
 
 def get_cache_path(cache_path: Optional[str] = None) -> Tuple[str, str]:
@@ -351,19 +359,25 @@ def load_ct_data(
     where `tag` is derived from `imgfunc` (`foam2` for the default
     image generator; see :func:`_imgfunc_cache_tag`) and `key` is the
     :func:`data_cache_key` of the parameters determining the content of
-    the data, i.e. all of the parameters of this function other than
-    `train_nimg`, `test_nimg`, `cache_path` and `verbose`. Data
-    generated with different parameters is therefore cached separately,
-    and a change of any of those parameters results in generation of
-    new data rather than an attempt to use data that does not match the
-    request. The parameters are recorded in a `params.json` file
-    alongside the data.
+    the data: all of the parameters of this function other than
+    `train_nimg`, `test_nimg`, `cache_path` and `verbose`, together
+    with the name of the partitioning scheme. Data generated with
+    different parameters is therefore cached separately, and a change
+    of any of those parameters results in generation of new data rather
+    than an attempt to use data that does not match the request. The
+    parameters are recorded in a `params.json` file alongside the data.
 
     If no cached data is found for the requested parameters, or not
     enough data is contained in the cache, a new data set is generated
     and cached. The data is stored in `.npz` format for convenient
     access via :func:`numpy.load`, in two distinct files, `train.npz`
     and `test.npz`, to keep separated training and testing partitions.
+
+    The two partitions are generated separately, the testing data from
+    a seed :data:`TEST_SEED_OFFSET` beyond `seed`, so that the content
+    of each depends only on the number of images requested for it. The
+    name of this scheme is itself part of the cache key, so that data
+    cached under an earlier one is not read.
 
     Args:
         train_nimg: Number of images required for training.
@@ -388,7 +402,13 @@ def load_ct_data(
                (key `fbp`) for testing.
     """
     # Construct cache path for the requested data generation parameters.
-    key_params = {"size": size, "nproj": nproj, "imgfunc": imgfunc, "seed": seed}
+    key_params = {
+        "size": size,
+        "nproj": nproj,
+        "imgfunc": imgfunc,
+        "seed": seed,
+        "partition": DATA_PARTITION_SCHEME,
+    }
     family = f"ct_{_imgfunc_cache_tag(imgfunc)}"
     data_dir, data_dir_display = get_data_cache_dir(family, key_params, cache_path)
     npz_train_file = os.path.join(data_dir, "train.npz")
@@ -441,43 +461,49 @@ def load_ct_data(
         elif verbose:
             print_data_warning("training", train_nimg, trdt_in["img"].shape[0])
 
-    # Generate new data.
-    nimg = train_nimg + test_nimg
+    # Generate new data. The training and testing partitions are generated separately, from
+    # seeds a fixed distance apart, so that the content of each depends only on the number
+    # of images requested for it. Were they two parts of a single generated set, the testing
+    # images would depend on `train_nimg`, and two runs differing only in `train_nimg` would
+    # see different testing data despite sharing a cache key.
     img, sino, fbp = generate_ct_data(
-        nimg,
+        train_nimg,
         size,
         nproj,
         imgfunc=imgfunc,
         seed=seed,
         verbose=verbose,
     )
-    # Separate training and testing partitions.
+    img_test, sino_test, fbp_test = generate_ct_data(
+        test_nimg,
+        size,
+        nproj,
+        imgfunc=imgfunc,
+        seed=seed + TEST_SEED_OFFSET,
+        verbose=verbose,
+    )
+    # Any surplus beyond the number of images requested is discarded, since generate_ct_data
+    # rounds the number it generates up to a multiple of the device count.
     trdt = {"img": img[:train_nimg], "sino": sino[:train_nimg], "fbp": fbp[:train_nimg]}
-    ttdt = {"img": img[train_nimg:], "sino": sino[train_nimg:], "fbp": fbp[train_nimg:]}
+    ttdt = {
+        "img": img_test[:test_nimg],
+        "sino": sino_test[:test_nimg],
+        "fbp": fbp_test[:test_nimg],
+    }
 
     # Store images, sinograms and filtered back-projections.
     os.makedirs(data_dir, exist_ok=True)
     write_data_cache_params(data_dir, key_params)
-    np.savez(
-        npz_train_file,
-        img=img[:train_nimg],
-        sino=sino[:train_nimg],
-        fbp=fbp[:train_nimg],
-    )
-    np.savez(
-        npz_test_file,
-        img=img[train_nimg:],
-        sino=sino[train_nimg:],
-        fbp=fbp[train_nimg:],
-    )
+    np.savez(npz_train_file, **trdt)
+    np.savez(npz_test_file, **ttdt)
 
     if verbose:
         print_output_path(data_dir_display)
         print_data_size("training", train_nimg)
         print_data_size("testing ", test_nimg)
-        print_data_range("images  ", img)
-        print_data_range("sinogram", sino)
-        print_data_range("FBP     ", fbp)
+        print_data_range("images  ", trdt["img"])
+        print_data_range("sinogram", trdt["sino"])
+        print_data_range("FBP     ", trdt["fbp"])
 
     return trdt, ttdt
 
@@ -504,13 +530,14 @@ def load_blur_data(
     `cache_path`, where `tag` is derived from `imgfunc` (`foam1` for
     the default image generator; see :func:`_imgfunc_cache_tag`) and
     `key` is the :func:`data_cache_key` of the parameters determining
-    the content of the data, i.e. all of the parameters of this
-    function other than `train_nimg`, `test_nimg`, `cache_path` and
-    `verbose`. Data generated with different parameters is therefore
-    cached separately, and a change of any of those parameters results
-    in generation of new data rather than an attempt to use data that
-    does not match the request. The parameters are recorded in a
-    `params.json` file alongside the data. Note that
+    the content of the data: all of the parameters of this function
+    other than `train_nimg`, `test_nimg`, `cache_path` and `verbose`,
+    together with the name of the partitioning scheme. Data generated
+    with different parameters is therefore cached separately, and a
+    change of any of those parameters results in generation of new data
+    rather than an attempt to use data that does not match the request.
+    The parameters are recorded in a `params.json` file alongside the
+    data. Note that
     `blur_kernel` is compared via the cache key, which is computed from
     the kernel values cast to :attr:`~numpy.float32`, and therefore
     distinguishes between kernels that differ by less than the
@@ -521,6 +548,12 @@ def load_blur_data(
     and cached. The data is stored in `.npz` format for convenient
     access via :func:`numpy.load`, in two distinct files, `train.npz`
     and `test.npz`, to keep separated training and testing partitions.
+
+    The two partitions are generated separately, the testing data from
+    a seed :data:`TEST_SEED_OFFSET` beyond `seed`, so that the content
+    of each depends only on the number of images requested for it. The
+    name of this scheme is itself part of the cache key, so that data
+    cached under an earlier one is not read.
 
     Args:
         train_nimg: Number of images required for training.
@@ -550,6 +583,7 @@ def load_blur_data(
         "noise_sigma": noise_sigma,
         "imgfunc": imgfunc,
         "seed": seed,
+        "partition": DATA_PARTITION_SCHEME,
     }
     family = f"dcnv_{_imgfunc_cache_tag(imgfunc)}"
     data_dir, data_dir_display = get_data_cache_dir(family, key_params, cache_path)
@@ -617,10 +651,11 @@ def load_blur_data(
         elif verbose:
             print_data_warning("training", train_nimg, trdt["numimg"])
 
-    # Generate new data.
-    nimg = train_nimg + test_nimg
+    # Generate new data. As in load_ct_data, the training and testing partitions are
+    # generated separately, from seeds a fixed distance apart, so that the content of each
+    # depends only on the number of images requested for it.
     img, blrn = generate_blur_data(
-        nimg,
+        train_nimg,
         size,
         blur_kernel,
         noise_sigma,
@@ -628,9 +663,19 @@ def load_blur_data(
         seed=seed,
         verbose=verbose,
     )
-    # Separate training and testing partitions.
+    img_test, blrn_test = generate_blur_data(
+        test_nimg,
+        size,
+        blur_kernel,
+        noise_sigma,
+        imgfunc=imgfunc,
+        seed=seed + TEST_SEED_OFFSET,
+        verbose=verbose,
+    )
+    # Any surplus beyond the number of images requested is discarded, since
+    # generate_blur_data rounds the number it generates up to a multiple of the device count.
     train_ds = {"image": blrn[:train_nimg], "label": img[:train_nimg]}
-    test_ds = {"image": blrn[train_nimg:], "label": img[train_nimg:]}
+    test_ds = {"image": blrn_test[:test_nimg], "label": img_test[:test_nimg]}
 
     # Store original and blurred images.
     os.makedirs(data_dir, exist_ok=True)
