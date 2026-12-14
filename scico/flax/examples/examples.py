@@ -139,6 +139,33 @@ def data_cache_key(params: Dict[str, Any], length: int = 10) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()[:length]
 
 
+def _imgfunc_cache_tag(imgfunc: Callable) -> str:
+    """Derive a cache family tag from an image generation function.
+
+    Strip a leading ``generate_`` and trailing ``_images`` from the
+    qualified name of `imgfunc`, if present, so that the default image
+    generators (:func:`.data_generation.generate_foam1_images` and
+    :func:`.data_generation.generate_foam2_images`) yield the tags
+    `foam1` and `foam2`, matching the cache family names used before
+    this function was introduced. A non-default `imgfunc` yields a
+    distinct tag, so that data generated with different image
+    generation functions is not conflated under the same family name.
+
+    Args:
+        imgfunc: Image generation function.
+
+    Returns:
+        A tag identifying `imgfunc`, for use as part of a cache family
+        name.
+    """
+    name = getattr(imgfunc, "__qualname__", None) or type(imgfunc).__qualname__
+    if name.startswith("generate_"):
+        name = name[len("generate_") :]
+    if name.endswith("_images"):
+        name = name[: -len("_images")]
+    return name
+
+
 def get_data_cache_dir(
     family: str, params: Dict[str, Any], cache_path: Optional[str] = None
 ) -> Tuple[str, str]:
@@ -320,15 +347,17 @@ def load_ct_data(
     and enough data of the requested size is available, data is loaded
     and returned.
 
-    Data is cached in a `ct_foam2/<key>` subdirectory of `cache_path`,
-    where `key` is the :func:`data_cache_key` of the parameters
-    determining the content of the data, i.e. all of the parameters of
-    this function other than `train_nimg`, `test_nimg`, `cache_path`
-    and `verbose`. Data generated with different parameters is
-    therefore cached separately, and a change of any of those
-    parameters results in generation of new data rather than an attempt
-    to use data that does not match the request. The parameters are
-    recorded in a `params.json` file alongside the data.
+    Data is cached in a `ct_<tag>/<key>` subdirectory of `cache_path`,
+    where `tag` is derived from `imgfunc` (`foam2` for the default
+    image generator; see :func:`_imgfunc_cache_tag`) and `key` is the
+    :func:`data_cache_key` of the parameters determining the content of
+    the data, i.e. all of the parameters of this function other than
+    `train_nimg`, `test_nimg`, `cache_path` and `verbose`. Data
+    generated with different parameters is therefore cached separately,
+    and a change of any of those parameters results in generation of
+    new data rather than an attempt to use data that does not match the
+    request. The parameters are recorded in a `params.json` file
+    alongside the data.
 
     If no cached data is found for the requested parameters, or not
     enough data is contained in the cache, a new data set is generated
@@ -360,7 +389,8 @@ def load_ct_data(
     """
     # Construct cache path for the requested data generation parameters.
     key_params = {"size": size, "nproj": nproj, "imgfunc": imgfunc, "seed": seed}
-    data_dir, data_dir_display = get_data_cache_dir("ct_foam2", key_params, cache_path)
+    family = f"ct_{_imgfunc_cache_tag(imgfunc)}"
+    data_dir, data_dir_display = get_data_cache_dir(family, key_params, cache_path)
     npz_train_file = os.path.join(data_dir, "train.npz")
     npz_test_file = os.path.join(data_dir, "test.npz")
     if verbose:
@@ -470,15 +500,17 @@ def load_blur_data(
     exists, and enough data of the requested size is available, data is
     loaded and returned.
 
-    Data is cached in a `dcnv_foam1/<key>` subdirectory of
-    `cache_path`, where `key` is the :func:`data_cache_key` of the
-    parameters determining the content of the data, i.e. all of the
-    parameters of this function other than `train_nimg`, `test_nimg`,
-    `cache_path` and `verbose`. Data generated with different
-    parameters is therefore cached separately, and a change of any of
-    those parameters results in generation of new data rather than an
-    attempt to use data that does not match the request. The parameters
-    are recorded in a `params.json` file alongside the data. Note that
+    Data is cached in a `dcnv_<tag>/<key>` subdirectory of
+    `cache_path`, where `tag` is derived from `imgfunc` (`foam1` for
+    the default image generator; see :func:`_imgfunc_cache_tag`) and
+    `key` is the :func:`data_cache_key` of the parameters determining
+    the content of the data, i.e. all of the parameters of this
+    function other than `train_nimg`, `test_nimg`, `cache_path` and
+    `verbose`. Data generated with different parameters is therefore
+    cached separately, and a change of any of those parameters results
+    in generation of new data rather than an attempt to use data that
+    does not match the request. The parameters are recorded in a
+    `params.json` file alongside the data. Note that
     `blur_kernel` is compared via the cache key, which is computed from
     the kernel values cast to :attr:`~numpy.float32`, and therefore
     distinguishes between kernels that differ by less than the
@@ -519,7 +551,8 @@ def load_blur_data(
         "imgfunc": imgfunc,
         "seed": seed,
     }
-    data_dir, data_dir_display = get_data_cache_dir("dcnv_foam1", key_params, cache_path)
+    family = f"dcnv_{_imgfunc_cache_tag(imgfunc)}"
+    data_dir, data_dir_display = get_data_cache_dir(family, key_params, cache_path)
     npz_train_file = os.path.join(data_dir, "train.npz")
     npz_test_file = os.path.join(data_dir, "test.npz")
     if verbose:
