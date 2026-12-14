@@ -22,6 +22,7 @@ __all__ = [
     "kodim23",
     "foam_phantom",
     "volume_read",
+    "flax_data_path",
     "epfl_deconv_data",
     "get_epfl_deconv_data",
     "ucb_diffusercam_data",
