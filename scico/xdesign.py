@@ -44,6 +44,7 @@ import types
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _version
 from importlib.util import find_spec
+from typing import Union
 
 
 def _pkg_resources_stub() -> types.ModuleType:
@@ -66,9 +67,9 @@ def _pkg_resources_stub() -> types.ModuleType:
             self.key = project_name.lower()
             self.version = version
 
-    def get_distribution(dist) -> Distribution:
+    def get_distribution(dist: Union[str, Distribution]) -> Distribution:
         """Look up an installed distribution by name."""
-        name = getattr(dist, "project_name", dist)
+        name = dist.project_name if isinstance(dist, Distribution) else dist
         try:
             return Distribution(name, _version(name))
         except PackageNotFoundError as e:
