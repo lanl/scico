@@ -10,6 +10,12 @@ on:
 
   workflow_dispatch:
 
+# Cancel any run of this workflow still in progress for the same branch or
+# pull request, since its result has been superseded
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
 
   test:
