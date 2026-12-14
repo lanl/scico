@@ -130,7 +130,6 @@ class ConditionalUNet(nnx.Module):
         # Define layer storage.
         downs: nnx.List = nnx.List([])
         ups: nnx.List = nnx.List([])
-        num_resolutions = len(in_out_f)
 
         # Configure down path of Unet.
         for ind, (feat_in, feat_out) in enumerate(in_out_f):

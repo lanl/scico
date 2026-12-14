@@ -437,7 +437,6 @@ class BasicFlaxNNXTrainer:
         graphdef, state = nnx.split((self.model, self.optimizer, self.metrics))
 
         # Execute training loop and register stats
-        shuffle = True
         if key is None:
             key = jax.random.key(self.config["seed"])
         t0 = time.time()
