@@ -47,7 +47,7 @@ def rgb2gray(rgb: np.ndarray) -> np.ndarray:
 def volume_read(path: str, ext: str = "tif") -> np.ndarray:
     """Read a 3D volume from a set of files in the specified directory.
 
-    All files with extension `ext` (i.e. matching glob `*.ext`)
+    All files with extension `ext` (i.e. matching glob ``*.ext``)
     in directory `path` are assumed to be image files and are read.
     The filenames are assumed to be such that their alphanumeric
     ordering corresponds to their order as volume slices.
@@ -67,13 +67,15 @@ def volume_read(path: str, ext: str = "tif") -> np.ndarray:
     return np.dstack(slices)
 
 
-def get_epfl_deconv_data(channel: int, path: str, verbose: bool = False):  # pragma: no cover
+def get_epfl_deconv_data(
+    channel: int, path: str, verbose: bool = False
+) -> None:  # pragma: no cover
     """Download example data from EPFL Biomedical Imaging Group.
 
     Download deconvolution problem data from EPFL Biomedical Imaging
-    Group. The downloaded data is converted to `.npz` format for
+    Group. The downloaded data is converted to ``.npz`` format for
     convenient access via :func:`numpy.load`. The converted data is saved
-    in a file `epfl_big_deconv_<channel>.npz` in the directory specified
+    in a file ``epfl_big_deconv_<channel>.npz`` in the directory specified
     by `path`.
 
     Args:
@@ -135,7 +137,7 @@ def epfl_deconv_data(
         channel: Channel number between 0 and 2.
         verbose: Flag indicating whether to print status messages.
         cache_path: Directory in which downloaded data is cached. The
-           default is `~/.cache/scico/examples`, where `~` represents
+           default is ``~/.cache/scico/examples``, where ``~`` represents
            the user home directory.
 
     Returns:
@@ -163,13 +165,13 @@ def epfl_deconv_data(
     return y, psf
 
 
-def get_ucb_diffusercam_data(path: str, verbose: bool = False):  # pragma: no cover
+def get_ucb_diffusercam_data(path: str, verbose: bool = False) -> None:  # pragma: no cover
     """Download data from UC Berkeley Waller Lab diffusercam project.
 
     Download deconvolution problem data from UC Berkeley Waller Lab
-    diffusercam project.  The downloaded data is converted to `.npz`
+    diffusercam project.  The downloaded data is converted to ``.npz``
     format for convenient access via :func:`numpy.load`.  The
-    converted data is saved in a file `ucb_diffcam_data.npz.npz` in
+    converted data is saved in a file ``ucb_diffcam_data.npz.npz`` in
     the directory specified by `path`.
 
     Args:
@@ -227,7 +229,7 @@ def ucb_diffusercam_data(
     Args:
         verbose: Flag indicating whether to print status messages.
         cache_path: Directory in which downloaded data is cached. The
-           default is `~/.cache/scico/examples`, where `~` represents
+           default is ``~/.cache/scico/examples``, where ``~`` represents
            the user home directory.
 
     Returns:
@@ -373,7 +375,6 @@ def gaussian(shape: Shape, sigma: Optional[np.ndarray] = None) -> np.ndarray:
     except np.linalg.LinAlgError as e:
         raise ValueError(f"Invalid covariance matrix {sigma}.") from e
     grd = np.stack(np.mgrid[[slice(-(n - 1) / 2, (n + 1) / 2) for n in shape]], axis=-1)
-    sigmax = np.dot(grd, sigmainv)
     xtsigmax = np.sum(grd * np.dot(grd, sigmainv), axis=-1)
     const = ((2.0 * np.pi) ** (-N / 2.0)) * (sigmadet ** (-1.0 / 2.0))
     return const * np.exp(-xtsigmax / 2.0)
@@ -409,8 +410,8 @@ def create_circular_phantom(
 ) -> np.ndarray:
     """Construct a circular phantom with given radii and intensities.
 
-    This functions supports both circular (``shape`` is 2D) and spherical
-    (``shape`` is 3D) phantoms.
+    This functions supports both circular (`shape` is 2D) and spherical
+    (`shape` is 3D) phantoms.
 
     Args:
         shape: Shape of the phantom to be created.
@@ -472,7 +473,7 @@ def create_3d_foam_phantom(
     radii = r_std * np.random.randn(N_sphere) + r_mean
 
     im = np.zeros(im_shape) + c_lo
-    for c, r in zip(centers, radii):  # type: ignore
+    for c, r in zip(centers, radii):
         dist = np.sum((x - c) ** 2, axis=-1)
         select = im[dist < r**2]
         if select.size > 0 and np.mean(select - c_lo) < 0.01 * c_hi:
@@ -767,7 +768,7 @@ def spnoise(
     """
 
     if isinstance(img, np.ndarray):
-        spm = np.random.uniform(-1.0, 1.0, img.shape)  # type: ignore
+        spm = np.random.uniform(-1.0, 1.0, img.shape)
         imgn = img.copy()
         imgn[spm < nfrac - 1.0] = nmin
         imgn[spm > 1.0 - nfrac] = nmax
@@ -775,7 +776,7 @@ def spnoise(
         spm, key = random.uniform(shape=img.shape, minval=-1.0, maxval=1.0, seed=0)  # type: ignore
         imgn = img
         imgn = imgn.at[spm < nfrac - 1.0].set(nmin)  # type: ignore
-        imgn = imgn.at[spm > 1.0 - nfrac].set(nmax)  # type: ignore
+        imgn = imgn.at[spm > 1.0 - nfrac].set(nmax)
     return imgn
 
 
