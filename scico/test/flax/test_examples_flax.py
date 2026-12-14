@@ -240,7 +240,7 @@ def test_blur_data_generation_count(nimg):
     # As for the CT data: exactly one image per index given.
     N = 32
     n = 3
-    blur_kernel = np.ones((n, n)) / (n * n)
+    blur_kernel = np.ones((n, n), dtype=np.float32) / (n * n)
 
     img, blurn = generate_blur_data(range(nimg), N, blur_kernel, 0.01, imgfunc=random_data_gen)
     assert img.shape[0] == nimg
@@ -254,7 +254,7 @@ def test_blur_data_generation_reproducible():
     # depended on how many images were generated with it.
     N = 32
     n = 3
-    blur_kernel = np.ones((n, n)) / (n * n)
+    blur_kernel = np.ones((n, n), dtype=np.float32) / (n * n)
 
     img, blurn = generate_blur_data(range(4), N, blur_kernel, 0.01, imgfunc=random_data_gen)
     img1, blurn1 = generate_blur_data([2], N, blur_kernel, 0.01, imgfunc=random_data_gen)
