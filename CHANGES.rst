@@ -39,6 +39,9 @@ Version 0.0.8   (unreleased)
   ``flax.examples.generate_blur_data``, and `nimg` of
   ``flax.examples.distributed_data_generation``, to `indices`, specifying
   the indices of the images to generate rather than their number.
+• Extensive type annotation additions and corrections, with stricter
+  ``mypy`` and ``flake8`` checking in CI, the former now configured in
+  ``pyproject.toml``.
 • Increase minimum supported Python version to 3.11.
 • Improve consistency of inline markup in docstrings and documentation.
 • Various bug fixes and minor improvements.

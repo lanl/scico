@@ -224,6 +224,10 @@ def generate_ct_data(
     given, each determined by `seed` and its own index alone, as
     described in :func:`distributed_data_generation`.
 
+    The number of images generated is `nimg` rounded up to a multiple
+    of the device count, as required by the sharding of the parallel
+    paths, and may therefore exceed `nimg`.
+
     Args:
         indices: Indices, in the stream determined by `seed`, of the
             images to generate.
@@ -322,6 +326,10 @@ def generate_blur_data(
     noise is likewise drawn from a key folded with the image's index,
     so that it too depends on neither the number of images generated
     nor their order.
+
+    The number of images generated is `nimg` rounded up to a multiple
+    of the device count, as required by the sharding of the parallel
+    paths, and may therefore exceed `nimg`.
 
     Args:
         indices: Indices, in the stream determined by `seed`, of the

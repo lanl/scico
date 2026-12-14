@@ -34,6 +34,7 @@ from scico.flax.examples.data_preprocessing import (
 from scico.flax.examples.examples import (
     TEST_PARTITION,
     TRAIN_PARTITION,
+    _imgfunc_cache_tag,
     clear_data_cache,
     data_cache_key,
     extend_data_pool,
@@ -584,6 +585,18 @@ def test_get_data_cache_dir_default_path():
     data_dir, data_dir_display = get_data_cache_dir("ct_foam2", {"size": 32})
     assert data_dir_display.startswith("~/.cache/scico/examples/data/ct_foam2")
     assert not data_dir.startswith("~")
+
+
+def _custom_images(seed, size, ndata):
+    pass
+
+
+def test_imgfunc_cache_tag():
+    assert _imgfunc_cache_tag(generate_foam1_images) == "foam1"
+    assert _imgfunc_cache_tag(generate_foam2_images) == "foam2"
+    assert _imgfunc_cache_tag(_custom_images) == "_custom"
+    # Distinct non-default functions must not collapse to the same tag.
+    assert _imgfunc_cache_tag(_custom_images) != _imgfunc_cache_tag(generate_foam1_images)
 
 
 def make_data_cache_entry(cache_path, family, params):

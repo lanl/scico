@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2022-2025 by SCICO Developers
+# Copyright (C) 2022-2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -11,7 +11,7 @@ import hashlib
 import json
 import os
 import shutil
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, NoReturn, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -155,6 +155,33 @@ def data_cache_key(params: Dict[str, Any], length: int = 10) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()[:length]
 
 
+def _imgfunc_cache_tag(imgfunc: Callable) -> str:
+    """Derive a cache family tag from an image generation function.
+
+    Strip a leading ``generate_`` and trailing ``_images`` from the
+    qualified name of `imgfunc`, if present, so that the default image
+    generators (:func:`.data_generation.generate_foam1_images` and
+    :func:`.data_generation.generate_foam2_images`) yield the tags
+    `foam1` and `foam2`, matching the cache family names used before
+    this function was introduced. A non-default `imgfunc` yields a
+    distinct tag, so that data generated with different image
+    generation functions is not conflated under the same family name.
+
+    Args:
+        imgfunc: Image generation function.
+
+    Returns:
+        A tag identifying `imgfunc`, for use as part of a cache family
+        name.
+    """
+    name = getattr(imgfunc, "__qualname__", None) or type(imgfunc).__qualname__
+    if name.startswith("generate_"):
+        name = name[len("generate_") :]
+    if name.endswith("_images"):
+        name = name[: -len("_images")]
+    return name
+
+
 def get_data_cache_dir(
     family: str, params: Dict[str, Any], cache_path: Optional[str] = None
 ) -> Tuple[str, str]:
@@ -184,7 +211,7 @@ def get_data_cache_dir(
     )
 
 
-def write_data_cache_params(data_dir: str, params: Dict[str, Any]):
+def write_data_cache_params(data_dir: str, params: Dict[str, Any]) -> None:
     """Write a record of the parameters of cached data.
 
     Write the parameters from which the cache key of `data_dir` was
@@ -396,7 +423,7 @@ def _find_data_cache_entries(cache_path: str) -> List[Tuple[str, str, str]]:
 
 def print_legacy_cache_warning(
     cache_path: str, names: Sequence[str], cache_path_display: str
-):  # pragma: no cover
+) -> None:  # pragma: no cover
     """Display a warning for superseded cache files, if any are present.
 
     Display a warning naming any of the cache files written by versions
@@ -436,16 +463,17 @@ def load_ct_data(
     and enough data of the requested size is available, data is loaded
     and returned.
 
-    Data is cached in a `ct_foam2/<key>` subdirectory of `cache_path`,
-    where `key` is the :func:`data_cache_key` of the parameters
-    determining the content of the data: all of the parameters of this
-    function other than `train_nimg`, `test_nimg`, `cache_path` and
-    `verbose`, together with the name of the generation scheme. Data
-    generated with different parameters is therefore cached separately,
-    and a change of any of those parameters results in generation of
-    new data rather than an attempt to use data that does not match the
-    request. The parameters are recorded in a `params.json` file
-    alongside the data.
+    Data is cached in a `ct_<tag>/<key>` subdirectory of `cache_path`,
+    where `tag` is derived from `imgfunc` (`foam2` for the default
+    image generator; see :func:`_imgfunc_cache_tag`) and `key` is the
+    :func:`data_cache_key` of the parameters determining the content of
+    the data: all of the parameters of this function other than
+    `train_nimg`, `test_nimg`, `cache_path` and `verbose`, together with
+    the name of the generation scheme. Data generated with different
+    parameters is therefore cached separately, and a change of any of
+    those parameters results in generation of new data rather than an
+    attempt to use data that does not match the request. The parameters
+    are recorded in a `params.json` file alongside the data.
 
     The data is cached as a single undifferentiated pool of images, in a
     `pool.npz` file in `.npz` format for convenient access via
@@ -493,7 +521,8 @@ def load_ct_data(
         "seed": seed,
         "scheme": DATA_SCHEME,
     }
-    data_dir, data_dir_display = get_data_cache_dir("ct_foam2", key_params, cache_path)
+    family = f"ct_{_imgfunc_cache_tag(imgfunc)}"
+    data_dir, data_dir_display = get_data_cache_dir(family, key_params, cache_path)
     npz_pool_file = os.path.join(data_dir, "pool.npz")
     if verbose:
         base_path, base_path_display = get_cache_path(cache_path)
@@ -577,16 +606,18 @@ def load_blur_data(
     exists, and enough data of the requested size is available, data is
     loaded and returned.
 
-    Data is cached in a `dcnv_foam1/<key>` subdirectory of
-    `cache_path`, where `key` is the :func:`data_cache_key` of the
-    parameters determining the content of the data: all of the
-    parameters of this function other than `train_nimg`, `test_nimg`,
-    `cache_path` and `verbose`, together with the name of the generation
-    scheme. Data generated with different parameters is
-    therefore cached separately, and a change of any of those
-    parameters results in generation of new data rather than an attempt
-    to use data that does not match the request. The parameters
-    are recorded in a `params.json` file alongside the data. Note that
+    Data is cached in a `dcnv_<tag>/<key>` subdirectory of
+    `cache_path`, where `tag` is derived from `imgfunc` (`foam1` for
+    the default image generator; see :func:`_imgfunc_cache_tag`) and
+    `key` is the :func:`data_cache_key` of the parameters determining
+    the content of the data: all of the parameters of this function
+    other than `train_nimg`, `test_nimg`, `cache_path` and `verbose`,
+    together with the name of the generation scheme. Data generated
+    with different parameters is therefore cached separately, and a
+    change of any of those parameters results in generation of new data
+    rather than an attempt to use data that does not match the request.
+    The parameters are recorded in a `params.json` file alongside the
+    data. Note that
     `blur_kernel` is compared via the cache key, which is computed from
     the kernel values cast to :attr:`~numpy.float32`, and therefore
     distinguishes between kernels that differ by less than the
@@ -631,7 +662,8 @@ def load_blur_data(
         "seed": seed,
         "scheme": DATA_SCHEME,
     }
-    data_dir, data_dir_display = get_data_cache_dir("dcnv_foam1", key_params, cache_path)
+    family = f"dcnv_{_imgfunc_cache_tag(imgfunc)}"
+    data_dir, data_dir_display = get_data_cache_dir(family, key_params, cache_path)
     npz_pool_file = os.path.join(data_dir, "pool.npz")
     if verbose:
         base_path, base_path_display = get_cache_path(cache_path)
@@ -980,7 +1012,7 @@ def check_img_data_requirements(
     return False
 
 
-def print_input_path(path_display: str):  # pragma: no cover
+def print_input_path(path_display: str) -> None:  # pragma: no cover
     """Display path from where data is being loaded.
 
     Args:
@@ -989,7 +1021,7 @@ def print_input_path(path_display: str):  # pragma: no cover
     print(f"Data read from path: {path_display}")
 
 
-def print_output_path(path_display: str):  # pragma: no cover
+def print_output_path(path_display: str) -> None:  # pragma: no cover
     """Display path where data is being stored.
 
     Args:
@@ -998,7 +1030,7 @@ def print_output_path(path_display: str):  # pragma: no cover
     print(f"Storing data in path: {path_display}")
 
 
-def print_data_range(idstring: str, data: Array):  # pragma: no cover
+def print_data_range(idstring: str, data: Array) -> None:  # pragma: no cover
     """Display min and max values of given data array.
 
     Args:
@@ -1008,7 +1040,7 @@ def print_data_range(idstring: str, data: Array):  # pragma: no cover
     print(f"Data range --{idstring}--  Min: {data.min():>5.2f}  " f"Max: {data.max():>5.2f}")
 
 
-def print_data_size(idstring: str, size: int):  # pragma: no cover
+def print_data_size(idstring: str, size: int) -> None:  # pragma: no cover
     """Display integer given.
 
     Args:
@@ -1020,7 +1052,7 @@ def print_data_size(idstring: str, size: int):  # pragma: no cover
 
 def print_info(
     iomode: str, path_display: str, train_in: Array, train_out: Array, test_size: int
-):  # pragma: no cover
+) -> None:  # pragma: no cover
     """Display information related to data input/output.
 
     Args:
@@ -1041,7 +1073,7 @@ def print_info(
     print_data_range(" labels ", train_out)
 
 
-def print_data_warning(idstring: str, requested: int, available: int):  # pragma: no cover
+def print_data_warning(idstring: str, requested: int, available: int) -> None:  # pragma: no cover
     """Display warning related to data size demands not satisfied.
 
     Args:
@@ -1057,7 +1089,7 @@ def print_data_warning(idstring: str, requested: int, available: int):  # pragma
 
 def runtime_error_scalar(
     type: str, idstring: str, requested: Union[int, float], available: Union[int, float]
-):
+) -> NoReturn:
     """Raise run time error related to unsatisfied scalar parameter request.
 
     Raise run time error related to scalar parameter request not satisfied
@@ -1076,7 +1108,7 @@ def runtime_error_scalar(
     )
 
 
-def runtime_error_array(type: str, idstring: str, maxdiff: float):
+def runtime_error_array(type: str, idstring: str, maxdiff: float) -> NoReturn:
     """Raise run time error related to unsatisfied array parameter request.
 
     Raise run time error related to array parameter request not satisfied
