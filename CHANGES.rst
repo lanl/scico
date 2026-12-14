@@ -19,6 +19,20 @@ Version 0.0.8   (unreleased)
   ``get_epfl_deconv_data``, ``ucb_diffusercam_data`` and
   ``get_ucb_diffusercam_data`` moved from module ``scico.examples`` to
   module ``scico.data``.
+• Cache example script training data in a directory determined by the
+  parameters with which it was generated, so that a change of any of
+  those parameters results in generation of new data rather than an
+  error or use of data that does not match the request. Data cached by
+  earlier versions is no longer read, and may be deleted.
+• New functions ``flax.examples.list_data_cache`` and
+  ``flax.examples.clear_data_cache`` for inspecting and deleting cached
+  example script training data.
+• Generate at least as many example script training images as requested,
+  rather than reducing the number to a multiple of the device count after
+  generating it.
+• Generate the training and testing partitions of the example script
+  training data separately, so that the content of each depends only on
+  the number of images requested for it.
 • Extensive type annotation additions and corrections, with stricter
   ``mypy`` and ``flake8`` checking in CI, the former now configured in
   ``pyproject.toml``.
