@@ -1,5 +1,7 @@
 import numpy as np
 
+import jax.numpy as jnp
+
 from flax import nnx
 from scico.flax_nnx.autoencoders.autoencoders import (
     ConvAutoEncoder,
@@ -74,6 +76,25 @@ class TestSet:
         except Exception as e:
             print(e)
             assert 0
+
+    def test_convencoder_shape_latent(self):
+        # Regression test for #704: shape_latent must match the actual
+        # convolutional output shape for an encoder with other than two
+        # layers, and for strides other than 2.
+        for filters_encoder, shape_in, strides in (
+            ((16, 8, 4), (32, 32), (2, 2)),
+            ((16, 8, 4), (27, 27), (3, 3)),
+        ):
+            convencoder = ConvEncoder(
+                shape_in=shape_in,
+                channels=self.chn,
+                filters_encoder=filters_encoder,
+                strides=strides,
+                rngs=nnx.Rngs(np.random.randint(10)),
+            )
+            x = jnp.zeros((self.bsize,) + shape_in + (self.chn,))
+            y = convencoder(x)
+            assert y.shape[1:] == convencoder.shape_latent
 
     def test_convdecoder_default(self):
         try:
