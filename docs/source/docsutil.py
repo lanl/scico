@@ -210,6 +210,18 @@ class TypehintsFormatter:
     def __hash__(self):
         return hash(self.__class__)
 
+    def __repr__(self):
+        # Required so that the build environment cache is not invalidated on
+        # every run. sphinx_autodoc_typehints wraps this object in a
+        # _CachedCallable, which detects changes between builds by comparing
+        # inspect.getsource of the wrapped callable, falling back to its repr
+        # when the source is unavailable, as it is for an instance. Sphinx in
+        # turn compares configuration values by their string representation
+        # (see sphinx.util._serialise.stable_str), so the default repr, which
+        # includes the id of the instance, would differ on every run and force
+        # a full rebuild.
+        return f"{self.__class__.__name__}()"
+
     @classmethod
     def _markup(cls):
         if cls._markup_dict is not None:
