@@ -496,16 +496,34 @@ The following components require the recommended markup taken from the
 - Paragraphs:
   Indentation is significant and indicates the indentation of the output. New
   paragraphs are marked with a blank line.
-- Variable, parameter, module, function, method, and class names:
-  Should be written between single back-ticks (e.g. \`x\`, rendered as `x`), but
-  note that use of `Sphinx cross-reference syntax <https://www.sphinx-doc.org/en/master/usage/restructuredtext/domains.html#cross-referencing-python-objects>`_ is preferred for modules (`:mod:\`module-name\`` ), functions (`:func:\`function-name\`` ), methods (`:meth:\`method-name\`` ) and classes (`:class:\`class-name\`` ).
-- None, NoneType, True, and False:
-  Should be written between double back-ticks (e.g. \`\`None\`\`, \`\`True\`\`,
-  rendered as ``None``, ``True``).
-- Types:
-  Should be written between double back-ticks (e.g. \`\`int\`\`, rendered as ``int``).
-  NumPy dtypes, however, should be written using cross-reference syntax, e.g.
-  \:attr\:\`~numpy.float32\` for :attr:`~numpy.float32`.
+
+The markup of inline code is determined by what the marked text denotes, rather
+than by how complex it is. The first of the following rules that applies should
+be used.
+
+1. Names:
+   A name of something in the program, whether a variable, parameter,
+   attribute, function, method, class, or module, should be written between
+   single back-ticks (e.g. \`x\`, \`self.x\`, rendered as `x`, `self.x`),
+   however many components it has, but note that use of `Sphinx cross-reference
+   syntax <https://www.sphinx-doc.org/en/master/usage/restructuredtext/domains.html#cross-referencing-python-objects>`_ is preferred for modules (`:mod:\`module-name\`` ), functions (`:func:\`function-name\`` ), methods (`:meth:\`method-name\`` ) and classes (`:class:\`class-name\`` ).
+2. Types and single literal values:
+   A type, or a single literal value such as a number, a string, \`\`None\`\`,
+   \`\`NoneType\`\`, \`\`True\`\`, or \`\`False\`\`, should be
+   written between double back-ticks (e.g. \`\`int\`\`, \`\`0\`\`,
+   \`\`'edge'\`\`, rendered as ``int``, ``0``, ``'edge'``). NumPy dtypes,
+   however, should be written using cross-reference syntax, e.g.
+   \:attr\:\`~numpy.float32\` for :attr:`~numpy.float32`.
+3. Code expressions:
+   Anything else that is Python syntax, such as an expression, call, subscript,
+   tuple or list display, or keyword argument, should be written using the code
+   role (e.g. \:code\:\`x[0] \*\* 2\`, \:code\:\`(0, 1)\`, rendered as
+   :code:`x[0] ** 2`, :code:`(0, 1)`).
+4. Other literal text:
+   Anything else, being text that is not Python, such as a file name, path,
+   environment variable, command to be entered at a shell prompt, line magic,
+   or markup in another language, should be written between double back-ticks.
+
 
 Other components can use \*italics\*, \*\*bold\*\*, and \`\`monospace\`\`
 (respectively rendered as *italics*, **bold**, and ``monospace``) if needed, but
