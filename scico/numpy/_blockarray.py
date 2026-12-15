@@ -8,9 +8,9 @@
 """Block array class."""
 
 import inspect
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from functools import WRAPPER_ASSIGNMENTS, wraps
-from typing import Any, Callable, Union
+from typing import TYPE_CHECKING, Any, Callable, List, Tuple, Union, cast
 
 import numpy as np
 
@@ -67,7 +67,7 @@ class BlockArray:
     def dtype(self) -> np.dtype:
         """Return the dtype of the blocks, which must currently be homogeneous.
 
-        This allows `snp.zeros(x.shape, x.dtype)` to work without a mechanism
+        This allows :code:`snp.zeros(x.shape, x.dtype)` to work without a mechanism
         to handle lists of dtypes.
         """
         return self.arrays[0].dtype
@@ -75,7 +75,9 @@ class BlockArray:
     def __len__(self) -> int:
         return self.arrays.__len__()
 
-    def __getitem__(self, key: Union[int, slice]) -> Union["BlockArray", jax.Array]:
+    def __getitem__(
+        self, key: Union[int, slice]
+    ) -> Union["BlockArray", jax.Array, jax.ShapeDtypeStruct]:
         """Indexing method equivalent to x[key].
 
         This is overridden to make, e.g., x[:2] return a BlockArray
@@ -86,8 +88,12 @@ class BlockArray:
             return BlockArray(result)  # x[k:k+1] returns a BlockArray
         return result  # x[k] returns a jax array
 
-    def __setitem__(self, key: int, value: Union["BlockArray", ArrayLike]) -> None:
-        self.arrays[key] = value
+    def __setitem__(self, key: int, value: Union[jax.ShapeDtypeStruct, ArrayLike]) -> None:
+        # Apply the same conversion as __init__. Storing the value unconverted
+        # leaves the BlockArray inconsistent: after assigning a list, dtype
+        # raises AttributeError and shape reports the shape of the list's
+        # elements rather than of the block.
+        self.arrays[key] = value if isinstance(value, jax.ShapeDtypeStruct) else jnp.array(value)
 
     @staticmethod
     def blockarray(iterable: Iterable[ArrayLike]) -> "BlockArray":
@@ -114,9 +120,56 @@ class BlockArray:
                stackable.
         """
         if is_collapsible(self.shape):
-            return jnp.stack(self.arrays, axis=axis)
+            # Only a BlockArray of arrays can be stacked. The sole source of
+            # ShapeDtypeStruct blocks is scico.numpy.util.shape_dtype_rep, which
+            # builds a shape and dtype representation rather than data; calling
+            # this method on one raises a TypeError from jnp.stack.
+            return jnp.stack(cast(List[jax.Array], self.arrays), axis=axis)
         else:
             raise ValueError(f"BlockArray of shape {self.shape} cannot be collapsed to an Array.")
+
+    if TYPE_CHECKING:
+        # The operators, properties and jax array methods listed in
+        # unary_ops, binary_ops, jax_array_props and jax_array_methods are
+        # attached to this class by the setattr loops below the class body,
+        # which static analysis cannot follow. Declaring them here is what
+        # allows mypy to check operations on a BlockArray. The block is never
+        # executed, so it has no effect at run time, but it must be kept in
+        # step with those lists by hand. The operators are declared
+        # individually because __getattr__ does not satisfy the operator
+        # protocols; the properties and methods are not, being too numerous
+        # and untyped either way.
+        def __abs__(self) -> "BlockArray": ...
+        def __neg__(self) -> "BlockArray": ...
+        def __pos__(self) -> "BlockArray": ...
+        def __add__(self, other: Any) -> Any: ...
+        def __eq__(self, other: Any) -> Any: ...
+        def __floordiv__(self, other: Any) -> Any: ...
+        def __ge__(self, other: Any) -> Any: ...
+        def __gt__(self, other: Any) -> Any: ...
+        def __le__(self, other: Any) -> Any: ...
+        def __lt__(self, other: Any) -> Any: ...
+        def __matmul__(self, other: Any) -> Any: ...
+        def __mod__(self, other: Any) -> Any: ...
+        def __mul__(self, other: Any) -> Any: ...
+        def __ne__(self, other: Any) -> Any: ...
+        def __pow__(self, other: Any) -> Any: ...
+        def __radd__(self, other: Any) -> Any: ...
+        def __rfloordiv__(self, other: Any) -> Any: ...
+        def __rmatmul__(self, other: Any) -> Any: ...
+        def __rmul__(self, other: Any) -> Any: ...
+        def __rpow__(self, other: Any) -> Any: ...
+        def __rsub__(self, other: Any) -> Any: ...
+        def __rtruediv__(self, other: Any) -> Any: ...
+        def __sub__(self, other: Any) -> Any: ...
+        def __truediv__(self, other: Any) -> Any: ...
+
+        # Iteration works through the legacy __getitem__ and __len__ protocol,
+        # which mypy does not recognise, so it is declared explicitly. There is
+        # no __iter__ attribute at run time.
+        def __iter__(self) -> Iterator[jax.Array]: ...
+
+        def __getattr__(self, name: str) -> Any: ...
 
 
 # Register BlockArray as a jax pytree; without this, jax autograd won't work.
@@ -193,6 +246,8 @@ def _jax_array_prop_wrapper(prop_name: str) -> property:
     prop_block_array.__qualname__ = f"BlockArray.{prop_name}"
     prop_block_array.__doc__ = prop.__doc__
 
+    # property is applied here rather than as a decorator on the function
+    # above, which is the same call but which mypy cannot follow.
     return property(prop_block_array)
 
 
@@ -216,7 +271,7 @@ def _jax_array_method_wrapper(method_name: str) -> Callable[..., Any]:
     # the jax array methods (which are compiled extension functions), and
     # because the wrapper is a BlockArray rather than a jax array method.
     # They are set explicitly below.
-    wrapper_assignments = tuple(
+    wrapper_assignments: Tuple[str, ...] = tuple(
         x for x in WRAPPER_ASSIGNMENTS if x not in ("__name__", "__qualname__", "__module__")
     )
 
@@ -260,10 +315,7 @@ skip_methods = ()
 jax_array_methods = [
     k
     for k, v in dict(inspect.getmembers(JaxArray)).items()  # (name, method) pairs
-    if isinstance(v, Callable)
-    and k[0] != "_"
-    and k not in dir(BlockArray)
-    and k not in skip_methods
+    if callable(v) and k[0] != "_" and k not in dir(BlockArray) and k not in skip_methods
 ]
 
 for method_name in jax_array_methods:
