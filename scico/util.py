@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2020-2022 by SCICO Developers
+# Copyright (C) 2020-2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -7,23 +7,124 @@
 
 """General utility functions."""
 
-
 from __future__ import annotations
 
 import io
 import socket
 import urllib.error as urlerror
 import urllib.request as urlrequest
-from functools import wraps
+from functools import reduce, wraps
 from timeit import default_timer as timer
-from typing import Callable, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
 import jax
-from jax.interpreters.batching import BatchTracer
-from jax.interpreters.partial_eval import DynamicJaxprTracer
+from jax import Device
+from jax.sharding import Sharding
 
 
-def device_info(devid: int = 0) -> str:  # pragma: no cover
+def rgetattr(obj: object, name: str, default: Optional[Any] = None) -> Any:
+    """Recursive version of :func:`getattr`.
+
+    Args:
+        obj: Object with the attribute to be accessed.
+        name: Path to object in with components delimited by a "."
+           character.
+        default: Default value to be returned if the attribute does not
+           exist.
+
+    Returns:
+        Attribute value of default if attribute does not exist.
+    """
+
+    try:
+        return reduce(getattr, name.split("."), obj)
+    except AttributeError as e:
+        if default is not None:
+            return default
+        else:
+            raise e
+
+
+def rsetattr(obj: object, name: str, value: Any):
+    """Recursive version of :func:`setattr`.
+
+    Args:
+        obj: Object with the attribute to be set.
+        name: Path to object in with components delimited by a "."
+           character.
+        value: Value to which the attribute is to be set.
+    """
+
+    # See goo.gl/BVJ7MN
+    path = name.split(".")
+    setattr(reduce(getattr, path[:-1], obj), path[-1], value)
+
+
+def partial(func: Callable, indices: Sequence, *fixargs: Any, **fixkwargs: Any) -> Callable:
+    """Flexible partial function creation.
+
+    This function is similar to :func:`functools.partial`, but allows
+    fixing of arbitrary positional arguments rather than just some number
+    of trailing positional arguments.
+
+    Args:
+        func: Function from which partial function is to be derived.
+        indices: Tuple of indices of positional args of `func` that are
+           to be fixed to the values specified in `fixargs`.
+        *fixargs: Fixed values for specified positional arguments.
+        **fixkwargs: Fixed values for keyword arguments.
+
+    Returns:
+       The partial function with fixed arguments.
+    """
+
+    def pfunc(*freeargs, **freekwargs):
+        numargs = len(fixargs) + len(freeargs)
+        args = [
+            None,
+        ] * numargs
+        kfix = 0
+        kfree = 0
+        for k in range(numargs):
+            if k in indices:
+                args[k] = fixargs[kfix]
+                kfix += 1
+            else:
+                args[k] = freeargs[kfree]
+                kfree += 1
+        kwargs = freekwargs.copy()
+        kwargs.update(fixkwargs)
+        return func(*args, **kwargs)
+
+    posdoc = ""
+    if indices:
+        posdoc = f"positional arguments {','.join(map(str, indices))}"
+    kwdoc = ""
+    if fixkwargs:
+        kwdoc = f"keyword arguments {','.join(fixkwargs.keys())}"
+    pfunc.__doc__ = f"Partial function derived from function {func.__name__}"
+    if posdoc or kwdoc:
+        pfunc.__doc__ += " by fixing " + (" and ".join(filter(None, (posdoc, kwdoc))))
+    return pfunc
+
+
+def _dev_info_device(dev: Device) -> str:
+    """Get a string describing the specified device.
+
+    Args:
+        dev: Device object.
+
+    Returns:
+        Device description string.
+    """
+    if dev.platform == "cpu":
+        info = f"CPU {dev.id:2}"
+    else:
+        info = f"{dev.platform.upper()} {dev.id:2}  {dev.device_kind}"
+    return info
+
+
+def _dev_info_int(devid: int) -> str:
     """Get a string describing the specified device.
 
     Args:
@@ -34,12 +135,51 @@ def device_info(devid: int = 0) -> str:  # pragma: no cover
     """
     numdev = jax.device_count()
     if devid >= numdev:
-        raise RuntimeError(f"Requested information for device {devid} but only {numdev} present")
+        raise RuntimeError(f"Requested information for device {devid} but only {numdev} present.")
     dev = jax.devices()[devid]
-    if dev.platform == "cpu":
-        info = "CPU"
+    return _dev_info_device(dev)
+
+
+def _dev_info_shard(shard: Sharding) -> List[str]:
+    """Get a string describing the devices in the specified sharding.
+
+    Args:
+        shard: Sharding object.
+
+    Returns:
+        Device description string.
+    """
+    info = []
+    for dev in sorted(shard.device_set, key=lambda d: d.id):
+        info.append(_dev_info_device(dev))
+    return info
+
+
+def device_info(
+    dev: Union[int, Device, Sharding] = 0, string: bool = True
+) -> Union[str, List[str]]:  # pragma: no cover
+    """Get a string describing the specified device(s).
+
+    Args:
+        devid: ID number of device.
+        string: If ``True`` return as a string, otherwise return as a list.
+
+    Returns:
+        Device description string or list.
+    """
+    if isinstance(dev, int):
+        info = [_dev_info_int(dev)]
+    elif isinstance(dev, Device):
+        info = [_dev_info_device(dev)]
+    elif isinstance(dev, Sharding):
+        info = _dev_info_shard(dev)
     else:
-        info = f"{dev.platform.upper()} ({dev.device_kind})"
+        raise TypeError("Argument dev must be of type Device, Sharding, or int, got {type(dev)}.")
+    if string:
+        if len(info) == 1:
+            return info[0]
+        else:
+            return "\n" + "\n".join(info)
     return info
 
 
@@ -54,24 +194,23 @@ def check_for_tracer(func: Callable) -> Callable:
 
     @wraps(func)
     def wrapper(*args, **kwargs):
-        if any([isinstance(x, DynamicJaxprTracer) for x in args]):
+        if any([isinstance(x, jax.core.Tracer) for x in args]):
             raise TypeError(
-                f"DynamicJaxprTracer found in {func.__name__};  did you jit this function?"
-            )
-        if any([isinstance(x, BatchTracer) for x in args]):
-            raise TypeError(
-                f"BatchTracer found in {func.__name__};  did you vmap/pmap this function?"
+                f"JAX tracer found in {func.__name__}; did you jit/vmap/pmap this function?"
             )
         return func(*args, **kwargs)
 
     return wrapper
 
 
-def url_get(url: str, maxtry: int = 3, timeout: int = 10) -> io.BytesIO:  # pragma: no cover
+def url_get(
+    url: str, headers: Optional[dict] = None, maxtry: int = 3, timeout: int = 10
+) -> io.BytesIO:  # pragma: no cover
     """Get content of a file via a URL.
 
     Args:
         url: URL of the file to be downloaded.
+        headers: Dict of header strings for request.
         maxtry: Maximum number of download retries.
         timeout: Timeout in seconds for blocking operations.
 
@@ -82,12 +221,15 @@ def url_get(url: str, maxtry: int = 3, timeout: int = 10) -> io.BytesIO:  # prag
         ValueError: If the maxtry parameter is not greater than zero.
         urllib.error.URLError: If the file cannot be downloaded.
     """
-
     if maxtry <= 0:
-        raise ValueError("Parameter maxtry should be greater than zero.")
+        raise ValueError("Argument 'maxtry' should be greater than zero.")
+
+    if headers is None:
+        headers = {}
+    req = urlrequest.Request(url, headers=headers)
     for ntry in range(maxtry):
         try:
-            rspns = urlrequest.urlopen(url, timeout=timeout)
+            rspns = urlrequest.urlopen(req, timeout=timeout)
             cntnt = rspns.read()
             break
         except urlerror.URLError as e:
@@ -196,7 +338,7 @@ class Timer:
         # Iterate over specified label(s)
         for lbl in labels:
             if lbl not in self.t0:
-                raise KeyError(f"Unrecognized timer key {lbl}")
+                raise KeyError(f"Unrecognized timer key {lbl}.")
             # If self.t0[lbl] is None, the corresponding timer is
             # already stopped, so no action is required
             if self.t0[lbl] is not None:
@@ -231,7 +373,7 @@ class Timer:
         # Iterate over specified label(s)
         for lbl in labels:
             if lbl not in self.t0:
-                raise KeyError(f"Unrecognized timer key {lbl}")
+                raise KeyError(f"Unrecognized timer key {lbl}.")
             # Set start time to None to indicate timer is not running
             self.t0[lbl] = None
             # Set time accumulator to zero
@@ -265,7 +407,7 @@ class Timer:
                 return 0.0
         # Raise exception if timer with specified label does not exist
         if label not in self.t0:
-            raise KeyError(f"Unrecognized timer key {label}")
+            raise KeyError(f"Unrecognized timer key {label}.")
         # If total flag is True return sum of accumulated time from
         # previous start/stop calls and current start call, otherwise
         # return just the time since the current start call
@@ -358,7 +500,7 @@ class ContextTimer:
         """
 
         if action not in ["StartStop", "StopStart"]:
-            raise ValueError(f"Unrecognized action {action}")
+            raise ValueError(f"Unrecognized action {action}.")
         if timer is None:
             self.timer = Timer()
         else:

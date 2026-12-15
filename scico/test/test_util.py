@@ -8,7 +8,57 @@ import jax
 import pytest
 
 import scico.numpy as snp
-from scico.util import ContextTimer, Timer, check_for_tracer, url_get
+from scico.util import (
+    ContextTimer,
+    Timer,
+    check_for_tracer,
+    device_info,
+    partial,
+    rgetattr,
+    rsetattr,
+    url_get,
+)
+
+
+def test_rattr():
+    class A:
+        class B:
+            c = 0
+
+        b = B()
+
+    a = A()
+    rsetattr(a, "b.c", 1)
+    assert rgetattr(a, "b.c") == 1
+
+    assert rgetattr(a, "c.d", 10) == 10
+
+    with pytest.raises(AttributeError):
+        assert rgetattr(a, "c.d")
+
+
+def test_partial_pos():
+    def func(a, b, c, d):
+        return a + 2 * b + 4 * c + 8 * d
+
+    pfunc = partial(func, (0, 2), 0, 0)
+    assert pfunc(1, 0) == 2 and pfunc(0, 1) == 8
+
+
+def test_partial_kw():
+    def func(a=1, b=1, c=1, d=1):
+        return a + 2 * b + 4 * c + 8 * d
+
+    pfunc = partial(func, (), a=0, c=0)
+    assert pfunc(b=1, d=0) == 2 and pfunc(b=0, d=1) == 8
+
+
+def test_partial_pos_and_kw():
+    def func(a, b, c=1, d=1):
+        return a + 2 * b + 4 * c + 8 * d
+
+    pfunc = partial(func, (0,), 0, c=0)
+    assert pfunc(1, d=0) == 2 and pfunc(0, d=1) == 8
 
 
 # See https://stackoverflow.com/a/33117579
@@ -29,14 +79,30 @@ def _internet_connected(host="8.8.8.8", port=53, timeout=3):
 
 @pytest.mark.skipif(not _internet_connected(), reason="No internet connection")
 def test_url_get():
-    url = "https://github.com/lanl/scico/blob/main/README.rst"
-    assert not url_get(url).getvalue().find(b"SCICO") == -1
+    url = "https://github.com/lanl/scico/blob/main/README.md"
+    headers = {
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64)",
+        "Referer": "https://github.com/lanl/scico/blob/main",
+    }
+    try:
+        uget = url_get(url, headers=headers)
+    except urlerror.HTTPError as e:
+        if e.code != 429:
+            raise
+    else:
+        assert not uget.getvalue().find(b"SCICO") == -1
+
+    np.testing.assert_raises(ValueError, url_get, url, maxtry=-1)
 
     url = "about:blank"
     np.testing.assert_raises(urlerror.URLError, url_get, url)
 
-    url = "https://github.com/lanl/scico/blob/main/README.rst"
-    np.testing.assert_raises(ValueError, url_get, url, -1)
+
+def test_device_info():
+    info = device_info()
+    assert isinstance(info, str) and len(info) > 3
+    info = device_info(jax.devices()[0])
+    assert isinstance(info, str) and len(info) > 3
 
 
 def test_check_for_tracer():

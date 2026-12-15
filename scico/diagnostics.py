@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2020-2022 by SCICO Developers
+# Copyright (C) 2020-2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -10,7 +10,9 @@
 import re
 import warnings
 from collections import OrderedDict, namedtuple
-from typing import List, Optional, Tuple, Union
+from typing import List, NamedTuple, Optional, Tuple, Union
+
+from scico.numpy.util import is_array
 
 
 class IterationStats:
@@ -26,6 +28,7 @@ class IterationStats:
         ident: Optional[dict] = None,
         display: bool = False,
         period: int = 1,
+        shift_cycles: bool = True,
         overwrite: bool = True,
         colsep: int = 2,
     ):
@@ -48,14 +51,17 @@ class IterationStats:
             fields: A dictionary associating field names with format
                 strings for displaying the corresponding values.
             ident: A dictionary associating field names.
-               with corresponding valid identifiers for use within the
-               namedtuple used to record results. Defaults to ``None``.
+                with corresponding valid identifiers for use within the
+                namedtuple used to record results. Defaults to ``None``.
             display: Flag indicating whether results should be printed
                 to stdout. Defaults to ``False``.
             period: Only display one result in every cycle of length
                 `period`.
+            shift_cycles: If ``True``, apply an offset to the iteration
+                count so that display cycles end at 0, `period` - 1, etc.
+                Otherwise, cycles end at `period`, 2 * `period`, etc.
             overwrite: If ``True``, display all results, but each one
-                 overwrites the next, except for one result per cycle.
+                overwrites the next, except for one result per cycle.
             colsep: Number of spaces seperating fields in displayed
                 tables. Defaults to 2.
 
@@ -66,9 +72,11 @@ class IterationStats:
         # Parameter fields must be specified as an OrderedDict to ensure
         # that field order is retained
         if not isinstance(fields, dict):
-            raise TypeError("Parameter fields must be an instance of dict")
+            raise TypeError("Argument 'fields' must be an instance of dict.")
         # Subsampling rate of results that are to be displayed
         self.period: int = period
+        # Offset to iteration count for determining start of period
+        self.period_offset = 1 if shift_cycles else 0
         # Flag indicating whether to display and overwrite, or not display at all
         self.overwrite: bool = overwrite
         # Number of spaces seperating fields in displayed tables
@@ -93,7 +101,7 @@ class IterationStats:
             fmt = fields[name]
             fmtmatch = fmre.match(fmt)
             if not fmtmatch:
-                raise ValueError(f'Format string "{fmt}" could not be parsed')
+                raise ValueError(f"Format string '{fmt}' could not be parsed.")
             fmflg, fmlen, fmdot, fmprc, fmtyp = fmtmatch.groups()
             flen = len(fmt % 0)
             # Warn if actual formatted length longer than specified field
@@ -152,20 +160,21 @@ class IterationStats:
             values: Statistics for a single iteration.
         """
 
-        self.iterations.append(self.IterTuple(*values))
+        scalar_values = [v.item() if is_array(v) else v for v in values]
+        self.iterations.append(self.IterTuple(*scalar_values))
 
         if self.display:
             if self.disphdr is not None:
                 print(self.disphdr)
                 self.disphdr = None
             if self.overwrite:
-                if (len(self.iterations) - 1) % self.period == 0:
+                if (len(self.iterations) - self.period_offset) % self.period == 0:
                     end = "\n"
                 else:
                     end = "\r"
                 print((" " * self.colsep).join(self.fieldformat) % values, end=end)
             else:
-                if (len(self.iterations) - 1) % self.period == 0:
+                if (len(self.iterations) - self.period_offset) % self.period == 0:
                     print((" " * self.colsep).join(self.fieldformat) % values)
 
     def end(self):
@@ -180,24 +189,24 @@ class IterationStats:
             self.display
             and self.overwrite
             and self.period > 1
-            and (len(self.iterations) - 1) % self.period
+            and (len(self.iterations) - self.period_offset) % self.period
         ):
             print()
 
-    def history(self, transpose: bool = False):
+    def history(self, transpose: bool = False) -> Union[List[NamedTuple], Tuple[List]]:
         """Retrieve record of all inserted iterations.
 
         Args:
             transpose: Flag indicating whether results should be returned
                 in "transposed" form, i.e. as a namedtuple of lists
-                rather than a list of namedtuples. Default: False.
+                rather than a list of namedtuples.
 
         Returns:
             list of namedtuple or namedtuple of lists: Record of all
             inserted iterations.
         """
 
-        if transpose:
+        if transpose and self.iterations:
             return self.IterTuple(
                 *[
                     [self.iterations[m][n] for m in range(len(self.iterations))]

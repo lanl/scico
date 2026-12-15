@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2020-2022 by SCICO Developers
+# Copyright (C) 2020-2024 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
 # package.
 
 """Support functions for determining the package version."""
-
 
 import os
 import re
@@ -40,8 +39,9 @@ def variable_assign_value(path: str, var: str) -> Any:
     """
     with open(path) as f:
         try:
-            # See http://stackoverflow.com/questions/2058802
-            value = parse(next(filter(lambda line: line.startswith(var), f))).body[0].value.s  # type: ignore
+            # See https://stackoverflow.com/a/30471662
+            value_obj = parse(next(filter(lambda line: line.startswith(var), f))).body[0].value  # type: ignore
+            value = value_obj.value  # type: ignore
         except StopIteration:
             raise RuntimeError(f"Could not find initialization of variable {var}")
     return value
@@ -86,8 +86,9 @@ def package_version(split: bool = False) -> Union[str, Tuple[str, str]]:  # prag
     Returns:
         Package version string or tuple of strings.
     """
-    version = init_variable_assign_value("__version_")
-    if re.match(r"^[0-9\.]+$", version):  # don't extend purely numeric version numbers
+    version = init_variable_assign_value("__version__")
+    # don't extend purely numeric version numbers, possibly ending with post<n>
+    if re.match(r"^[0-9\.]+(post[0-9]+)?$", version):
         git_hash = None
     else:
         git_hash = current_git_hash()

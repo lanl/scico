@@ -1,11 +1,11 @@
 import numpy as np
 
-import jax
+from jax.scipy.linalg import block_diag
 
 import pytest
 
 import scico.numpy as snp
-from scico import random, solver
+from scico import linop, metric, random, solver
 
 
 class TestSet:
@@ -14,8 +14,8 @@ class TestSet:
 
     def test_wrap_func_and_grad(self):
         N = 8
-        A = jax.device_put(np.random.randn(N, N))
-        x = jax.device_put(np.random.randn(N))
+        A = snp.array(np.random.randn(N, N))
+        x = snp.array(np.random.randn(N))
 
         f = lambda x: 0.5 * snp.linalg.norm(A @ x) ** 2
 
@@ -39,9 +39,26 @@ class TestSet:
         except Exception as e:
             print(e)
             assert 0
+        assert info["rel_res"].ndim == 0
         assert np.linalg.norm(A(xcg) - b) / np.linalg.norm(b) < 1e-6
 
-    def test_cg_info(self):
+    def test_cg_op(self):
+        N = 32
+        Ac = np.random.randn(N, N).astype(np.float32)
+        Am = Ac.dot(Ac.T)
+        A = Am.dot
+        x = np.random.randn(N).astype(np.float32)
+        b = Am.dot(x)
+        tol = 1e-12
+        try:
+            xcg, info = solver.cg(linop.MatrixOperator(Am), b, tol=tol)
+        except Exception as e:
+            print(e)
+            assert 0
+        assert info["rel_res"].ndim == 0
+        assert np.linalg.norm(A(xcg) - b) / np.linalg.norm(b) < 1e-6
+
+    def test_cg_no_info(self):
         N = 64
         Ac = np.random.randn(N, N)
         Am = Ac.dot(Ac.T)
@@ -51,11 +68,10 @@ class TestSet:
         x0 = np.zeros((N,))
         tol = 1e-12
         try:
-            xcg, info = solver.cg(A, b, x0, tol=tol, info=True)
+            xcg = solver.cg(A, b, x0, tol=tol, info=False)
         except Exception as e:
             print(e)
             assert 0
-        assert info["rel_res"] <= tol
         assert np.linalg.norm(A(xcg) - b) / np.linalg.norm(b) < 1e-6
 
     def test_cg_complex(self):
@@ -96,6 +112,38 @@ class TestSet:
 
         # Assert that PCG converges faster in a few iterations
         assert cg_info["rel_res"] > 3 * pcg_info["rel_res"]
+
+    def test_lstsq_func(self):
+        N = 24
+        M = 32
+        Ac = snp.array(np.random.randn(N, M).astype(np.float32))
+        Am = Ac.dot(Ac.T)
+        A = Am.dot
+        x = snp.array(np.random.randn(N).astype(np.float32))
+        b = Am.dot(x)
+        x0 = snp.zeros((N,), dtype=np.float32)
+        tol = 1e-6
+        try:
+            xlsq = solver.lstsq(A, b, x0=x0, tol=tol)
+        except Exception as e:
+            print(e)
+            assert 0
+        assert np.linalg.norm(A(xlsq) - b) / np.linalg.norm(b) < 5e-6
+
+    def test_lstsq_op(self):
+        N = 32
+        M = 24
+        Ac = snp.array(np.random.randn(N, M).astype(np.float32))
+        A = linop.MatrixOperator(Ac)
+        x = snp.array(np.random.randn(M).astype(np.float32))
+        b = Ac.dot(x)
+        tol = 1e-7
+        try:
+            xlsq = solver.lstsq(A, b, tol=tol)
+        except Exception as e:
+            print(e)
+            assert 0
+        assert np.linalg.norm(A(xlsq) - b) / np.linalg.norm(b) < 1e-6
 
 
 class TestOptimizeScalar:
@@ -156,19 +204,17 @@ class TestOptimizeScalar:
 
 @pytest.mark.parametrize("dtype", [snp.float32, snp.complex64])
 @pytest.mark.parametrize("method", ["CG", "L-BFGS-B"])
-def test_minimize(dtype, method):
-    from scipy.linalg import block_diag
-
+def test_minimize_vector(dtype, method):
     B, M, N = (4, 3, 2)
 
-    # Models a 12x8 block-diagonal matrix with 4x3 blocks
+    # model a 12x8 block-diagonal matrix with 3x2 blocks
     A, key = random.randn((B, M, N), dtype=dtype)
-    x, key = random.randn((B, N), dtype=dtype)
+    x, key = random.randn((B, N), dtype=dtype, key=key)
     y = snp.sum(A * x[:, None], axis=2)  # contract along the N axis
 
     # result by directly inverting the dense matrix
     A_mat = block_diag(*A)
-    expected = np.linalg.pinv(A_mat) @ y.ravel()
+    expected = snp.linalg.pinv(A_mat) @ y.ravel()
 
     def f(x):
         return 0.5 * snp.linalg.norm(y - snp.sum(A * x[:, None], axis=2)) ** 2
@@ -177,6 +223,27 @@ def test_minimize(dtype, method):
 
     assert out.x.shape == x.shape
     np.testing.assert_allclose(out.x.ravel(), expected, rtol=5e-4)
+
+
+@pytest.mark.parametrize("dtype", [snp.float32])
+@pytest.mark.parametrize("method", ["CG"])
+def test_minimize_blockarray(dtype, method):
+    # model a 6x8 block-diagonal matrix with 3x4 blocks
+    A, key = random.randn(((3, 4), (3, 4)), dtype=dtype)
+    x, key = random.randn(((4,), (4,)), dtype=dtype, key=key)
+    y = A @ x
+
+    # result by directly inverting the dense matrix
+    A_mat = block_diag(*A)
+    expected = snp.linalg.pinv(A_mat) @ y.stack(axis=0).ravel()
+
+    def f(x):
+        return 0.5 * snp.linalg.norm(y - A @ x) ** 2
+
+    out = solver.minimize(f, x0=snp.zeros_like(x), method=method)
+
+    assert out.x.shape == x.shape
+    np.testing.assert_allclose(solver._ravel(out.x), expected, rtol=5e-4)
 
 
 def test_split_join_array():
@@ -229,3 +296,78 @@ def test_golden():
     f = lambda x, c: (x - c) ** 2
     x = solver.golden(f, -snp.abs(c) - 1, snp.abs(c) + 1, args=(c,), xtol=1e-5)
     assert snp.max(snp.abs(x - c)) <= 1e-5
+
+
+@pytest.mark.parametrize("cho_factor", [True, False])
+@pytest.mark.parametrize("wide", [True, False])
+@pytest.mark.parametrize("weighted", [True, False])
+@pytest.mark.parametrize("alpha", [1e-1, 1e1])
+def test_solve_atai(cho_factor, wide, weighted, alpha):
+    A, key = random.randn((5, 8), dtype=snp.float32)
+    if wide:
+        x0, key = random.randn((8,), key=key)
+    else:
+        A = A.T
+        x0, key = random.randn((5,), key=key)
+
+    if weighted:
+        W, key = random.randn((A.shape[0],), key=key)
+        W = snp.abs(W)
+        Wa = W[:, snp.newaxis]
+    else:
+        W = None
+        Wa = snp.array([1.0])[:, snp.newaxis]
+
+    D = alpha * snp.ones((A.shape[1],))
+    ATAD = A.T @ (Wa * A) + alpha * snp.identity(A.shape[1])
+    b = ATAD @ x0
+    slv = solver.MatrixATADSolver(A, D, W=W, cho_factor=cho_factor)
+    x1 = slv.solve(b)
+    assert metric.rel_res(x0, x1) < 5e-5
+
+
+@pytest.mark.parametrize("cho_factor", [True, False])
+@pytest.mark.parametrize("wide", [True, False])
+@pytest.mark.parametrize("alpha", [1e-1, 1e1])
+def test_solve_aati(cho_factor, wide, alpha):
+    A, key = random.randn((5, 8), dtype=snp.float32)
+    if wide:
+        x0, key = random.randn((5,), key=key)
+    else:
+        A = A.T
+        x0, key = random.randn((8,), key=key)
+
+    D = alpha * snp.ones((A.shape[0],))
+    AATD = A @ A.T + alpha * snp.identity(A.shape[0])
+    b = AATD @ x0
+    slv = solver.MatrixATADSolver(A.T, D)
+    x1 = slv.solve(b)
+    assert metric.rel_res(x0, x1) < 5e-5
+
+
+@pytest.mark.parametrize("cho_factor", [True, False])
+@pytest.mark.parametrize("wide", [True, False])
+@pytest.mark.parametrize("vector", [True, False])
+def test_solve_atad(cho_factor, wide, vector):
+    A, key = random.randn((5, 8), dtype=snp.float32)
+    if wide:
+        D, key = random.randn((8,), key=key)
+        if vector:
+            x0, key = random.randn((8,), key=key)
+        else:
+            x0, key = random.randn((8, 3), key=key)
+    else:
+        A = A.T
+        D, key = random.randn((5,), key=key)
+        if vector:
+            x0, key = random.randn((5,), key=key)
+        else:
+            x0, key = random.randn((5, 3), key=key)
+
+    D = snp.abs(D)  # only required for Cholesky, but improved accuracy for LU
+    ATAD = A.T @ A + snp.diag(D)
+    b = ATAD @ x0
+    slv = solver.MatrixATADSolver(A, D, cho_factor=cho_factor)
+    x1 = slv.solve(b)
+    assert metric.rel_res(x0, x1) < 5e-5
+    assert slv.accuracy(x1, b) < 5e-5

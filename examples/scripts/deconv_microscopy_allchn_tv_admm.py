@@ -18,35 +18,39 @@ The deconvolution problem is solved using class
 solve an image deconvolution problem with isotropic total variation (TV)
 regularization
 
-  $$\mathrm{argmin}_{\mathbf{x}} \; \| M (\mathbf{y} - A \mathbf{x})
+  $$\mathrm{argmin}_{\mathbf{x}} \; (1/2) \| M (\mathbf{y} - A \mathbf{x})
   \|_2^2 + \lambda \| C \mathbf{x} \|_{2,1} +
   \iota_{\mathrm{NN}}(\mathbf{x}) \;,$$
 
 where $M$ is a mask operator, $A$ is circular convolution,
 $\mathbf{y}$ is the blurred image, $C$ is a convolutional gradient
 operator, $\iota_{\mathrm{NN}}$ is the indicator function of the
-non-negativity constraint, and $\mathbf{x}$ is the desired image.
+non-negativity constraint, and $\mathbf{x}$ is the deconvolved image.
 """
 
+# isort: off
 import numpy as np
 
-import jax
-
+import logging
 import ray
+
+ray.init(logging_level=logging.ERROR)  # need to call init before jax import: ray-project/ray#44087
+
+import komplot as kplt
 import scico.numpy as snp
-from scico import functional, linop, loss, plot
+from scico import functional, linop, loss
 from scico.examples import downsample_volume, epfl_deconv_data, tile_volume_slices
 from scico.optimize.admm import ADMM, CircularConvolveSolver
 
 """
-Get and preprocess data. We downsample the data for the for purposes of
-the example. Reducing the downsampling rate will make the example slower
-and more memory-intensive. To run this example on a GPU it may be
-necessary to set environment variables
+Get and preprocess data. The data is downsampled to limit the memory
+requirements and run time of the example. Reducing the downsampling rate
+will make the example slower and more memory-intensive. To run this
+example on a GPU it may be necessary to set environment variables
 `XLA_PYTHON_CLIENT_ALLOCATOR=platform` and
 `XLA_PYTHON_CLIENT_PREALLOCATE=false`. If your GPU does not have enough
-memory, you can try setting the environment variable
-`JAX_PLATFORM_NAME=cpu` to run on CPU.
+memory, try setting the environment variable `JAX_PLATFORM_NAME=cpu` to
+run on CPU.
 """
 downsampling_rate = 2
 
@@ -83,11 +87,9 @@ maxiter = 100  # number of ADMM iterations
 
 
 """
-Initialize ray, determine available computing resources, and put large arrays
-in object store.
+Determine available computing resources, and put large arrays in ray
+object store.
 """
-ray.init()
-
 ngpu = 0
 ar = ray.available_resources()
 ncpu = max(int(ar["CPU"]) // 3, 1)
@@ -108,9 +110,9 @@ Define ray remote function for parallel solves.
 @ray.remote(num_cpus=ncpu, num_gpus=ngpu)
 def deconvolve_channel(channel):
     """Deconvolve a single channel."""
-    y_pad = jax.device_put(ray.get(y_pad_list)[channel])
-    psf = jax.device_put(ray.get(psf_list)[channel])
-    mask = jax.device_put(ray.get(mask_store))
+    y_pad = ray.get(y_pad_list)[channel]
+    psf = ray.get(psf_list)[channel]
+    mask = ray.get(mask_store)
     M = linop.Diagonal(mask)
     C0 = linop.CircularConvolve(
         h=psf, input_shape=mask.shape, h_center=snp.array(psf.shape) / 2 - 0.5  # forward operator
@@ -151,41 +153,41 @@ solve_stats = [t[1] for t in ray_return]
 """
 Show the recovered image.
 """
-fig, ax = plot.subplots(nrows=1, ncols=2, figsize=(14, 7))
-plot.imview(tile_volume_slices(y), title="Blurred measurements", fig=fig, ax=ax[0])
-plot.imview(tile_volume_slices(x), title="Deconvolved image", fig=fig, ax=ax[1])
+log_level = logging.getLogger("matplotlib.image").level
+logging.getLogger("matplotlib.image").setLevel(logging.CRITICAL)
+fig, ax = kplt.subplots(nrows=1, ncols=2, figsize=(14, 7))
+kplt.imview(tile_volume_slices(y), title="Blurred measurements", ax=ax[0])
+kplt.imview(tile_volume_slices(x), title="Deconvolved image", ax=ax[1])
 fig.show()
+logging.getLogger("matplotlib.image").setLevel(log_level)
 
 
 """
 Plot convergence statistics.
 """
-fig, ax = plot.subplots(nrows=1, ncols=3, figsize=(18, 5))
-plot.plot(
+fig, ax = kplt.subplots(nrows=1, ncols=3, figsize=(18, 5))
+kplt.plot(
     np.stack([s.Objective for s in solve_stats]).T,
     title="Objective function",
-    xlbl="Iteration",
-    ylbl="Functional value",
-    lgnd=("CY3", "DAPI", "FITC"),
-    fig=fig,
+    xlabel="Iteration",
+    ylabel="Functional value",
+    legend=("CY3", "DAPI", "FITC"),
     ax=ax[0],
 )
-plot.plot(
+kplt.plot(
     np.stack([s.Prml_Rsdl for s in solve_stats]).T,
-    ptyp="semilogy",
+    ylog=True,
     title="Primal Residual",
-    xlbl="Iteration",
-    lgnd=("CY3", "DAPI", "FITC"),
-    fig=fig,
+    xlabel="Iteration",
+    legend=("CY3", "DAPI", "FITC"),
     ax=ax[1],
 )
-plot.plot(
+kplt.plot(
     np.stack([s.Dual_Rsdl for s in solve_stats]).T,
-    ptyp="semilogy",
+    ylog=True,
     title="Dual Residual",
-    xlbl="Iteration",
-    lgnd=("CY3", "DAPI", "FITC"),
-    fig=fig,
+    xlabel="Iteration",
+    legend=("CY3", "DAPI", "FITC"),
     ax=ax[2],
 )
 fig.show()

@@ -11,8 +11,8 @@ Video Decomposition via Robust PCA
 This example demonstrates video foreground/background separation via a
 variant of the Robust PCA problem
 
-  $$\mathrm{argmin}_{\mathbf{x}_0, \mathbf{x}_1} \; \| \mathbf{x}_0 +
-      \mathbf{x}_1 - \mathbf{y} \|_2^2 + \lambda_0 \| \mathbf{x}_0 \|_*
+  $$\mathrm{argmin}_{\mathbf{x}_0, \mathbf{x}_1} \; (1/2) \| \mathbf{x}_0
+      + \mathbf{x}_1 - \mathbf{y} \|_2^2 + \lambda_0 \| \mathbf{x}_0 \|_*
       + \lambda_1 \| \mathbf{x}_1 \|_1 \;,$$
 
 where $\mathbf{x}_0$ and $\mathbf{x}_1$ are respectively low-rank and
@@ -25,10 +25,11 @@ SCICO, it provides a convenient demonstration of Robust PCA, which does
 have potential application in scientific imaging problems.
 """
 
-import imageio
+import imageio.v3 as iio
+import komplot as kplt
 
 import scico.numpy as snp
-from scico import functional, linop, loss, plot
+from scico import functional, linop, loss
 from scico.examples import rgb2gray
 from scico.optimize.admm import ADMM, LinearSubproblemSolver
 from scico.util import device_info
@@ -36,12 +37,9 @@ from scico.util import device_info
 """
 Load example video.
 """
-reader = imageio.get_reader("imageio:newtonscradle.gif")
-nfrm = reader.get_length()
-frmlst = []
-for i, frm in enumerate(reader):
-    frmlst.append(rgb2gray(frm[..., 0:3].astype(snp.float32) / 255.0))
-vid = snp.stack(frmlst, axis=2)
+vid = rgb2gray(
+    iio.imread("imageio:newtonscradle.gif").transpose((1, 2, 3, 0)).astype(snp.float32) / 255.0
+)
 
 
 """
@@ -53,7 +51,7 @@ y = vid.reshape((-1, vid.shape[-1]))
 """
 Define functional for Robust PCA problem.
 """
-A = linop.Sum(sum_axis=0, input_shape=(2,) + y.shape)
+A = linop.Sum(axis=0, input_shape=(2,) + y.shape)
 f = loss.SquaredL2Loss(y=y, A=A)
 C0 = linop.Slice(idx=0, input_shape=(2,) + y.shape)
 g0 = functional.NuclearNorm()
@@ -65,7 +63,7 @@ g1 = functional.L1Norm()
 Set up an ADMM solver object.
 """
 λ0 = 1e1  # nuclear norm regularization parameter
-λ1 = 3e1  # l1 norm regularization parameter
+λ1 = 3e1  # ℓ1 norm regularization parameter
 ρ0 = 2e1  # ADMM penalty parameter
 ρ1 = 2e1  # ADMM penalty parameter
 maxiter = 50  # number of ADMM iterations
@@ -93,22 +91,20 @@ hist = solver.itstat_object.history(transpose=True)
 """
 Plot convergence statistics.
 """
-fig, ax = plot.subplots(nrows=1, ncols=2, figsize=(12, 5))
-plot.plot(
+fig, ax = kplt.subplots(nrows=1, ncols=2, figsize=(12, 5))
+kplt.plot(
     hist.Objective,
     title="Objective function",
-    xlbl="Iteration",
-    ylbl="Functional value",
-    fig=fig,
+    xlabel="Iteration",
+    ylabel="Functional value",
     ax=ax[0],
 )
-plot.plot(
-    snp.vstack((hist.Prml_Rsdl, hist.Dual_Rsdl)).T,
-    ptyp="semilogy",
+kplt.plot(
+    snp.array((hist.Prml_Rsdl, hist.Dual_Rsdl)).T,
+    ylog=True,
     title="Residuals",
-    xlbl="Iteration",
-    lgnd=("Primal", "Dual"),
-    fig=fig,
+    xlabel="Iteration",
+    legend=("Primal", "Dual"),
     ax=ax[1],
 )
 fig.show()
@@ -127,14 +123,14 @@ vfg = xsp.reshape(vid.shape)
 """
 Display original video frames and corresponding background and foreground frames.
 """
-fig, ax = plot.subplots(nrows=4, ncols=3, figsize=(10, 10))
+fig, ax = kplt.subplots(nrows=4, ncols=3, figsize=(10, 10))
 ax[0][0].set_title("Original")
 ax[0][1].set_title("Background")
 ax[0][2].set_title("Foreground")
 for n, fn in enumerate(range(1, 9, 2)):
-    plot.imview(vid[..., fn], fig=fig, ax=ax[n][0])
-    plot.imview(vbg[..., fn], fig=fig, ax=ax[n][1])
-    plot.imview(vfg[..., fn], fig=fig, ax=ax[n][2])
+    kplt.imview(vid[..., fn], ax=ax[n][0])
+    kplt.imview(vbg[..., fn], ax=ax[n][1])
+    kplt.imview(vfg[..., fn], ax=ax[n][2])
     ax[n][0].set_ylabel("Frame %d" % fn, labelpad=5, rotation=90, size="large")
 fig.tight_layout()
 fig.show()

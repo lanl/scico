@@ -6,7 +6,8 @@ SCICO Documentation
    :caption: User Documentation
 
    overview
-   team
+   inverse
+   advantages
    install
    classes
    notes
@@ -18,15 +19,9 @@ SCICO Documentation
    :maxdepth: 2
    :caption: Developer Documentation
 
+   team
    contributing
    style
-
-
-.. toctree::
-   :hidden:
-
-   api
-   examples/index.ipynb
 
 
 Indices

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2021-2022 by SCICO Developers
+# Copyright (C) 2021-2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -56,8 +56,6 @@ from typing import Any, Tuple, Union
 import numpy as np
 from numpy.lib.scimath import sqrt  # complex sqrt
 
-import jax
-
 from typing_extensions import TypeGuard
 
 import scico.numpy as snp
@@ -94,10 +92,9 @@ def radial_transverse_frequency(
         returns an ndarray containing the radial Fourier coordinates
         :math:`\sqrt{k_x^2 + k_y^2}\,`.
     """
-
     ndim: int = len(input_shape)  # 1 or 2 dimensions
     if ndim not in (1, 2):
-        raise ValueError("Invalid input dimensions; must be 1 or 2")
+        raise ValueError("Invalid input dimensions; must be 1 or 2.")
 
     if _isscalar(dx):
         dx = (dx,) * ndim
@@ -105,8 +102,8 @@ def radial_transverse_frequency(
         assert isinstance(dx, tuple)
         if len(dx) != ndim:
             raise ValueError(
-                "dx must be a scalar or have len(dx) == len(input_shape); "
-                f"got len(dx)={len(dx)}, len(input_shape)={ndim}"
+                "Argument 'dx' must be a scalar or have len(dx) == len(input_shape); "
+                f"got len(dx)={len(dx)}, len(input_shape)={ndim}."
             )
     assert isinstance(dx, tuple)
 
@@ -148,10 +145,9 @@ class Propagator(LinearOperator):
             pad_factor: The padded input shape is the input shape
                multiplied by this integer factor.
         """
-
         ndim = len(input_shape)  # 1 or 2 dimensions
         if ndim not in (1, 2):
-            raise ValueError("Invalid input dimensions; must be 1 or 2")
+            raise ValueError("Invalid input dimensions; must be 1 or 2.")
 
         if _isscalar(dx):
             dx = (dx,) * ndim
@@ -159,8 +155,8 @@ class Propagator(LinearOperator):
             assert isinstance(dx, tuple)
             if len(dx) != ndim:
                 raise ValueError(
-                    "dx must be a scalar or have len(dx) == len(input_shape); "
-                    f"got len(dx)={len(dx)}, len(input_shape)={ndim}"
+                    "Argument 'dx' must be a scalar or have len(dx) == len(input_shape); "
+                    f"got len(dx)={len(dx)}, len(input_shape)={ndim}."
                 )
         assert isinstance(dx, tuple)
 
@@ -180,7 +176,7 @@ class Propagator(LinearOperator):
         self.z: float = z
 
         # Fourier operator
-        self.F = DFT(input_shape=input_shape, output_shape=self.padded_shape, jit=False)
+        self.F = DFT(input_shape=input_shape, axes_shape=self.padded_shape, jit=False)
 
         # Diagonal operator; phase shifting
         self.D: LinearOperator = Identity(self.kp.shape)
@@ -195,13 +191,12 @@ class Propagator(LinearOperator):
         )
 
     def __repr__(self):
-        extra_repr = f"""
-k0          : {self.k0}
-λ           : {2*np.pi/self.k0}
-z           : {self.z}
-dx          : {self.dx}
-L           : {self.L}
-        """
+        extra_repr = f"""  k0:  {self.k0}
+  λ:   {2*np.pi/self.k0}
+  z:   {self.z}
+  dx:  {self.dx}
+  L:   {self.L}
+"""
         return LinearOperator.__repr__(self) + extra_repr
 
     def _eval(self, x):
@@ -278,20 +273,17 @@ class AngularSpectrumPropagator(Propagator):
             z: Propagation distance, :math:`z`.
             pad_factor: The padded input shape is the input shape
                multiplied by this integer factor.
-            jit: If ``True``, call :meth:`.Operator.jit` on this
-               `LinearOperator` to jit the forward, adjoint, and gram
-               functions. Same as calling :meth:`.Operator.jit` after the
-               `LinearOperator` is created.
+            jit: If ``True``, call :meth:`~.Operator.jit` on this
+               :class:`LinearOperator` to jit the forward, adjoint, and
+               gram functions. Same as calling :meth:`~.Operator.jit`
+               after the :class:`LinearOperator` is created.
         """
-
         # Diagonal operator; phase shifting
         super().__init__(
             input_shape=input_shape, dx=dx, k0=k0, z=z, pad_factor=pad_factor, **kwargs
         )
 
-        self.phase = jax.device_put(
-            np.exp(1j * z * sqrt(self.k0**2 - self.kp**2)).astype(np.complex64)
-        )
+        self.phase = snp.exp(1j * z * sqrt(self.k0**2 - self.kp**2)).astype(np.complex64)
         self.D = Diagonal(self.phase)
         self._set_adjoint()
 
@@ -386,9 +378,7 @@ class FresnelPropagator(Propagator):
             input_shape=input_shape, dx=dx, k0=k0, z=z, pad_factor=pad_factor, **kwargs
         )
 
-        self.phase = jax.device_put(
-            np.exp(1j * z * (self.k0 - self.kp**2 / (2 * self.k0))).astype(np.complex64)
-        )
+        self.phase = snp.exp(1j * z * (self.k0 - self.kp**2 / (2 * self.k0))).astype(np.complex64)
         self.D = Diagonal(self.phase)
 
         self._set_adjoint()
@@ -494,12 +484,12 @@ class FraunhoferPropagator(LinearOperator):
                :math:`2 \pi` / wavelength.
             z: Propagation distance, :math:`z`.
             jit: If ``True``, jit the evaluation, adjoint, and gram
-               functions of this `LinearOperator`. Default: ``True``.
+               functions of this :class:`LinearOperator`. Default:
+               ``True``.
         """
-
         ndim = len(input_shape)  # 1 or 2 dimensions
         if ndim not in (1, 2):
-            raise ValueError("Invalid input dimensions; must be 1 or 2")
+            raise ValueError("Invalid input dimensions; must be 1 or 2.")
 
         if _isscalar(dx):
             dx = (dx,) * ndim
@@ -507,8 +497,8 @@ class FraunhoferPropagator(LinearOperator):
             assert isinstance(dx, tuple)
             if len(dx) != ndim:
                 raise ValueError(
-                    "dx must be a scalar or have len(dx) == len(input_shape); "
-                    f"got len(dx)={len(dx)}, len(input_shape)={ndim}"
+                    "Argument 'dx' must be a scalar or have len(dx) == len(input_shape); "
+                    f"got len(dx)={len(dx)}, len(input_shape)={ndim}."
                 )
         assert isinstance(dx, tuple)
 
@@ -524,9 +514,9 @@ class FraunhoferPropagator(LinearOperator):
         self.dx: Tuple[float, ...] = dx
 
         #: Destination plane sampling interval
-        self.dx_D: Tuple[float, ...] = tuple(np.abs(2 * np.pi * z / (k0 * l)) for l in L)
+        self.dx_D: Tuple[float, ...] = tuple(np.abs(2 * np.pi * z / (k0 * l)).item() for l in L)
         #: Destination plane side length
-        self.L_D: Tuple[float, ...] = tuple(np.abs(2 * np.pi * z / (k0 * d)) for d in dx)
+        self.L_D: Tuple[float, ...] = tuple(np.abs(2 * np.pi * z / (k0 * d)).item() for d in dx)
         x_D = tuple(np.r_[-l / 2 : l / 2 : d] for l, d in zip(self.L_D, self.dx_D))  # type: ignore
 
         # set up radial coordinate system; either x^2 or (x^2 + y^2)
@@ -540,7 +530,7 @@ class FraunhoferPropagator(LinearOperator):
         phase *= np.prod(dx)  # from approximating continouous FT with DFT
         phase = phase.astype(np.complex64)
 
-        self.F = DFT(input_shape=input_shape, output_shape=input_shape, jit=False)
+        self.F = DFT(input_shape=input_shape, jit=False)
         self.D = Diagonal(phase)
         super().__init__(
             input_shape=input_shape,
@@ -554,15 +544,14 @@ class FraunhoferPropagator(LinearOperator):
             self.jit()
 
     def __repr__(self):
-        extra_repr = f"""
-k0          : {self.k0}
-λ           : {2*np.pi/self.k0}
-z           : {self.z}
-dx          : {self.dx}
-L           : {self.L}
-dx_D        : {self.dx_D}
-L_D         : {self.L_D}
-        """
+        extra_repr = f"""  k0:   {self.k0}
+  λ:    {2*np.pi/self.k0}
+  z:    {self.z}
+  dx:   {self.dx}
+  L:    {self.L}
+  dx_D: {self.dx_D}
+  L_D:  {self.L_D}
+"""
         return LinearOperator.__repr__(self) + extra_repr
 
     def _eval(self, x):

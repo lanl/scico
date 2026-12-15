@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2020-2022 by SCICO Developers
+# Copyright (C) 2020-2025 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -15,13 +15,13 @@ from typing import Callable, Optional, Union
 
 import jax
 
+import scico
 import scico.numpy as snp
 from scico import functional, linop, operator
-from scico.numpy import BlockArray
-from scico.numpy.util import ensure_on_device, no_nan_divide
+from scico.numpy import Array, BlockArray
+from scico.numpy.util import no_nan_divide
 from scico.scipy.special import gammaln  # type: ignore
 from scico.solver import cg
-from scico.typing import JaxArray
 
 
 def _loss_mul_div_wrapper(func):
@@ -31,7 +31,7 @@ def _loss_mul_div_wrapper(func):
             return func(self, other)
 
         raise NotImplementedError(
-            f"Operation {func} not defined between {type(self)} and {type(other)}"
+            f"Operation {func} not defined between {type(self)} and {type(other)}."
         )
 
     return wrapper
@@ -51,7 +51,7 @@ class Loss(functional.Functional):
 
     def __init__(
         self,
-        y: Union[JaxArray, BlockArray],
+        y: Union[Array, BlockArray],
         A: Optional[Union[Callable, operator.Operator]] = None,
         f: Optional[functional.Functional] = None,
         scale: float = 1.0,
@@ -68,7 +68,7 @@ class Loss(functional.Functional):
                be defined in a derived class.
             scale: Scaling parameter. Default: 1.0.
         """
-        self.y = ensure_on_device(y)
+        self.y = y
         if A is None:
             # y and x must have same shape
             A = linop.Identity(input_shape=self.y.shape, input_dtype=self.y.dtype)  # type: ignore
@@ -84,21 +84,24 @@ class Loss(functional.Functional):
             self.has_prox = False
         super().__init__()
 
-    def __call__(self, x: Union[JaxArray, BlockArray]) -> float:
+    def __call__(self, x: Union[Array, BlockArray]) -> float:
         r"""Evaluate this loss at point :math:`\mb{x}`.
 
         Args:
             x: Point at which to evaluate loss.
+
+        Returns:
+            Result of evaluating the loss at `x`.
         """
         if self.f is None:
             raise NotImplementedError(
-                "Functional f is not defined and __call__ has not been overridden"
+                "Functional f is not defined and __call__ has not been overridden."
             )
         return self.scale * self.f(self.A(x) - self.y)
 
     def prox(
-        self, v: Union[JaxArray, BlockArray], lam: float = 1, **kwargs
-    ) -> Union[JaxArray, BlockArray]:
+        self, v: Union[Array, BlockArray], lam: float = 1, **kwargs
+    ) -> Union[Array, BlockArray]:
         r"""Scaled proximal operator of loss function.
 
         Evaluate scaled proximal operator of this loss function, with
@@ -111,14 +114,17 @@ class Loss(functional.Functional):
         Args:
             v: Point at which to evaluate prox function.
             lam: Proximal parameter :math:`\lambda`.
-            kwargs: Additional arguments that may be used by derived
+            **kwargs: Additional arguments that may be used by derived
                classes. These include `x0`, an initial guess for the
                minimizer in the defintion of :math:`\mathrm{prox}`.
+
+        Returns:
+            Result of evaluating the scaled proximal operator at `v`.
         """
         if not self.has_prox:
             raise NotImplementedError(
-                f"prox is not implemented for {type(self)} when A is {type(self.A)}; "
-                "must be Identity"
+                f"Method prox is not implemented for {type(self)} when A is {type(self.A)}; "
+                "A must be an Identity."
             )
         assert self.f is not None
         return self.f.prox(v - self.y, self.scale * lam, **kwargs) + self.y
@@ -126,6 +132,7 @@ class Loss(functional.Functional):
     @_loss_mul_div_wrapper
     def __mul__(self, other):
         new_loss = copy(self)
+        new_loss._grad = scico.grad(new_loss.__call__)
         new_loss.set_scale(self.scale * other)
         return new_loss
 
@@ -135,6 +142,7 @@ class Loss(functional.Functional):
     @_loss_mul_div_wrapper
     def __truediv__(self, other):
         new_loss = copy(self)
+        new_loss._grad = scico.grad(new_loss.__call__)
         new_loss.set_scale(self.scale / other)
         return new_loss
 
@@ -161,13 +169,12 @@ class SquaredL2Loss(Loss):
 
     def __init__(
         self,
-        y: Union[JaxArray, BlockArray],
+        y: Union[Array, BlockArray],
         A: Optional[Union[Callable, operator.Operator]] = None,
         scale: float = 0.5,
         W: Optional[linop.Diagonal] = None,
         prox_kwargs: Optional[dict] = None,
     ):
-
         r"""
         Args:
             y: Measurement.
@@ -176,8 +183,6 @@ class SquaredL2Loss(Loss):
             W: Weighting diagonal operator. Must be non-negative.
                 If ``None``, defaults to :class:`.Identity`.
         """
-        y = ensure_on_device(y)
-
         self.W: linop.Diagonal
 
         if W is None:
@@ -188,7 +193,7 @@ class SquaredL2Loss(Loss):
             else:
                 raise ValueError(f"The weights, W.diagonal, must be non-negative.")
         else:
-            raise TypeError(f"W must be None or a linop.Diagonal, got {type(W)}")
+            raise TypeError(f"Parameter W must be None or a linop.Diagonal, got {type(W)}.")
 
         super().__init__(y=y, A=A, scale=scale)
 
@@ -200,16 +205,16 @@ class SquaredL2Loss(Loss):
         if isinstance(self.A, linop.LinearOperator):
             self.has_prox = True
 
-    def __call__(self, x: Union[JaxArray, BlockArray]) -> float:
+    def __call__(self, x: Union[Array, BlockArray]) -> float:
         return self.scale * snp.sum(self.W.diagonal * snp.abs(self.y - self.A(x)) ** 2)
 
     def prox(
-        self, v: Union[JaxArray, BlockArray], lam: float = 1.0, **kwargs
-    ) -> Union[JaxArray, BlockArray]:
+        self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs
+    ) -> Union[Array, BlockArray]:
         if not isinstance(self.A, linop.LinearOperator):
             raise NotImplementedError(
-                f"prox is not implemented for {type(self)} when `A` is {type(self.A)}; "
-                "must be LinearOperator"
+                f"Method prox is not implemented for {type(self)} when A is {type(self.A)}; "
+                "A must be a LinearOperator."
             )
 
         if isinstance(self.A, linop.Diagonal):
@@ -220,12 +225,9 @@ class SquaredL2Loss(Loss):
             ATWA = c * A.conj() * W * A  # type: ignore
             return lhs / (ATWA + 1.0)
 
-        #   prox_{f}(v) = arg min  1/2 || v - x ||_2^2 + λ 𝛼 || A x - y ||^2_W
-        #                    x
-        # solution at:
-        #
-        #   (I + λ 2𝛼 A^T W A) x = v + λ 2𝛼 A^T W y
-        #
+        #   prox_f(v) = arg min  1/2 || v - x ||_2^2 + λ 𝛼 || A x - y ||^2_W
+        #                  x
+        #   with solution: (I + λ 2𝛼 A^T W A) x = v + λ 2𝛼 A^T W y
         W = self.W
         A = self.A
         𝛼 = self.scale
@@ -261,7 +263,7 @@ class SquaredL2Loss(Loss):
 
         raise NotImplementedError(
             f"Hessian is not implemented for {type(self)} when A is {type(A)}; "
-            "must be LinearOperator."
+            "A must be LinearOperator."
         )
 
 
@@ -279,7 +281,7 @@ class PoissonLoss(Loss):
 
     def __init__(
         self,
-        y: Union[JaxArray, BlockArray],
+        y: Union[Array, BlockArray],
         A: Optional[Union[Callable, operator.Operator]] = None,
         scale: float = 0.5,
     ):
@@ -290,13 +292,12 @@ class PoissonLoss(Loss):
                 `self.A` is a :class:`.Identity`.
             scale: Scaling parameter. Default: 0.5.
         """
-        y = ensure_on_device(y)
         super().__init__(y=y, A=A, scale=scale)
 
         #: Constant term, :math:`\ln(y!)`, in Poisson log likehood.
         self.const = gammaln(self.y + 1.0)
 
-    def __call__(self, x: Union[JaxArray, BlockArray]) -> float:
+    def __call__(self, x: Union[Array, BlockArray]) -> float:
         Ax = self.A(x)
         return self.scale * snp.sum(Ax - self.y * snp.log(Ax) + self.const)
 
@@ -322,12 +323,11 @@ class SquaredL2AbsLoss(Loss):
 
     def __init__(
         self,
-        y: Union[JaxArray, BlockArray],
+        y: Union[Array, BlockArray],
         A: Optional[Union[Callable, operator.Operator]] = None,
         scale: float = 0.5,
         W: Optional[linop.Diagonal] = None,
     ):
-
         r"""
         Args:
             y: Measurement.
@@ -336,8 +336,6 @@ class SquaredL2AbsLoss(Loss):
             W: Weighting diagonal operator. Must be non-negative.
                 If ``None``, defaults to :class:`.Identity`.
         """
-        y = ensure_on_device(y)
-
         if W is None:
             self.W: Union[linop.Diagonal, linop.Identity] = linop.Identity(y.shape)
         elif isinstance(W, linop.Diagonal):
@@ -346,21 +344,21 @@ class SquaredL2AbsLoss(Loss):
             else:
                 raise ValueError("The weights, W.diagonal, must be non-negative.")
         else:
-            raise TypeError(f"W must be None or a linop.Diagonal, got {type(W)}.")
+            raise TypeError(f"Parameter W must be None or a linop.Diagonal, got {type(W)}.")
 
         super().__init__(y=y, A=A, scale=scale)
 
         if isinstance(self.A, linop.Identity) and snp.all(y >= 0):
             self.has_prox = True
 
-    def __call__(self, x: Union[JaxArray, BlockArray]) -> float:
-        return self.scale * (self.W.diagonal * snp.abs(self.y - snp.abs(self.A(x))) ** 2).sum()
+    def __call__(self, x: Union[Array, BlockArray]) -> float:
+        return self.scale * snp.sum(self.W.diagonal * snp.abs(self.y - snp.abs(self.A(x))) ** 2)
 
     def prox(
-        self, v: Union[JaxArray, BlockArray], lam: float = 1.0, **kwargs
-    ) -> Union[JaxArray, BlockArray]:
+        self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs
+    ) -> Union[Array, BlockArray]:
         if not self.has_prox:
-            raise NotImplementedError(f"prox is not implemented.")
+            raise NotImplementedError(f"Method prox is not implemented.")
 
         𝛼 = lam * 2.0 * self.scale * self.W.diagonal
         y = self.y
@@ -370,7 +368,7 @@ class SquaredL2AbsLoss(Loss):
         return x
 
 
-def _cbrt(x: Union[JaxArray, BlockArray]) -> Union[JaxArray, BlockArray]:
+def _cbrt(x: Union[Array, BlockArray]) -> Union[Array, BlockArray]:
     """Compute the cube root of the argument.
 
     The two standard options for computing the cube root of an array are
@@ -391,9 +389,9 @@ def _cbrt(x: Union[JaxArray, BlockArray]) -> Union[JaxArray, BlockArray]:
 
 
 def _check_root(
-    x: Union[JaxArray, BlockArray],
-    p: Union[JaxArray, BlockArray],
-    q: Union[JaxArray, BlockArray],
+    x: Union[Array, BlockArray],
+    p: Union[Array, BlockArray],
+    q: Union[Array, BlockArray],
     tol: float = 1e-4,
 ):
     """Check the precision of a cubic equation solution.
@@ -418,8 +416,8 @@ def _check_root(
 
 
 def _dep_cubic_root(
-    p: Union[JaxArray, BlockArray], q: Union[JaxArray, BlockArray]
-) -> Union[JaxArray, BlockArray]:
+    p: Union[Array, BlockArray], q: Union[Array, BlockArray]
+) -> Union[Array, BlockArray]:
     r"""Compute a real root of a depressed cubic equation.
 
     A depressed cubic equation is one that can be written in the form
@@ -529,12 +527,11 @@ class SquaredL2SquaredAbsLoss(Loss):
 
     def __init__(
         self,
-        y: Union[JaxArray, BlockArray],
+        y: Union[Array, BlockArray],
         A: Optional[Union[Callable, operator.Operator]] = None,
         scale: float = 0.5,
         W: Optional[linop.Diagonal] = None,
     ):
-
         r"""
         Args:
             y: Measurement.
@@ -543,8 +540,6 @@ class SquaredL2SquaredAbsLoss(Loss):
             W: Weighting diagonal operator. Must be non-negative.
                 If ``None``, defaults to :class:`.Identity`.
         """
-        y = ensure_on_device(y)
-
         if W is None:
             self.W: Union[linop.Diagonal, linop.Identity] = linop.Identity(y.shape)
         elif isinstance(W, linop.Diagonal):
@@ -553,21 +548,23 @@ class SquaredL2SquaredAbsLoss(Loss):
             else:
                 raise ValueError("The weights, W.diagonal, must be non-negative.")
         else:
-            raise TypeError(f"W must be None or a linop.Diagonal, got {type(W)}.")
+            raise TypeError(f"Parameter W must be None or a linop.Diagonal, got {type(W)}.")
 
         super().__init__(y=y, A=A, scale=scale)
 
         if isinstance(self.A, linop.Identity) and snp.all(y >= 0):
             self.has_prox = True
 
-    def __call__(self, x: Union[JaxArray, BlockArray]) -> float:
-        return self.scale * (self.W.diagonal * snp.abs(self.y - snp.abs(self.A(x)) ** 2) ** 2).sum()
+    def __call__(self, x: Union[Array, BlockArray]) -> float:
+        return self.scale * snp.sum(
+            self.W.diagonal * snp.abs(self.y - snp.abs(self.A(x)) ** 2) ** 2
+        )
 
     def prox(
-        self, v: Union[JaxArray, BlockArray], lam: float = 1.0, **kwargs
-    ) -> Union[JaxArray, BlockArray]:
+        self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs
+    ) -> Union[Array, BlockArray]:
         if not self.has_prox:
-            raise NotImplementedError(f"prox is not implemented.")
+            raise NotImplementedError(f"Method prox is not implemented.")
 
         𝛼 = lam * 4.0 * self.scale * self.W.diagonal
         𝛽 = snp.abs(v)

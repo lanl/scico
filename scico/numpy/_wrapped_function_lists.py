@@ -1,32 +1,56 @@
+# -*- coding: utf-8 -*-
+# Copyright (C) 2022-2026 by SCICO Developers
+# All rights reserved. BSD 3-clause License.
+# This file is part of the SPORCO package. Details of the copyright
+# and user license can be found in the 'LICENSE.txt' file distributed
+# with the package.
+
+
+"""
+Lists of functions to be wrapped in scico.numpy.
+
+These are intended to be the functions in :mod:`jax.numpy` that should
+either
+   #. map over the blocks of a block array (for math functions);
+   #. map over a tuple of tuples to create a block array (for creation
+      functions); or
+   #. reduce a block array to a scalar (for reductions).
+
+The links to the numpy docs in the comments are useful for distinguishing
+between these three cases, but note that these lists of numpy functions
+include extra functions that are not in :mod:`jax.numpy`, and that are
+therefore not listed here.
+"""
+
 """ BlockArray """
-unary_ops = (  # found from dir(DeviceArray)
+unary_ops = (  # found from dir() on jax array
     "__abs__",
     "__neg__",
     "__pos__",
 )
 
-binary_ops = (  # found from dir(DeviceArray)
+binary_ops = (  # found from dir() on jax array
     "__add__",
-    "__radd__",
-    "__sub__",
-    "__rsub__",
-    "__mul__",
-    "__mod__",
-    "__rmul__",
-    "__matmul__",
-    "__rmatmul__",
-    "__truediv__",
-    "__rtruediv__",
-    "__floordiv__",
-    "__rfloordiv__",
-    "__pow__",
-    "__rpow__",
-    "__gt__",
-    "__ge__",
-    "__lt__",
-    "__le__",
     "__eq__",
+    "__floordiv__",
+    "__ge__",
+    "__gt__",
+    "__le__",
+    "__lt__",
+    "__matmul__",
+    "__mod__",
+    "__mul__",
     "__ne__",
+    "__pow__",
+    "__radd__",
+    "__rfloordiv__",
+    "__rmatmul__",
+    "__rmul__",
+    "__rpow__",
+    "__rsub__",
+    "__rtruediv__",
+    "__sub__",
+    "__truediv__",
 )
 
 """ jax.numpy """
@@ -39,7 +63,7 @@ creation_routines = (
 )
 
 mathematical_functions = (
-    "sin",  # https://numpy.org/doc/stable/reference/routines.math.html#
+    "sin",  # https://numpy.org/doc/stable/reference/routines.math.html
     "cos",
     "tan",
     "arcsin",
@@ -59,9 +83,8 @@ mathematical_functions = (
     "arccosh",
     "arctanh",
     "around",
-    "round_",
+    "round",
     "rint",
-    "fix",
     "floor",
     "ceil",
     "trunc",
@@ -77,7 +100,6 @@ mathematical_functions = (
     "ediff1d",
     "gradient",
     "cross",
-    "trapz",
     "exp",
     "expm1",
     "exp2",
@@ -94,7 +116,6 @@ mathematical_functions = (
     "frexp",
     "ldexp",
     "nextafter",
-    "spacing",
     "lcm",
     "gcd",
     "add",
@@ -137,15 +158,12 @@ mathematical_functions = (
     "sign",
     "heaviside",
     "nan_to_num",
-    "real_if_close",
     "interp",
     "sort",  # https://numpy.org/doc/stable/reference/routines.sort.html
     "lexsort",
     "argsort",
-    "msort",
     "sort_complex",
     "partition",
-    "argpartition",
     "argmax",
     "nanargmax",
     "argmin",
@@ -189,7 +207,6 @@ mathematical_functions = (
     "linalg.tensorinv",
     "shape",  # https://numpy.org/doc/stable/reference/routines.array-manipulation.html
     "reshape",
-    "ravel",
     "moveaxis",
     "rollaxis",
     "swapaxes",
@@ -200,21 +217,12 @@ mathematical_functions = (
     "expand_dims",
     "squeeze",
     "asarray",
-    "asanyarray",
-    "asmatrix",
-    "asfarray",
-    "asfortranarray",
-    "ascontiguousarray",
-    "asarray_chkfinite",
-    "asscalar",
-    "require",
     "stack",
     "block",
     "vstack",
     "hstack",
     "dstack",
     "column_stack",
-    "row_stack",
     "split",
     "array_split",
     "dsplit",
@@ -227,6 +235,7 @@ mathematical_functions = (
     "resize",
     "trim_zeros",
     "unique",
+    "pad",
     "flip",
     "fliplr",
     "flipud",
@@ -238,12 +247,10 @@ mathematical_functions = (
     "isfinite",
     "isinf",
     "isnan",
-    "isnat",
     "isneginf",
     "isposinf",
     "iscomplex",
     "iscomplexobj",
-    "isfortran",
     "isreal",
     "isrealobj",
     "isscalar",
@@ -267,8 +274,9 @@ mathematical_functions = (
     "full_like",
 )
 
-reduction_functions = ("sum", "linalg.norm")
+# these may also appear in the mathematical function list
+reduction_functions = ("sum", "linalg.norm", "count_nonzero", "all", "any")
 
-""" "testing", """
+""" testing """
 
 testing_functions = ("testing.assert_allclose", "testing.assert_array_equal")

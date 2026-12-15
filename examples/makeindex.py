@@ -9,6 +9,7 @@
 import re
 from pathlib import Path
 
+import nbformat as nbf
 import py2jn
 import pypandoc
 
@@ -61,12 +62,17 @@ with open(src, "r") as srcfile:
         else:
             rst_text += line
 # Convert text from rst to markdown
-md_format = "markdown_github+tex_math_dollars+fenced_code_attributes"
-md_text = pypandoc.convert_text(rst_text, md_format, format="rst", extra_args=["--atx-headers"])
+md_format = "markdown+tex_math_dollars+fenced_code_attributes"
+md_text = pypandoc.convert_text(
+    rst_text, md_format, format="rst", extra_args=["--markdown-headings=atx"]
+)
 md_text = '"""' + md_text + '"""'
 # Convert from python to notebook format and write notebook
 nb = py2jn.py_string_to_notebook(md_text)
 py2jn.tools.write_notebook(nb, dst, nbver=4)
+nb = nbf.read(dst, nbf.NO_CONVERT)
+nb.metadata = {"nbsphinx": {"orphan": True}}
+nbf.write(nb, dst)
 
 
 # Build examples index for docs
@@ -80,7 +86,7 @@ with open(dst, "w") as dstfile:
             if line[0:3] == "===":
                 print(line, end="", file=dstfile)
                 print("\n.. toctree::\n   :maxdepth: 1", file=dstfile)
-                print("\n.. include:: exampledepend.rst", file=dstfile)
+                print("\n.. include:: include/examplenotes.rst", file=dstfile)
                 continue
             # Detect lines containing script filenames
             m = re.match(r"(\s+)- ([^\s]+).py", line)

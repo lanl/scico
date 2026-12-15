@@ -1,4 +1,4 @@
-# Copyright (C) 2021-2022 by SCICO Developers
+# Copyright (C) 2021-2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -8,44 +8,40 @@
 solving the inverse problems that arise in scientific imaging applications.
 """
 
-__version__ = "0.0.3.dev0"
+__version__ = "0.0.8.dev0"
 
+import logging
 import sys
 
 # isort: off
-from ._autograd import grad, jacrev, linear_adjoint, value_and_grad
 
-import jax, jaxlib
+# Suppress jax device warning. See https://github.com/google/jax/issues/6805
+logging.getLogger("jax._src.xla_bridge").addFilter(  # jax 0.4.8 and later
+    logging.Filter("No GPU/TPU found, falling back to CPU.")
+)
 
-jax_ver_req = "0.3.0"
-jaxlib_ver_req = "0.3.0"
-if jax.__version__ < jax_ver_req:
-    raise Exception(
-        f"SCICO {__version__} requires jax>={jax_ver_req}; got {jax.__version__}; "
-        "please upgrade jax."
-    )
-if jaxlib.__version__ < jaxlib_ver_req:
-    raise Exception(
-        f"SCICO {__version__} requires jaxlib>={jaxlib_ver_req}; got {jaxlib.__version__}; "
-        "please upgrade jaxlib."
-    )
+# isort: on
 
-from jax import custom_jvp, custom_vjp, jacfwd, jvp, linearize, vjp, hessian
+import jax
+from jax import custom_jvp, custom_vjp, hessian, jacfwd, jvp, linearize, vjp
+
+import jaxlib
 
 from . import numpy
+from ._core import *
+from ._core import __all__ as _core_all
 
-__all__ = [
-    "grad",
-    "value_and_grad",
-    "linear_adjoint",
-    "vjp",
-    "jvp",
-    "jacfwd",
-    "jacrev",
-    "linearize",
-    "hessian",
+# See https://github.com/google/jax/issues/19444
+jax.config.update("jax_default_matmul_precision", "highest")
+
+__all__ = _core_all + [
     "custom_jvp",
     "custom_vjp",
+    "hessian",
+    "jacfwd",
+    "jvp",
+    "linearize",
+    "vjp",
 ]
 
 # Imported items in __all__ appear to originate in top-level functional module

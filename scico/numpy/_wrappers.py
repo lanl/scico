@@ -1,16 +1,25 @@
-"""
-Utilities for wrapping jnp functions to handle BlockArray inputs.
-"""
+# -*- coding: utf-8 -*-
+# Copyright (C) 2022-2026 by SCICO Developers
+# All rights reserved. BSD 3-clause License.
+# This file is part of the SPORCO package. Details of the copyright
+# and user license can be found in the 'LICENSE.txt' file distributed
+# with the package.
+
+
+"""Utilities for wrapping jnp functions to handle BlockArray inputs."""
 
 import sys
+import warnings
 from functools import wraps
-from inspect import signature
+from inspect import Parameter, signature
 from types import ModuleType
 from typing import Callable, Iterable, Optional
 
 import jax.numpy as jnp
 
-from .blockarray import BlockArray
+import scico.numpy as snp
+
+from ._blockarray import BlockArray
 
 
 def add_attributes(
@@ -31,13 +40,15 @@ def add_attributes(
     for name, obj in from_dict.items():
         if name[0] == "_":
             continue
-        if isinstance(obj, ModuleType) and name in modules_to_recurse:
-            to_dict[name] = ModuleType(name)
-            to_dict[name].__package__ = to_dict["__name__"]
-            to_dict[name].__doc__ = obj.__doc__
-            # enable `import scico.numpy.linalg` and `from scico.numpy.linalg import norm`
-            sys.modules[to_dict["__name__"] + "." + name] = to_dict[name]
-            add_attributes(to_dict[name].__dict__, obj.__dict__)
+        if isinstance(obj, ModuleType):
+            if name in modules_to_recurse:
+                qualname = to_dict["__name__"] + "." + name
+                to_dict[name] = ModuleType(name, doc=obj.__doc__)
+                to_dict[name].__package__ = to_dict["__name__"]
+                # enable `import scico.numpy.linalg` and `from scico.numpy.linalg import norm`
+                sys.modules[qualname] = to_dict[name]
+                sys.modules[qualname].__name__ = qualname
+                add_attributes(to_dict[name].__dict__, obj.__dict__)
         else:
             to_dict[name] = obj
 
@@ -54,82 +65,129 @@ def wrap_recursively(
             module, rest = name.split(".", maxsplit=1)
             wrap_recursively(target_dict[module].__dict__, [rest], wrap)
         else:
-            target_dict[name] = wrap(target_dict[name])
+            if name in target_dict:
+                target_dict[name] = wrap(target_dict[name])
+            else:
+                warnings.warn(f"In call to wrap_recursively, name {name} is not in target_dict")
 
 
-def map_func_over_tuple_of_tuples(func: Callable, map_arg_name: Optional[str] = "shape"):
-    """Wrap a function so that it automatically maps over a tuple of tuples
-    argument, returning a `BlockArray`.
-
+def map_func_over_args(
+    func: Callable,
+    map_if_nested_args: Optional[list[str]] = [],
+    map_if_list_args: Optional[list[str]] = [],
+    is_void: Optional[bool] = False,
+):
     """
+    Wrap a function so that it automatically maps over its arguments,
+    returning a BlockArray.
 
+    BlockArray arguments always trigger mapping. Other arguments trigger
+    mapping if they meet specified criteria.
+    """
+    # check inputs
+    func_signature = signature(func)
+    for arg in map_if_nested_args + map_if_list_args:
+        if arg not in func_signature.parameters:
+            raise ValueError(f"`{arg}` is not an argument of {func.__name__}")
+
+    # define wrapped function
     @wraps(func)
-    def mapped(*args, **kwargs):
-        bound_args = signature(func).bind(*args, **kwargs)
+    def wrapped(*args, **kwargs):
+        arg_names = [
+            k
+            for k, v in func_signature.parameters.items()
+            if v.kind
+            in (
+                Parameter.POSITIONAL_ONLY,
+                Parameter.POSITIONAL_OR_KEYWORD,
+            )
+        ]
 
-        if map_arg_name not in bound_args.arguments:  # no shape arg
-            return func(*args, **kwargs)  # no mapping
+        # look in args for mapping triggers
+        arg_is_mapping = []
+        for arg_num, arg_val in enumerate(args):
+            if (
+                isinstance(arg_val, BlockArray)
+                or (
+                    snp.util.is_nested(arg_val)
+                    and arg_num < len(arg_names)
+                    and arg_names[arg_num] in map_if_nested_args
+                )
+                or (
+                    isinstance(arg_val, (list, tuple))
+                    and arg_num < len(arg_names)
+                    and arg_names[arg_num] in map_if_list_args
+                )
+            ):
+                arg_is_mapping.append(True)
+            else:
+                arg_is_mapping.append(False)
 
-        map_arg_val = bound_args.arguments.pop(map_arg_name)
+        # look in kwargs for mapping triggers
+        kwarg_is_mapping = {}
+        for arg_name, arg_val in kwargs.items():
+            if (
+                isinstance(arg_val, BlockArray)
+                or (arg_name in map_if_nested_args and snp.util.is_nested(arg_val))
+                or (arg_name in map_if_list_args and isinstance(arg_val, (list, tuple)))
+            ):
+                kwarg_is_mapping[arg_name] = True
+            else:
+                kwarg_is_mapping[arg_name] = False
 
-        if not isinstance(map_arg_val, tuple) or not all(
-            isinstance(x, tuple) for x in map_arg_val
-        ):  # not nested tuple
-            return func(*args, **kwargs)  # no mapping
+        # no arguments that trigger mapping? call as usual
+        if sum(arg_is_mapping) == 0 and sum(kwarg_is_mapping.values()) == 0:
+            return func(*args, **kwargs)
 
-        # map
-        return BlockArray(
-            func(*bound_args.args, **bound_args.kwargs, **{map_arg_name: x}) for x in map_arg_val
+        # count number of blocks
+        num_blocks = (
+            len(
+                args[
+                    [index for index, mapping_flag in enumerate(arg_is_mapping) if mapping_flag][0]
+                ]
+            )  # first mapping arg
+            if sum(arg_is_mapping)
+            else len(
+                kwargs[[k for k, mapping_flag in kwarg_is_mapping.items() if mapping_flag][0]]
+            )  # first mapping kwarg
         )
 
-    return mapped
+        # map func over the mapping args
+        results = []
+        for block_ind in range(num_blocks):
+            result = func(
+                *[
+                    arg[block_ind] if is_mapping else arg
+                    for arg, is_mapping in zip(args, arg_is_mapping)
+                ],
+                **{
+                    k: kwargs[k][block_ind] if is_mapping else kwargs[k]
+                    for k, is_mapping in kwarg_is_mapping.items()
+                },
+            )
+            results.append(result)
+        if is_void:
+            return
 
+        return BlockArray(results)
 
-def map_func_over_blocks(func, is_reduction=False):
-    """Wrap a function so that it maps over all of its `BlockArray`
-    arguments.
-
-    is_reduction: function is handled in a special way in order to allow
-    full reductions of `BlockArray`s.  If the axis parameter exists but
-    is not specified, the function is called on a fully ravelled version
-    of all `BlockArray` inputs.
-    """
-    sig = signature(func)
-
-    @wraps(func)
-    def mapped(*args, **kwargs):
-        bound_args = sig.bind(*args, **kwargs)
-
-        ba_args = {}
-        for k, v in list(bound_args.arguments.items()):
-            if isinstance(v, BlockArray):
-                ba_args[k] = bound_args.arguments.pop(k)
-
-        if not ba_args:  # no BlockArray arguments
-            return func(*args, **kwargs)  # no mapping
-
-        num_blocks = len(list(ba_args.values())[0])
-
-        return BlockArray(
-            func(*bound_args.args, **bound_args.kwargs, **{k: v[i] for k, v in ba_args.items()})
-            for i in range(num_blocks)
-        )
-
-    return mapped
+    return wrapped
 
 
 def add_full_reduction(func: Callable, axis_arg_name: Optional[str] = "axis"):
-    """Wrap a function so that it can fully reduce a `BlockArray`. If
+    """Wrap a function so that it can fully reduce a BlockArray.
+
+    Wrap a function so that it can fully reduce a :class:`.BlockArray`. If
     nothing is passed for the axis argument and the function is called
-    on a `BlockArray`, it is fully ravelled before the function is
+    on a :class:`.BlockArray`, it is fully ravelled before the function is
     called.
 
-    Should be outside `map_func_over_blocks`.
+    Should be outside :func:`map_func_over_args`.
     """
     sig = signature(func)
     if axis_arg_name not in sig.parameters:
         raise ValueError(
-            f"Cannot wrap {func} as a reduction because it has no {axis_arg_name} argument"
+            f"Cannot wrap {func} as a reduction because it has no {axis_arg_name} argument."
         )
 
     @wraps(func)

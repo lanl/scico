@@ -1,0 +1,148 @@
+# Install scico requirements and run pytest
+
+name: unit tests (ubuntu)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+  workflow_dispatch:
+    inputs:
+      debug_enabled:
+        type: boolean
+        description: 'Run the build with tmate debugging enabled (https://github.com/marketplace/actions/debugging-with-tmate)'
+        required: false
+        default: false
+jobs:
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3, 4, 5]
+    name: pytest split ${{ matrix.group }} (ubuntu)
+    defaults:
+      run:
+        shell: bash -l {0}
+    steps:
+      # Check-out the repository under $GITHUB_WORKSPACE
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          lfs: true
+      # Configure Git LFS cache
+      - name: Cache Git LFS files
+        uses: actions/cache@v6
+        with:
+          path: .git/lfs
+          key: lfs-${{ runner.os }}-${{ hashFiles('.gitattributes') }}
+          restore-keys: |
+            lfs-${{ runner.os }}
+      # Fetch any uncached Git LFS files
+      - name: Fetch remaining LFS files
+        run: git lfs pull
+      # Set up conda environment
+      - name: Set up miniconda
+        uses: conda-incubator/setup-miniconda@v4
+        with:
+            miniforge-version: latest
+            activate-environment: test-env
+            python-version: "3.12"
+      # Configure conda environment cache
+      - name: Set up conda environment cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.CONDA }}/envs
+          key: conda-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements.txt') }}-${{ hashFiles('dev_requirements.txt') }}-${{ env.CACHE_NUMBER }}
+        env:
+          CACHE_NUMBER: 0  # Increase this value to force cache reset
+        id: cache
+      # Display environment details
+      - name: Display environment details
+        run: |
+          conda info
+          printenv | sort
+      # Install required system package
+      - name: Install required system package
+        run: sudo apt-get install -y libopenblas-dev
+      # Install dependencies in conda environment
+      - name: Install dependencies
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          conda install -c conda-forge pytest pytest-cov
+          python -m pip install --upgrade pip
+          pip install pytest-split
+          pip install -r requirements.txt
+          pip install -r dev_requirements.txt
+          pip install "bm4d>=4.2.2"
+          pip install "bm3d>=4.0.0"
+          pip install "ray[tune]>=2.44"
+          pip install hyperopt
+          pip install "setuptools<82.0.0"  # workaround for hyperopt 0.2.7
+          pip install pydantic
+          pip install "orbax-checkpoint>=0.5.0"
+          pip install jaxdecomp
+          conda install -c conda-forge "svmbir>=0.4.0"
+          conda install -c conda-forge astra-toolbox
+          conda install -c conda-forge pyyaml
+      # Install package to be tested
+      - name: Install package to be tested
+        run: pip install -e .
+      # Enable tmate debugging of manually-triggered workflows if the input option was provided
+      - name: Setup tmate session
+        uses: mxschmitt/action-tmate@v3
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.debug_enabled }}
+      # Run unit tests
+      - name: Run main unit tests
+        run: |
+          DURATIONS_FILE=$(mktemp)
+          bzcat data/pytest/durations_ubuntu.bz2 > $DURATIONS_FILE
+          pytest -x --cov --level=2 --durations-path=$DURATIONS_FILE --splits=5 --group=${{ matrix.group }} --pyargs scico
+      # Upload coverage data
+      - name: Upload coverage
+        uses: actions/upload-artifact@v4
+        with:
+          include-hidden-files: true
+          name: coverage${{ matrix.group }}
+          path: ${{ github.workspace }}/.coverage
+      # Run doc tests
+      - name: Run doc tests
+        if: matrix.group == 1
+        run: |
+          pytest --ignore-glob="*test_*.py" --ignore=scico/linop/xray --doctest-modules scico
+          pytest --doctest-glob="*.rst" docs
+
+  coverage:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install coverage
+      - name: Download all artifacts
+        # Downloads coverage1, coverage2, etc.
+        uses: actions/download-artifact@v8
+      - name: Run coverage
+        run: |
+          coverage combine coverage?/.coverage
+          coverage report
+          coverage xml
+      - uses: codecov/codecov-action@v4
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        with:
+          env_vars: OS,PYTHON
+          fail_ci_if_error: false
+          files: coverage.xml
+          flags: unittests
+          name: codecov-umbrella
+          verbose: true

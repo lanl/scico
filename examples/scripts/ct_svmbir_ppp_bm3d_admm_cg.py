@@ -5,34 +5,34 @@
 # with the package.
 
 """
-CT Reconstruction (ADMM Plug-and-Play Priors w/ BM3D, SVMBIR+CG)
-================================================================
+PPP (with BM3D) CT Reconstruction (ADMM with CG Subproblem Solver)
+==================================================================
 
-This example demonstrates the use of class
-[admm.ADMM](../_autosummary/scico.optimize.rst#scico.optimize.ADMM) to
-solve a tomographic reconstruction problem using the Plug-and-Play Priors
-framework :cite:`venkatakrishnan-2013-plugandplay2`, using BM3D
+This example demonstrates solution of a tomographic reconstruction problem
+using the Plug-and-Play Priors framework
+:cite:`venkatakrishnan-2013-plugandplay2`, using BM3D
 :cite:`dabov-2008-image` as a denoiser and SVMBIR :cite:`svmbir-2020` for
 tomographic projection.
 
-This version uses the data fidelity term as the ADMM f, and thus the
-optimization with respect to the data fidelity uses CG rather than the
-prox of the SVMBIRSquaredL2Loss functional.
+There are two versions of this example, solving the same problem in two
+different ways. This version uses the data fidelity term as the ADMM $f$,
+and thus the optimization with respect to the data fidelity uses CG rather
+than the prox of the `SVMBIRSquaredL2Loss` functional, as in the
+[other version](ct_svmbir_ppp_bm3d_admm_prox.rst).
 """
 
 import numpy as np
 
-import jax
-
-import matplotlib.pyplot as plt
+import komplot as kplt
 import svmbir
+from mpl_toolkits.axes_grid1 import make_axes_locatable
 from xdesign import Foam, discrete_phantom
 
 import scico.numpy as snp
-from scico import metric, plot
+from scico import metric
 from scico.functional import BM3D, NonNegativeIndicator
 from scico.linop import Diagonal, Identity
-from scico.linop.radon_svmbir import SVMBIRSquaredL2Loss, TomographicProjector
+from scico.linop.xray.svmbir import SVMBIRSquaredL2Loss, XRayTransform
 from scico.optimize.admm import ADMM, LinearSubproblemSolver
 from scico.util import device_info
 
@@ -42,7 +42,7 @@ Generate a ground truth image.
 N = 256  # image size
 density = 0.025  # attenuation density of the image
 np.random.seed(1234)
-x_gt = discrete_phantom(Foam(size_range=[0.05, 0.02], gap=0.02, porosity=0.3), size=N - 10)
+x_gt = discrete_phantom(Foam(size_range=[0.075, 0.005], gap=2e-3, porosity=1.0), size=N - 10)
 x_gt = x_gt / np.max(x_gt) * density
 x_gt = np.pad(x_gt, 5)
 x_gt[x_gt < 0] = 0
@@ -54,7 +54,7 @@ Generate tomographic projector and sinogram.
 num_angles = int(N / 2)
 num_channels = N
 angles = snp.linspace(0, snp.pi, num_angles, endpoint=False, dtype=snp.float32)
-A = TomographicProjector(x_gt.shape, angles, num_channels)
+A = XRayTransform(x_gt.shape, angles, num_channels)
 sino = A @ x_gt
 
 
@@ -87,7 +87,9 @@ x_mrf = svmbir.recon(
 """
 Set up an ADMM solver.
 """
-y, x0, weights = jax.device_put([y, x_mrf, weights])
+y = snp.array(y)
+x0 = snp.array(x_mrf)
+weights = snp.array(weights)
 
 ρ = 15  # ADMM penalty parameter
 σ = density * 0.18  # denoiser sigma
@@ -104,7 +106,7 @@ solver = ADMM(
     x0=x0,
     maxiter=20,
     subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-4, "maxiter": 100}),
-    itstat_options={"display": True, "period": 1},
+    itstat_options={"display": True, "period": 5},
 )
 
 
@@ -119,37 +121,40 @@ hist = solver.itstat_object.history(transpose=True)
 """
 Show the recovered image.
 """
-norm = plot.matplotlib.colors.Normalize(vmin=-0.1 * density, vmax=1.2 * density)
-fig, ax = plt.subplots(1, 3, figsize=[15, 5])
-plot.imview(img=x_gt, title="Ground Truth Image", cbar=True, fig=fig, ax=ax[0], norm=norm)
-plot.imview(
-    img=x_mrf,
+norm = kplt.colors.Normalize(vmin=-0.1 * density, vmax=1.2 * density)
+fig, ax = kplt.subplots(
+    1, 3, sharex=True, sharey=True, gridspec_kw={"width_ratios": [1, 1, 1.12]}, figsize=(15, 5)
+)
+kplt.imview(x_gt, title="Ground Truth Image", cmap="Blues", ax=ax[0], norm=norm)
+kplt.imview(
+    x_mrf,
     title=f"MRF (PSNR: {metric.psnr(x_gt, x_mrf):.2f} dB)",
-    cbar=True,
-    fig=fig,
+    cmap="Blues",
     ax=ax[1],
     norm=norm,
 )
-plot.imview(
-    img=x_bm3d,
+kplt.imview(
+    x_bm3d,
     title=f"BM3D (PSNR: {metric.psnr(x_gt, x_bm3d):.2f} dB)",
-    cbar=True,
-    fig=fig,
+    cmap="Blues",
     ax=ax[2],
     norm=norm,
 )
+divider = make_axes_locatable(ax[2])
+cax = divider.append_axes("right", size="5%", pad=0.2)
+fig.colorbar(ax[2].get_images()[0], ax=ax[2], cax=cax)
 fig.show()
 
 
 """
 Plot convergence statistics.
 """
-plot.plot(
-    snp.vstack((hist.Prml_Rsdl, hist.Dual_Rsdl)).T,
-    ptyp="semilogy",
+kplt.plot(
+    snp.array((hist.Prml_Rsdl, hist.Dual_Rsdl)).T,
+    ylog=True,
     title="Residuals",
-    xlbl="Iteration",
-    lgnd=("Primal", "Dual"),
+    xlabel="Iteration",
+    legend=("Primal", "Dual"),
 )
 
 
