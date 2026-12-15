@@ -60,6 +60,42 @@ def test_aniso_1d(circular):
     assert metric.rel_res(g(C(x_tvdn)), h(x_tvdn)) < 1e-6
 
 
+@pytest.mark.parametrize("pad_size", [1, 2, 3, 5])
+@pytest.mark.parametrize("tvtype", ["aniso", "iso"])
+def test_pad_size(tvtype, pad_size):
+    # pad_size controls only the amount of scratch padding used internally for
+    # non-circular boundaries; any value should give the same prox result (once
+    # the padding is cropped away) as the mathematically sufficient default of 1.
+    N = 16
+    x, key = scico.random.randn((N, N), seed=0, dtype=np.float32)
+    cls = functional.AnisotropicTVNorm if tvtype == "aniso" else functional.IsotropicTVNorm
+
+    h1 = cls(circular=False, input_shape=x.shape)
+    hp = cls(circular=False, pad_size=pad_size, input_shape=x.shape)
+    assert h1.pad_size == 1
+    assert hp.pad_size == pad_size
+
+    px1 = h1.prox(x, lam=0.1)
+    pxp = hp.prox(x, lam=0.1)
+
+    # Padding is actually applied internally, by the requested amount.
+    assert hp.WP.output_shape[-1] == N + pad_size
+
+    # Prox output shape and value are unaffected by the amount of internal padding.
+    assert pxp.shape == x.shape
+    np.testing.assert_allclose(pxp, px1, rtol=1e-6)
+
+
+def test_pad_size_circular_unused():
+    # pad_size is only relevant to non-circular boundaries; it has no effect, and
+    # need not even be constructible, when circular is True.
+    N = 16
+    x, key = scico.random.randn((N, N), seed=0, dtype=np.float32)
+    h1 = functional.AnisotropicTVNorm(circular=True, input_shape=x.shape)
+    hp = functional.AnisotropicTVNorm(circular=True, pad_size=5, input_shape=x.shape)
+    np.testing.assert_allclose(hp.prox(x, lam=0.1), h1.prox(x, lam=0.1), rtol=1e-6)
+
+
 class Test2D:
     def setup_method(self):
         N = 32
