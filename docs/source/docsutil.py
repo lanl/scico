@@ -195,6 +195,16 @@ class TypehintsFormatter:
     both generates a warning and forces a full rebuild on every run (see
     `sphinx.config.is_serializable`). An instance of this class holds no
     state, and is therefore trivially picklable.
+
+    This class can be deleted, and ``typehints_formatter`` assigned a
+    plain function again, once the lower bound on
+    ``sphinx-autodoc-typehints`` in ``docs/docs_requirements.txt``
+    reaches **3.15.0**. That release added an internal
+    ``_CachedCallable`` wrapper which compares the configured callable
+    by its source text, so that a function no longer defeats the cache.
+    The bound is not raised here because 3.15.0 requires
+    ``sphinx >= 9.1`` and Python >= 3.12, while scico itself supports
+    Python >= 3.11.
     """
 
     # Cached on the class rather than on instances so that instances
