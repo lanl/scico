@@ -456,7 +456,7 @@ def distributed_data_generation(
     def data_gen(chunk, size, imgf, seedg):
         # Restrict visibility to a single GPU (if any) before any jax functions are
         # called, to avoid conflicts between ray's own GPU resource management and
-        # jax's expectation of GPU availability.
+        # jax's expectation of GPU availability. See https://github.com/ray-project/ray/issues/46760
         os.environ["XLA_PYTHON_CLIENT_PREALLOCATE"] = "false"
         os.environ["CUDA_VISIBLE_DEVICES"] = "0"
         # One call per image, seeded by the image's index in the stream.
