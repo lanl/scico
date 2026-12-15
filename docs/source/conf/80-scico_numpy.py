@@ -1,5 +1,6 @@
 import re
 from inspect import getmembers
+from typing import AnyStr
 
 from docsutil import is_function_like, wrap_jax_callables
 
@@ -73,3 +74,27 @@ scico.numpy.testing.assert_raises_regex.__doc__ = re.sub(
 scico.numpy.BlockArray.global_shards.__doc__ = re.sub(
     r"`Shard`s", r"`Shard`\ s", scico.numpy.BlockArray.global_shards.__doc__, flags=re.M
 )
+
+
+# Bind AnyStr in the module that scico.numpy.testing takes tempdir and temppath from.
+#
+# Neither function carries any annotation at run time, so sphinx_autodoc_typehints
+# backfills its types from numpy/testing/_private/utils.pyi. That stub declares each as a
+# series of @overload definitions, the first declaring no PEP 695 type parameters and the
+# later ones declaring [AnyStr: (bytes, str)]. The extension collects the type parameters
+# of the first overload only, while taking annotations from all of them, so AnyStr is
+# resolved against the run-time module globals, where it does not exist, and four "Cannot
+# resolve forward reference" warnings are reported. typing.AnyStr is TypeVar("AnyStr",
+# bytes, str), exactly what the stub declares, so binding it here resolves the reference
+# and renders the type correctly rather than merely silencing the warning.
+#
+# Remove once tox-dev/sphinx-autodoc-typehints#1167 is resolved and the fix has reached a
+# release that docs/docs_requirements.txt requires. No version test is needed, and none
+# should be added: releases before 3.14.0 do not read stub files at all, so the name is
+# simply never looked up, and once the issue is fixed the extension binds the parameter in
+# a scope that takes precedence over this module-level name. The assignment is inert in
+# both cases. It is guarded only against numpy itself one day defining the name.
+import numpy.testing._private.utils
+
+if not hasattr(numpy.testing._private.utils, "AnyStr"):
+    numpy.testing._private.utils.AnyStr = AnyStr
