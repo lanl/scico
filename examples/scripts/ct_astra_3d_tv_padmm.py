@@ -5,8 +5,8 @@
 # with the package.
 
 r"""
-3D TV-Regularized Sparse-View CT Reconstruction (Proximal ADMM Solver)
-======================================================================
+3D TV-Regularized Sparse-View CT Reconstruction (Proximal ADMM Solver, ASTRA Projector)
+=======================================================================================
 
 This example demonstrates solution of a sparse-view, 3D CT
 reconstruction problem with isotropic total variation (TV)
@@ -47,7 +47,7 @@ tangle = snp.array(create_tangle_phantom(Nx, Ny, Nz))
 n_projection = 10  # number of projections
 angles = np.linspace(0, np.pi, n_projection, endpoint=False)  # evenly spaced projection angles
 det_spacing = [1.0, 1.0]
-det_count = [Nz, max(Nx, Ny)]
+det_count = (Nz, max(Nx, Ny))
 vectors = angle_to_vector(det_spacing, angles)
 
 # It would have been more straightforward to use the det_spacing and angles keywords

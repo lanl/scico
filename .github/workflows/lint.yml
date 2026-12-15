@@ -1,4 +1,4 @@
-# Run isort and black on pushes to main and any pull requests
+# Run isort, black, pylint and flake8 on pushes to main and any pull requests
 
 name: lint
 
@@ -8,6 +8,12 @@ on:
           - main
     pull_request:
 
+# Cancel any run of this workflow still in progress for the same branch or
+# pull request, since its result has been superseded
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -15,7 +21,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: "3.14"
       - name: Black code formatter
         uses: psf/black@stable
         with:
@@ -26,3 +32,7 @@ jobs:
         run: |
           pip install pylint
           pylint --disable=all --enable=missing-docstring,broad-exception-raised scico
+      - name: Flake8 pyflakes checks
+        run: |
+          pip install flake8
+          flake8 --select=F --exclude=scico/test scico

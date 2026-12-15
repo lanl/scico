@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2020-2025 by SCICO Developers
+# Copyright (C) 2020-2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -11,10 +11,7 @@
 # see https://www.python.org/dev/peps/pep-0563/
 from __future__ import annotations
 
-from functools import partial
-from typing import List, Optional, Union
-
-import jax
+from typing import Any, Dict, List, Optional, Tuple, Union, cast
 
 import scico.numpy as snp
 from scico.functional import Functional
@@ -69,7 +66,7 @@ class PGM(Optimizer):
         L0: float,
         x0: Union[Array, BlockArray],
         step_size: Optional[PGMStepSize] = None,
-        **kwargs,
+        **kwargs: Any,
     ):
         r"""
 
@@ -111,7 +108,8 @@ class PGM(Optimizer):
         return PGM._x_step(self.f, self.g, v, L)
 
     @staticmethod
-    @partial(jax.jit, static_argnums=(0, 1))
+    # Jit temporarily disabled due to issues with sharded arrays
+    # @partial(jax.jit, static_argnums=(0, 1))
     def _x_step(
         f: Functional, g: Functional, v: Union[Array, BlockArray], L: float
     ) -> Union[Array, BlockArray]:
@@ -126,11 +124,15 @@ class PGM(Optimizer):
         """
         return snp.all(snp.isfinite(self.x))
 
-    def _objective_evaluatable(self):
+    def _objective_evaluatable(self) -> bool:
         """Determine whether the objective function can be evaluated."""
-        return self.f.has_eval and self.g.has_eval
+        # bool(): Functional.has_eval is declared Optional[bool], being None until a
+        # subclass sets it, so the conjunction below is Optional[bool] while the base
+        # class declares this method as returning bool. The value is only ever used in
+        # a boolean test, so None and False are already equivalent to every caller.
+        return bool(self.f.has_eval and self.g.has_eval)
 
-    def _itstat_extra_fields(self):
+    def _itstat_extra_fields(self) -> Tuple[Dict[str, str], List[str]]:
         """Define linearized ADMM-specific iteration statistics fields."""
         itstat_fields = {"L": "%9.3e", "Residual": "%9.3e"}
         itstat_attrib = ["L", "norm_residual()"]
@@ -173,7 +175,7 @@ class PGM(Optimizer):
         """
         return self.fixed_point_residual
 
-    def step(self):
+    def step(self) -> None:
         """Take a single PGM step."""
         # Update reciprocal of step size using current solution.
         self.L = self.step_size.update(self.x)
@@ -200,7 +202,7 @@ class AcceleratedPGM(PGM):
         L0: float,
         x0: Union[Array, BlockArray],
         step_size: Optional[PGMStepSize] = None,
-        **kwargs,
+        **kwargs: Any,
     ):
         r"""
         Args:
@@ -220,7 +222,7 @@ class AcceleratedPGM(PGM):
         self.v = x0
         self.t = 1.0
 
-    def step(self):
+    def step(self) -> None:
         """Take a single AcceleratedPGM step."""
         x_old = self.x
         # Update reciprocal of step size using current extrapolation.
@@ -231,7 +233,10 @@ class AcceleratedPGM(PGM):
         if isinstance(self.step_size, RobustLineSearchStepSize):
             # Robust line search step size uses a different extrapolation sequence.
             # Update in solution is computed while updating the reciprocal of step size.
-            self.x = self.step_size.Z
+            # RobustLineSearchStepSize.update, called just above, ends by
+            # assigning Z unconditionally, so it is set by here; the attribute is
+            # declared Optional because it is None before the first update.
+            self.x = cast(Union[Array, BlockArray], self.step_size.Z)
             self.fixed_point_residual = snp.linalg.norm(self.x - x_old)
         else:
             self.x = self.x_step(self.v, self.L)
