@@ -10,6 +10,12 @@ on:
 
   workflow_dispatch:
 
+# Cancel any run of this workflow still in progress for the same branch or
+# pull request, since its result has been superseded
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
 
   test:
@@ -24,19 +30,31 @@ jobs:
         shell: bash -l {0}
     steps:
       # Check-out the repository under $GITHUB_WORKSPACE
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
+          lfs: true
+      # Configure Git LFS cache
+      - name: Cache Git LFS files
+        uses: actions/cache@v6
+        with:
+          path: .git/lfs
+          key: lfs-${{ runner.os }}-${{ hashFiles('.gitattributes') }}
+          restore-keys: |
+            lfs-${{ runner.os }}
+      # Fetch any uncached Git LFS files
+      - name: Fetch remaining LFS files
+        run: git lfs pull
       # Set up conda environment
       - name: Set up miniconda
-        uses: conda-incubator/setup-miniconda@v3
+        uses: conda-incubator/setup-miniconda@v4
         with:
             miniforge-version: latest
             activate-environment: test-env
-            python-version: "3.12"
+            python-version: "3.14"
       # Configure conda environment cache
       - name: Set up conda environment cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.CONDA }}/envs
           key: conda-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements.txt') }}-${{ hashFiles('dev_requirements.txt') }}-${{ env.CACHE_NUMBER }}
@@ -57,13 +75,14 @@ jobs:
           pip install pytest-split
           pip install -r requirements.txt
           pip install -r dev_requirements.txt
-          pip install bm3d>=4.0.0
-          pip install bm4d>=4.0.0
+          pip install "bm3d>=4.0.0"
+          pip install "bm4d>=4.0.0"
           pip install "ray[tune]>=2.44"
           pip install hyperopt
+          pip install "setuptools<82.0.0"  # workaround for hyperopt 0.2.7
           pip install pydantic
           pip install "orbax-checkpoint>=0.5.0"
-          #conda install -c conda-forge svmbir>=0.4.0
+          #conda install -c conda-forge "svmbir>=0.4.0"
           conda install -c astra-toolbox astra-toolbox
           conda install -c conda-forge pyyaml
       # Install package to be tested

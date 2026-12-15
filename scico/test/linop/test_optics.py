@@ -11,14 +11,14 @@ from scico.linop.optics import (
     radial_transverse_frequency,
 )
 from scico.random import randn
-from scico.test.linop.test_linop import adjoint_test
+from scico.test.helpers import adjoint_test
 
 prop_list = [AngularSpectrumPropagator, FresnelPropagator, FraunhoferPropagator]
 
 
 class TestPropagator:
     def setup_method(self, method):
-        key = jax.random.PRNGKey(12345)
+        key = jax.random.key(12345)
         self.N = 128
         self.dx = 1
         self.k0 = 1

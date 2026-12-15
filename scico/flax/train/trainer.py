@@ -10,6 +10,7 @@
 
 Assumes sharded batched data and uses data parallel training.
 """
+
 import warnings
 
 warnings.simplefilter(action="ignore", category=FutureWarning)
@@ -25,6 +26,7 @@ from flax import jax_utils
 from flax.training import common_utils
 from scico.diagnostics import IterationStats
 from scico.numpy import Array
+from scico.typing import DType
 
 from .checkpoints import checkpoint_restore, checkpoint_save
 from .clu_utils import get_parameter_overview
@@ -39,7 +41,6 @@ from .typed_dict import ConfigDict, DataSetDict, MetricsDict, ModelVarDict
 ModuleDef = Any
 KeyArray = Union[Array, jax.Array]
 PyTree = Any
-DType = Any
 
 
 # sync across replicas
@@ -85,9 +86,9 @@ class BasicFlaxTrainer:
         """
         # Configure seed
         if "seed" not in config:
-            key = jax.random.PRNGKey(0)
+            key = jax.random.key(0)
         else:
-            key = jax.random.PRNGKey(config["seed"])
+            key = jax.random.key(config["seed"])
         # Split seed for data iterators and model initialization
         key1, key2 = jax.random.split(key)
 
@@ -112,7 +113,7 @@ class BasicFlaxTrainer:
         config: ConfigDict,
         len_train: int,
         len_test: int,
-    ):
+    ) -> None:
         """Extract configuration parameters and construct training functions.
 
         Parameters and functions are passed in the configuration
@@ -133,7 +134,7 @@ class BasicFlaxTrainer:
         config: ConfigDict,
         len_train: int,
         len_test: int,
-    ):
+    ) -> None:
         """Configure training, evaluation and monitoring steps.
 
         Args:
@@ -179,7 +180,7 @@ class BasicFlaxTrainer:
         else:
             self.log_every_steps = config["log_every_steps"]
 
-    def configure_reporting(self, config: ConfigDict):
+    def configure_reporting(self, config: ConfigDict) -> None:
         """Configure logging and checkpointing.
 
         The parameters configured correspond to
@@ -225,7 +226,7 @@ class BasicFlaxTrainer:
             # Return model variables
             self.return_state = False
 
-    def configure_training_functions(self, config: ConfigDict):
+    def configure_training_functions(self, config: ConfigDict) -> None:
         """Construct training functions.
 
         Default functions are used if not specified in configuration.
@@ -298,7 +299,7 @@ class BasicFlaxTrainer:
         test_ds: DataSetDict,
         key: KeyArray,
         mdtype: DType,
-    ):
+    ) -> None:
         """Construct iterators for training and testing (evaluation) sets.
 
         Args:
@@ -340,7 +341,7 @@ class BasicFlaxTrainer:
             )
         )
 
-    def define_parallel_training_functions(self):
+    def define_parallel_training_functions(self) -> None:
         """Construct parallel versions of training functions.
 
         Construct parallel versions of training functions via
@@ -381,7 +382,7 @@ class BasicFlaxTrainer:
         key: KeyArray,
         model: ModuleDef,
         variables0: Optional[ModelVarDict] = None,
-    ):
+    ) -> None:
         """Construct and initialize Flax train state.
 
         A train state object helps to keep optimizer and module
@@ -449,7 +450,7 @@ class BasicFlaxTrainer:
                 self.checkpoint(state)
 
         # Wait for finishing asynchronous execution
-        jax.random.normal(jax.random.PRNGKey(0), ()).block_until_ready()
+        jax.random.normal(jax.random.key(0), ()).block_until_ready()
         # Close object for iteration stats if logging
         if self.logflag:
             assert self.itstat_object is not None
@@ -461,7 +462,7 @@ class BasicFlaxTrainer:
         # Extract one copy of state
         state = jax_utils.unreplicate(state)
         if self.return_state:
-            return state, self.itstat_object  # type: ignore
+            return state, self.itstat_object
 
         dvar: ModelVarDict = {
             "params": state.params,
@@ -472,7 +473,9 @@ class BasicFlaxTrainer:
 
         return dvar, self.itstat_object  # type: ignore
 
-    def update_metrics(self, state: TrainState, step: int, train_metrics: List[MetricsDict], t0):
+    def update_metrics(
+        self, state: TrainState, step: int, train_metrics: List[MetricsDict], t0: float
+    ) -> None:
         """Compute metrics for current model state.
 
         Metrics for training and testing (eval) sets are computed and
@@ -519,7 +522,7 @@ class BasicFlaxTrainer:
         assert isinstance(self.itstat_object, IterationStats)  # for mypy
         self.itstat_object.insert(self.itstat_insert_func(ArgumentStruct(**summary)))
 
-    def checkpoint(self, state: TrainState):  # pragma: no cover
+    def checkpoint(self, state: TrainState) -> None:  # pragma: no cover
         """Checkpoint training state if enabled.
 
         Args:
@@ -528,7 +531,7 @@ class BasicFlaxTrainer:
         if self.checkpointing:
             checkpoint_save(jax_utils.unreplicate(state), self.config, self.workdir)
 
-    def log(self, logstr: str):
+    def log(self, logstr: str) -> None:
         """Print stats to output terminal if logging is enabled.
 
         Args:

@@ -9,12 +9,12 @@ import pytest
 
 from scico.linop import Convolve, ConvolveByX, LinearOperator
 from scico.random import randn
-from scico.test.linop.test_linop import AbsMatOp, adjoint_test
+from scico.test.helpers import AbsMatOp, adjoint_test
 
 
 class TestConvolve:
     def setup_method(self, method):
-        self.key = jax.random.PRNGKey(12345)
+        self.key = jax.random.key(12345)
 
     @pytest.mark.parametrize("input_dtype", [np.float32, np.complex64])
     @pytest.mark.parametrize("input_shape", [(16,), (16, 24)])
@@ -50,7 +50,7 @@ class TestConvolve:
 class ConvolveTestObj:
     def __init__(self):
         dtype = np.float32
-        key = jax.random.PRNGKey(12345)
+        key = jax.random.key(12345)
 
         self.psf_A, key = randn((3,), dtype=dtype, key=key)
         self.psf_B, key = randn((3,), dtype=dtype, key=key)
@@ -86,7 +86,7 @@ def test_init(testobj):
 
 
 @pytest.mark.parametrize("operator", [op.mul, op.truediv])
-def test_scalar_left(testobj, operator):
+def test_scalar_second(testobj, operator):
     A = operator(testobj.A, testobj.scalar)
     x = testobj.x
     B = Convolve(input_shape=(16,), h=operator(testobj.psf_A, testobj.scalar))
@@ -94,7 +94,7 @@ def test_scalar_left(testobj, operator):
 
 
 @pytest.mark.parametrize("operator", [op.mul, op.truediv])
-def test_scalar_right(testobj, operator):
+def test_scalar_first(testobj, operator):
     if operator == op.truediv:
         pytest.xfail("scalar / LinearOperator is not supported")
     A = operator(testobj.scalar, testobj.A)
@@ -175,7 +175,7 @@ def test_dimension_mismatch(testobj):
 
 class TestConvolveByX:
     def setup_method(self, method):
-        self.key = jax.random.PRNGKey(12345)
+        self.key = jax.random.key(12345)
 
     @pytest.mark.parametrize("input_dtype", [np.float32, np.complex64])
     @pytest.mark.parametrize("input_shape", [(16,), (16, 24)])
@@ -212,7 +212,7 @@ class TestConvolveByX:
 class ConvolveByXTestObj:
     def __init__(self):
         dtype = np.float32
-        key = jax.random.PRNGKey(12345)
+        key = jax.random.key(12345)
 
         self.x_A, key = randn((3,), dtype=dtype, key=key)
         self.x_B, key = randn((3,), dtype=dtype, key=key)

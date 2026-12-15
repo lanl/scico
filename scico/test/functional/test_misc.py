@@ -5,7 +5,7 @@ import jax
 import pytest
 
 import scico.numpy as snp
-from scico import functional
+from scico import functional, linop
 
 
 class TestCheckAttrs:
@@ -15,6 +15,7 @@ class TestCheckAttrs:
     # Generate a list of all functionals in scico.functionals that we will check
     ignore = [
         functional.Functional,
+        functional.FunctionalSum,
         functional.ScaledFunctional,
         functional.SeparableFunctional,
         functional.ComposedFunctional,
@@ -98,7 +99,10 @@ def test_scalar_vmap():
     non_vmap = np.array([foo(c) for c in c_list])
 
     vmapped = jax.vmap(foo)(snp.array(c_list))
-    np.testing.assert_allclose(non_vmap, vmapped)
+    # The loop and the mapped computation are compiled differently, so their
+    # float32 results may differ in the final bit. The numpy default rtol of
+    # 1e-7 is below float32 resolution and so requires exact equality.
+    np.testing.assert_allclose(non_vmap, vmapped, rtol=1e-6)
 
 
 def test_scalar_pmap():
@@ -111,7 +115,8 @@ def test_scalar_pmap():
     c_list = np.random.randn(jax.device_count())
     non_pmap = np.array([foo(c) for c in c_list])
     pmapped = jax.pmap(foo)(c_list)
-    np.testing.assert_allclose(non_pmap, pmapped)
+    # As in test_scalar_vmap, a tolerance coarser than float32 resolution.
+    np.testing.assert_allclose(non_pmap, pmapped, rtol=1e-6)
 
 
 def test_scalar_aggregation():
@@ -124,3 +129,20 @@ def test_scalar_aggregation():
     assert isinstance(h, functional.ScaledFunctional)
     assert isinstance(h.functional, functional.L2Norm)
     assert h.scale == 10.0
+
+
+@pytest.mark.parametrize(
+    "func",
+    [
+        functional.ZeroFunctional(),
+        functional.SeparableFunctional((functional.ZeroFunctional(), functional.ZeroFunctional())),
+        functional.ComposedFunctional(functional.ZeroFunctional(), linop.Identity((4,))),
+        functional.FunctionalSum(functional.ZeroFunctional(), functional.ZeroFunctional()),
+    ],
+)
+def test_repr_str(func):
+    fname = str(func)
+    frepr = repr(func)
+    assert fname in frepr
+    assert "has_eval:" in frepr
+    assert "has_prox:" in frepr

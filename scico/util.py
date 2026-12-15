@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2020-2025 by SCICO Developers
+# Copyright (C) 2020-2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
 # package.
 
 """General utility functions."""
-
 
 from __future__ import annotations
 
@@ -19,6 +18,8 @@ from timeit import default_timer as timer
 from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
 import jax
+from jax import Device
+from jax.sharding import Sharding
 
 
 def rgetattr(obj: object, name: str, default: Optional[Any] = None) -> Any:
@@ -44,7 +45,7 @@ def rgetattr(obj: object, name: str, default: Optional[Any] = None) -> Any:
             raise e
 
 
-def rsetattr(obj: object, name: str, value: Any):
+def rsetattr(obj: object, name: str, value: Any) -> None:
     """Recursive version of :func:`setattr`.
 
     Args:
@@ -107,7 +108,23 @@ def partial(func: Callable, indices: Sequence, *fixargs: Any, **fixkwargs: Any) 
     return pfunc
 
 
-def device_info(devid: int = 0) -> str:  # pragma: no cover
+def _dev_info_device(dev: Device) -> str:
+    """Get a string describing the specified device.
+
+    Args:
+        dev: Device object.
+
+    Returns:
+        Device description string.
+    """
+    if dev.platform == "cpu":
+        info = f"CPU {dev.id:2}"
+    else:
+        info = f"{dev.platform.upper()} {dev.id:2}  {dev.device_kind}"
+    return info
+
+
+def _dev_info_int(devid: int) -> str:
     """Get a string describing the specified device.
 
     Args:
@@ -120,10 +137,49 @@ def device_info(devid: int = 0) -> str:  # pragma: no cover
     if devid >= numdev:
         raise RuntimeError(f"Requested information for device {devid} but only {numdev} present.")
     dev = jax.devices()[devid]
-    if dev.platform == "cpu":
-        info = "CPU"
+    return _dev_info_device(dev)
+
+
+def _dev_info_shard(shard: Sharding) -> List[str]:
+    """Get a string describing the devices in the specified sharding.
+
+    Args:
+        shard: Sharding object.
+
+    Returns:
+        Device description string.
+    """
+    info = []
+    for dev in sorted(shard.device_set, key=lambda d: d.id):
+        info.append(_dev_info_device(dev))
+    return info
+
+
+def device_info(
+    dev: Union[int, Device, Sharding] = 0, string: bool = True
+) -> Union[str, List[str]]:  # pragma: no cover
+    """Get a string describing the specified device(s).
+
+    Args:
+        devid: ID number of device.
+        string: If ``True`` return as a string, otherwise return as a list.
+
+    Returns:
+        Device description string or list.
+    """
+    if isinstance(dev, int):
+        info = [_dev_info_int(dev)]
+    elif isinstance(dev, Device):
+        info = [_dev_info_device(dev)]
+    elif isinstance(dev, Sharding):
+        info = _dev_info_shard(dev)
     else:
-        info = f"{dev.platform.upper()} ({dev.device_kind})"
+        raise TypeError("Argument dev must be of type Device, Sharding, or int, got {type(dev)}.")
+    if string:
+        if len(info) == 1:
+            return info[0]
+        else:
+            return "\n" + "\n".join(info)
     return info
 
 
@@ -147,11 +203,14 @@ def check_for_tracer(func: Callable) -> Callable:
     return wrapper
 
 
-def url_get(url: str, maxtry: int = 3, timeout: int = 10) -> io.BytesIO:  # pragma: no cover
+def url_get(
+    url: str, headers: Optional[dict] = None, maxtry: int = 3, timeout: int = 10
+) -> io.BytesIO:  # pragma: no cover
     """Get content of a file via a URL.
 
     Args:
         url: URL of the file to be downloaded.
+        headers: Dict of header strings for request.
         maxtry: Maximum number of download retries.
         timeout: Timeout in seconds for blocking operations.
 
@@ -162,12 +221,15 @@ def url_get(url: str, maxtry: int = 3, timeout: int = 10) -> io.BytesIO:  # prag
         ValueError: If the maxtry parameter is not greater than zero.
         urllib.error.URLError: If the file cannot be downloaded.
     """
-
     if maxtry <= 0:
         raise ValueError("Argument 'maxtry' should be greater than zero.")
+
+    if headers is None:
+        headers = {}
+    req = urlrequest.Request(url, headers=headers)
     for ntry in range(maxtry):
         try:
-            rspns = urlrequest.urlopen(url, timeout=timeout)
+            rspns = urlrequest.urlopen(req, timeout=timeout)
             cntnt = rspns.read()
             break
         except urlerror.URLError as e:
@@ -219,7 +281,7 @@ class Timer:
                 self.td[lbl] = 0.0
                 self.t0[lbl] = None
 
-    def start(self, labels: Optional[Union[str, List[str]]] = None):
+    def start(self, labels: Optional[Union[str, List[str]]] = None) -> None:
         """Start specified timer(s).
 
         Args:
@@ -249,7 +311,7 @@ class Timer:
             if self.t0[lbl] is None:
                 self.t0[lbl] = t
 
-    def stop(self, labels: Optional[Union[str, List[str]]] = None):
+    def stop(self, labels: Optional[Union[str, List[str]]] = None) -> None:
         """Stop specified timer(s).
 
         Args:
@@ -286,7 +348,7 @@ class Timer:
                 # Set start time to None to indicate timer is not running
                 self.t0[lbl] = None
 
-    def reset(self, labels: Optional[Union[str, List[str]]] = None):
+    def reset(self, labels: Optional[Union[str, List[str]]] = None) -> None:
         """Reset specified timer(s).
 
         Args:
@@ -446,7 +508,7 @@ class ContextTimer:
         self.label = label
         self.action = action
 
-    def __enter__(self):
+    def __enter__(self) -> ContextTimer:
         """Start the timer and return this ContextTimer instance."""
 
         if self.action == "StartStop":

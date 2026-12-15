@@ -1,4 +1,4 @@
-[![Python \>= 3.8](https://img.shields.io/badge/python-3.8+-green.svg)](https://www.python.org/)
+[![Python \>= 3.11](https://img.shields.io/badge/python-3.11+-green.svg)](https://www.python.org/)
 [![Package License](https://img.shields.io/github/license/lanl/scico.svg)](https://github.com/lanl/scico/blob/main/LICENSE)
 [![Code style](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 [![Documentation Status](https://readthedocs.org/projects/scico/badge/?version=latest)](http://scico.readthedocs.io/en/latest/?badge=latest)
@@ -62,7 +62,7 @@ License (see the `LICENSE` file for details).
 
 LANL open source approval reference C20091.
 
-\(c\) 2020-2025. Triad National Security, LLC. All rights reserved. This
+\(c\) 2020-2026. Triad National Security, LLC. All rights reserved. This
 program was produced under U.S. Government contract 89233218CNA000001
 for Los Alamos National Laboratory (LANL), which is operated by Triad
 National Security, LLC for the U.S. Department of Energy/National

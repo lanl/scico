@@ -42,13 +42,12 @@ with respect to those in :mod:`jax.scipy.optimize`:
 - The solvers in this module can't be JIT compiled, and gradients cannot
   be taken through them.
 
-In the future, these wrapper functions may be replaced with a dependency on
-`JAXopt <https://github.com/google/jaxopt>`__.
+In the future, these wrapper functions may be replaced with a dependency
+on `JAXopt <https://github.com/google/jaxopt>`__.
 """
 
-
 from functools import wraps
-from typing import Any, Callable, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, List, Optional, Sequence, Tuple, Union, cast
 
 import numpy as np
 
@@ -67,7 +66,7 @@ from scico.linop import (
 )
 from scico.metric import rel_res
 from scico.numpy import Array, BlockArray
-from scico.numpy.util import is_real_dtype
+from scico.numpy.util import is_complex_dtype, is_nested, is_real_dtype
 from scico.typing import BlockShape, DType, Shape
 from scipy import optimize as spopt
 
@@ -90,7 +89,7 @@ def _wrap_func(func: Callable, shape: Union[Shape, BlockShape], dtype: DType) ->
     @wraps(func)
     def wrapper(x, *args):
         # apply val_grad_func to un-vectorized input
-        val = val_func(snp.reshape(x, shape).astype(dtype), *args)
+        val = val_func(_unravel(x, shape).astype(dtype), *args)
 
         # Convert val into numpy array, cast to float, convert to scalar
         val = np.array(val).astype(float)
@@ -122,7 +121,7 @@ def _wrap_func_and_grad(func: Callable, shape: Union[Shape, BlockShape], dtype: 
     @wraps(func)
     def wrapper(x, *args):
         # apply val_grad_func to un-vectorized input
-        val, grad = val_grad_func(snp.reshape(x, shape).astype(dtype), *args)
+        val, grad = val_grad_func(_unravel(x, shape).astype(dtype), *args)
 
         # Convert val & grad into numpy arrays, then cast to float
         # Convert 'val' into a scalar, rather than ndarray of shape (1,)
@@ -148,7 +147,9 @@ def _split_real_imag(x: Union[Array, BlockArray]) -> Union[Array, BlockArray]:
         BlockArray.
     """
     if isinstance(x, BlockArray):
-        return snp.blockarray([_split_real_imag(_) for _ in x])
+        # Iterating a BlockArray yields arrays, so the recursive call returns an
+        # array rather than a BlockArray, which its declared type cannot express.
+        return snp.blockarray([cast(Array, _split_real_imag(_)) for _ in x])
     return snp.stack((snp.real(x), snp.imag(x)))
 
 
@@ -162,12 +163,48 @@ def _join_real_imag(x: Union[Array, BlockArray]) -> Union[Array, BlockArray]:
         x: Array to join.
 
     Returns:
-        A complex array with real and imaginary parts taken from `x[0]`
-        and `x[1]` respectively.
+        A complex array with real and imaginary parts taken from :code:`x[0]`
+        and :code:`x[1]` respectively.
     """
     if isinstance(x, BlockArray):
-        return snp.blockarray([_join_real_imag(_) for _ in x])
+        # Iterating a BlockArray yields arrays, so the recursive call returns an
+        # array rather than a BlockArray, which its declared type cannot express.
+        return snp.blockarray([cast(Array, _join_real_imag(_)) for _ in x])
     return x[0] + 1j * x[1]
+
+
+def _ravel(x: Union[Array, BlockArray]) -> Array:
+    """Vectorize an array or blockarray to a 1d array.
+
+    Args:
+        x: Array or blockarray to be vectorized.
+
+    Returns:
+        Vectorized array.
+    """
+    if isinstance(x, snp.BlockArray):
+        return jnp.hstack(x.ravel().arrays)
+    else:
+        return x.ravel()
+
+
+def _unravel(x: Array, shape: Union[Shape, BlockShape]) -> Union[Array, BlockArray]:
+    """Return a vectorized array or blockarray to its original shape.
+
+    Args:
+        x: Vectorized array representation.
+        shape: Shape of original array or blockarray.
+
+    Returns:
+        Array or blockarray with original shape.
+    """
+    if is_nested(shape):
+        sizes: List[int] = [int(np.prod(e).item()) for e in shape]
+        indices: np.ndarray = np.cumsum(sizes[:-1])
+        chunks = jnp.split(x, indices)
+        return snp.BlockArray([chunks[k].reshape(cs) for k, cs in enumerate(shape)])
+    else:
+        return x.reshape(shape)
 
 
 def minimize(
@@ -189,7 +226,7 @@ def minimize(
     from :func:`scipy.optimize.minimize` in three ways:
 
         - The `jac` options of :func:`scipy.optimize.minimize` are not
-          supported. The gradient is calculated using `jax.grad`.
+          supported. The gradient is calculated using :func:`jax.grad`.
         - Functions mapping from N-dimensional arrays -> float are
           supported.
         - Functions mapping from complex arrays -> float are supported.
@@ -199,20 +236,20 @@ def minimize(
     :func:`scipy.optimize.minimize`.
     """
 
-    if snp.util.is_complex_dtype(x0.dtype):
+    if is_complex_dtype(x0.dtype):
         # scipy minimize function requires real-valued arrays, so
         # we split x0 into a vector with real/imaginary parts stacked
         # and compose `func` with a `_join_real_imag`
         iscomplex = True
-        func_ = lambda x: func(_join_real_imag(x))
+        func_real = lambda x: func(_join_real_imag(x))
         x0 = _split_real_imag(x0)
     else:
         iscomplex = False
-        func_ = func
+        func_real = func
 
     x0_shape = x0.shape
     x0_dtype = x0.dtype
-    x0 = x0.ravel()  # if x0 is a BlockArray it will become a jax array here
+    x0 = _ravel(x0)
 
     # Run the SciPy minimizer
     if method in (
@@ -221,16 +258,16 @@ def minimize(
     ).split(
         ", "
     ):  # uses gradient info
-        min_func = _wrap_func_and_grad(func_, x0_shape, x0_dtype)
+        min_func = _wrap_func_and_grad(func_real, x0_shape, x0_dtype)
         jac = True  # see scipy.minimize docs
     else:  # does not use gradient info
-        min_func = _wrap_func(func_, x0_shape, x0_dtype)
+        min_func = _wrap_func(func_real, x0_shape, x0_dtype)
         jac = False
 
     res = spopt.OptimizeResult({"x": None})
 
     def fun(x0):
-        nonlocal res  # To use the external res and update side effect
+        nonlocal res  # To use the external res
         res = spopt.minimize(
             min_func,
             x0=x0,
@@ -241,18 +278,13 @@ def minimize(
         )  # Return OptimizeResult with x0 as ndarray
         return res.x.astype(x0_dtype)
 
-    # callback with side effects to get the OptimizeResult on the same device it was called
     res.x = jax.pure_callback(
         fun,
         jax.ShapeDtypeStruct(x0.shape, x0_dtype),
         x0,
     )
 
-    # un-vectorize the output array from spopt.minimize
-    res.x = snp.reshape(
-        res.x, x0_shape
-    )  # if x0 was originally a BlockArray then res.x is converted back to one here
-
+    res.x = _unravel(res.x, x0_shape)  # un-vectorize the output array from spopt.minimize
     if iscomplex:
         res.x = _join_real_imag(res.x)
 
@@ -305,7 +337,7 @@ def cg(
     maxiter: int = 1000,
     info: bool = True,
     M: Optional[Callable] = None,
-) -> Tuple[Array, dict]:
+) -> Union[Array, Tuple[Array, dict]]:
     r"""Conjugate Gradient solver.
 
     Solve the linear system :math:`A\mb{x} = \mb{b}`, where :math:`A` is
@@ -319,11 +351,11 @@ def cg(
           parameter need not be specified, and defaults to a zero array.
           Otherwise, it is required.
         tol: Relative residual stopping tolerance. Convergence occurs
-           when `norm(residual) <= max(tol * norm(b), atol)`.
+           when :code:`norm(residual) <= max(tol * norm(b), atol)`.
         atol: Absolute residual stopping tolerance. Convergence occurs
-           when `norm(residual) <= max(tol * norm(b), atol)`.
+           when :code:`norm(residual) <= max(tol * norm(b), atol)`.
         maxiter: Maximum iterations. Default: 1000.
-        info: If ``True`` return a tuple consting of the solution array
+        info: If ``True`` return a tuple consisting of the solution array
            and a dictionary containing diagnostic information, otherwise
            just return the solution.
         M: Preconditioner for `A`. The preconditioner should approximate
@@ -331,7 +363,8 @@ def cg(
            preconditioner.
 
     Returns:
-        tuple: A tuple (x, info) containing:
+        The solution array if `info` is ``False``, otherwise a tuple
+        `(x, info)` containing:
 
             - **x** : Solution array.
             - **info**: Dictionary containing diagnostic information.
@@ -386,7 +419,7 @@ def lstsq(
     maxiter: int = 1000,
     info: bool = False,
     M: Optional[Callable] = None,
-) -> Tuple[Array, dict]:
+) -> Union[Array, Tuple[Array, dict]]:
     r"""Least squares solver.
 
     Solve the least squares problem
@@ -404,11 +437,11 @@ def lstsq(
           parameter need not be specified, and defaults to a zero array.
           Otherwise, it is required.
         tol: Relative residual stopping tolerance. Convergence occurs
-           when `norm(residual) <= max(tol * norm(b), atol)`.
+           when :code:`norm(residual) <= max(tol * norm(b), atol)`.
         atol: Absolute residual stopping tolerance. Convergence occurs
-           when `norm(residual) <= max(tol * norm(b), atol)`.
+           when :code:`norm(residual) <= max(tol * norm(b), atol)`.
         maxiter: Maximum iterations. Default: 1000.
-        info: If ``True`` return a tuple consting of the solution array
+        info: If ``True`` return a tuple consisting of the solution array
            and a dictionary containing diagnostic information, otherwise
            just return the solution.
         M: Preconditioner for `A`. The preconditioner should approximate
@@ -416,7 +449,8 @@ def lstsq(
            preconditioner.
 
     Returns:
-        tuple: A tuple (x, info) containing:
+        The solution array if `info` is ``False``, otherwise a tuple
+        `(x, info)` containing:
 
             - **x** : Solution array.
             - **info**: Dictionary containing diagnostic information.
@@ -448,14 +482,14 @@ def bisect(
     maxiter: int = 100,
     full_output: bool = False,
     range_check: bool = True,
-) -> Union[Array, dict]:
+) -> Union[Array, Tuple[Array, dict]]:
     """Vectorised root finding via bisection method.
 
     Vectorised root finding via bisection method, supporting
     simultaneous finding of multiple roots on a function defined over a
     multi-dimensional array. When the function is array-valued, each of
     these values is treated as the independent application of a scalar
-    function. The initial interval `[a, b]` must bracket the root for all
+    function. The initial interval :code:`[a, b]` must bracket the root for all
     scalar functions.
 
     The interface is similar to that of :func:`scipy.optimize.bisect`,
@@ -473,13 +507,14 @@ def bisect(
             over array.
         maxiter: Maximum number of algorithm iterations.
         full_output: If ``False``, return just the root, otherwise return a
-            tuple `(x, info)` where `x` is the root and `info` is a dict
+            tuple :code:`(x, info)` where `x` is the root and `info` is a dict
             containing algorithm status information.
         range_check: If ``True``, check to ensure that the initial
-            `[a, b]` range brackets the root of `f`.
+            :code:`[a, b]` range brackets the root of `f`.
 
     Returns:
-        tuple: A tuple `(x, info)` containing:
+        The root array if `full_output` is ``False``, otherwise a tuple
+        :code:`(x, info)` containing:
 
             - **x** : Root array.
             - **info**: Dictionary containing diagnostic information.
@@ -521,14 +556,14 @@ def golden(
     xtol: float = 1e-7,
     maxiter: int = 100,
     full_output: bool = False,
-) -> Union[Array, dict]:
+) -> Union[Array, Tuple[Array, dict]]:
     """Vectorised scalar minimization via golden section method.
 
     Vectorised scalar minimization via golden section method, supporting
     simultaneous minimization of a function defined over a
     multi-dimensional array. When the function is array-valued, each of
     these values is treated as the independent application of a scalar
-    function. The minimizer must lie within the interval `(a, b)` for all
+    function. The minimizer must lie within the interval :code:`(a, b)` for all
     scalar functions, and, if specified `c` must be within that interval.
 
 
@@ -541,17 +576,18 @@ def golden(
         a: Lower bound of interval on which to search.
         b: Upper bound of interval on which to search.
         c: Initial value for first search point interior to bounding
-            interval `(a, b)`
+            interval :code:`(a, b)`
         args: Additional arguments for function `f`.
         xtol: Stopping tolerance based on maximum search interval length
             over array.
         maxiter: Maximum number of algorithm iterations.
-        full_output: If ``False``, return just the minizer, otherwise
-            return a tuple `(x, info)` where `x` is the minimizer and
+        full_output: If ``False``, return just the minimizer, otherwise
+            return a tuple :code:`(x, info)` where `x` is the minimizer and
             `info` is a dict containing algorithm status information.
 
     Returns:
-        tuple: A tuple `(x, info)` containing:
+        The minimizer array if `full_output` is ``False``, otherwise a
+        tuple :code:`(x, info)` containing:
 
             - **x** : Minimizer array.
             - **info**: Dictionary containing diagnostic information.
@@ -691,8 +727,8 @@ class MatrixATADSolver:
     represent the conjugate transpose.
 
     To solve problems directly involving a matrix of the form
-    :math:`A W A^T + D`, initialize with :code:`A.T` (or
-    :code:`A.T.conj()` for complex problems) instead of :code:`A`.
+    :math:`A W A^T + D`, initialize with `A.T` (or
+    :code:`A.T.conj()` for complex problems) instead of `A`.
     """
 
     def __init__(
@@ -723,43 +759,56 @@ class MatrixATADSolver:
         """
         A = jnp.array(A)
 
+        # The diagonal of a Diagonal is declared Array | BlockArray, but only the
+        # array case is supported here, as the dimensionality checks below imply.
+        # Narrowed copies are bound to separate names rather than to the parameters
+        # themselves, so that the declared parameter types remain accurate.
+        Dm: Array
         if isinstance(D, Diagonal):
-            D = D.diagonal
-            if D.ndim != 1:
-                raise ValueError("If Diagonal, 'D' should have a 1D diagonal.")
+            Dm = cast(Array, D.diagonal)
+            if Dm.ndim > 1:  # Identity operator has 0D diagonal
+                raise ValueError("If Diagonal, 'D' should have a 0D or 1D diagonal.")
         else:
-            D = jnp.array(D)
-            if not D.ndim in [1, 2]:
+            Dm = jnp.array(D)
+            if Dm.ndim not in [1, 2]:
                 raise ValueError("If array or MatrixOperator, 'D' should be 1D or 2D.")
 
+        Wm: Array
         if W is None:
-            W = snp.ones(A.shape[0], dtype=A.dtype)
+            Wm = snp.ones(A.shape[0], dtype=A.dtype)
         elif isinstance(W, Diagonal):
-            W = W.diagonal
-            assert hasattr(W, "ndim")
-            if W.ndim != 1:
-                raise ValueError("If Diagonal, 'W' should have a 1D diagonal.")
+            Wm = cast(Array, W.diagonal)
+            assert hasattr(Wm, "ndim")
+            if Wm.ndim > 1:  # Identity operator has 0D diagonal
+                raise ValueError("If Diagonal, 'W' should have a 0D or 1D diagonal.")
         elif not isinstance(W, Array):
             raise TypeError(
                 f"Operator 'W' is required to be None, a Diagonal, or an array; got a {type(W)}."
             )
+        else:
+            Wm = W
 
         self.A = A
-        self.D = D
-        self.W = W
+        self.D: Array = Dm
+        self.W: Array = Wm
         self.cho_factor = cho_factor
         self.lower = lower
         self.check_finite = check_finite
 
-        assert isinstance(W, Array)
         N, M = A.shape
-        if N < M and D.ndim == 1:
-            G = snp.diag(1.0 / W) + A @ (A.T.conj() / D[:, snp.newaxis])
+        if N < M and Dm.ndim <= 1:
+            D2 = Dm if Dm.ndim == 0 else Dm[:, snp.newaxis]
+            if Wm.ndim == 1:
+                G = snp.diag(1.0 / Wm) + A @ (A.T.conj() / D2)
+            else:  # W is 0 dimensional (scalar equivalent)
+                G = A @ (A.T.conj() / D2)
+                G = jnp.fill_diagonal(G, G.diagonal() + (1.0 / Wm), inplace=False)
         else:
-            if D.ndim == 1:
-                G = A.T.conj() @ (W[:, snp.newaxis] * A) + snp.diag(D)
+            W2 = Wm if Wm.ndim == 0 else Wm[:, snp.newaxis]
+            if Dm.ndim == 1:
+                G = A.T.conj() @ (W2 * A) + snp.diag(Dm)
             else:
-                G = A.T.conj() @ (W[:, snp.newaxis] * A) + D
+                G = A.T.conj() @ (W2 * A) + Dm
 
         if cho_factor:
             c, lower = jsl.cho_factor(G, lower=lower, check_finite=check_finite)
@@ -790,12 +839,12 @@ class MatrixATADSolver:
         else:
             fact_solve = lambda x: jsl.lu_solve(self.factor, x, trans=0, check_finite=check_finite)
 
-        if b.ndim == 1:
+        if b.ndim <= 1:
             D = self.D
         else:
             D = self.D[:, snp.newaxis]
         N, M = self.A.shape
-        if N < M and self.D.ndim == 1:
+        if N < M and self.D.ndim <= 1:
             w = fact_solve(self.A @ (b / D))
             x = (b - (self.A.T.conj() @ w)) / D
         else:
@@ -817,7 +866,6 @@ class MatrixATADSolver:
             D = self.D
         else:
             D = self.D[:, snp.newaxis]
-        assert isinstance(self.W, Array)
         return rel_res(self.A.T.conj() @ (self.W[:, snp.newaxis] * self.A) @ x + D * x, b)
 
 

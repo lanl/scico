@@ -1,4 +1,4 @@
-# Copyright (C) 2020-2025 by SCICO Developers
+# Copyright (C) 2020-2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -6,13 +6,12 @@
 
 """Operator base class."""
 
-
 # Needed to annotate a class method that returns the encapsulating class;
 # see https://www.python.org/dev/peps/pep-0563/
 from __future__ import annotations
 
 from functools import wraps
-from typing import Callable, Optional, Tuple, Union
+from typing import Callable, Optional, Tuple, Union, overload
 
 import numpy as np
 
@@ -20,9 +19,10 @@ import jax
 import jax.numpy as jnp
 from jax.dtypes import result_type
 
+import scico
 import scico.numpy as snp
 from scico.numpy import Array, BlockArray
-from scico.numpy.util import is_nested, shape_to_size
+from scico.numpy.util import dtype_name, is_nested, shape_to_size
 from scico.typing import BlockShape, DType, Shape
 
 
@@ -33,18 +33,18 @@ def _wrap_mul_div_scalar(func: Callable) -> Callable:
     `__truediv__` between a scalar and an `Operator`.
 
     If one of these binary operations are called in the form
-    `binop(Operator, other)` and 'b' is a scalar, specialized
+    :code:`binop(Operator, other)` and 'b' is a scalar, specialized
     :class:`.Operator` constructors can be called.
 
     Args:
-        func: should be either `.__mul__()`, `.__rmul__()`,
-           or `.__truediv__()`.
+        func: should be either :code:`.__mul__()`, :code:`.__rmul__()`,
+           or :code:`.__truediv__()`.
 
     Returns:
        Wrapped version of `func`.
 
     Raises:
-        TypeError: If a binop with the form `binop(Operator, other)` is
+        TypeError: If a binop with the form :code:`binop(Operator, other)` is
         called and `other` is not a scalar.
     """
 
@@ -63,21 +63,13 @@ def _wrap_mul_div_scalar(func: Callable) -> Callable:
 class Operator:
     """Generic operator class."""
 
-    def __repr__(self):
-        return f"""{type(self)}
-shape       : {self.shape}
-matrix_shape : {self.matrix_shape}
-input_dtype : {self.input_dtype}
-output_dtype : {self.output_dtype}
-        """
-
     # See https://numpy.org/doc/stable/user/c-info.beyond-basics.html#ndarray.__array_priority__
     __array_priority__ = 1
 
     def __init__(
         self,
-        input_shape: Union[Shape, BlockShape],
-        output_shape: Optional[Union[Shape, BlockShape]] = None,
+        input_shape: Union[int, Shape, BlockShape],
+        output_shape: Optional[Union[int, Shape, BlockShape]] = None,
         eval_fn: Optional[Callable] = None,
         input_dtype: DType = np.float32,
         output_dtype: Optional[DType] = None,
@@ -85,10 +77,14 @@ output_dtype : {self.output_dtype}
     ):
         r"""
         Args:
-            input_shape: Shape of input array.
+            input_shape: Shape of input array. A bare integer is
+                accepted as a shorthand for a one-dimensional shape, and
+                is recorded in the `input_shape` attribute as a
+                length-one tuple.
             output_shape: Shape of output array. Defaults to ``None``.
                 If ``None``, `output_shape` is determined by evaluating
-                `self.__call__` on an input array of zeros.
+                `self.__call__` on an input array of zeros. A bare
+                integer is accepted, as for `input_shape`.
             eval_fn: Function used in evaluating this :class:`.Operator`.
                 Defaults to ``None``. Required unless `__init__` is being
                 called from a derived class with an `_eval` method.
@@ -144,22 +140,24 @@ output_dtype : {self.output_dtype}
 
         # Allows for dynamic creation of new Operator/LinearOperator, e.g. for adjoints
         if eval_fn:
-            self._eval = eval_fn  # type: ignore
+            self._eval = eval_fn
         elif not hasattr(self, "_eval"):
             raise NotImplementedError(
                 "Operator is an abstract base class when argument 'eval_fn' is not specified."
             )
 
-        # If the shape isn't specified by user we can infer it using by invoking the function
+        # If the output shape/dtype aren't specified, they can be inferred
+        # using scico.eval_shape
         if output_shape is None or output_dtype is None:
-            tmp = self(snp.zeros(self.input_shape, dtype=input_dtype))
+            dts = scico.eval_shape(
+                self._eval, jax.ShapeDtypeStruct(self.input_shape, dtype=input_dtype)
+            )
         if output_shape is None:
-            self.output_shape = tmp.shape  # type: ignore
+            self.output_shape = dts.shape
         else:
             self.output_shape = (output_shape,) if isinstance(output_shape, int) else output_shape
-
         if output_dtype is None:
-            self.output_dtype = tmp.dtype
+            self.output_dtype = dts.dtype
         else:
             self.output_dtype = output_dtype
 
@@ -175,9 +173,30 @@ output_dtype : {self.output_dtype}
         if jit:
             self.jit()
 
-    def jit(self):
+    def jit(self) -> None:
         """Activate just-in-time compilation for the `_eval` method."""
         self._eval = jax.jit(self._eval)
+
+    def __str__(self) -> str:
+        return f"""{self.__module__}.{self.__class__.__qualname__}"""
+
+    def __repr__(self) -> str:
+        return f"""{str(self)}
+  input_shape:  {self.input_shape}
+  output_shape: {self.output_shape}
+  input_dtype:  {dtype_name(self.input_dtype)}
+  output_dtype: {dtype_name(self.output_dtype)}
+"""
+
+    # Calling an Operator on another Operator composes the two, while calling it on
+    # an array evaluates it, so the return type depends on the argument type. The
+    # overloads express that; without them every evaluation is typed as possibly
+    # returning an Operator, which makes arithmetic on the result an error.
+    @overload
+    def __call__(self, x: Operator) -> Operator: ...
+
+    @overload
+    def __call__(self, x: Union[Array, BlockArray]) -> Union[Array, BlockArray]: ...
 
     def __call__(self, x: Union[Operator, Array, BlockArray]) -> Union[Operator, Array, BlockArray]:
         r"""Evaluate this :class:`Operator` at the point :math:`\mb{x}`.
@@ -185,9 +204,9 @@ output_dtype : {self.output_dtype}
         Args:
             x: Point at which to evaluate this :class:`.Operator`. If `x`
                is a :class:`jax.Array` or :class:`.BlockArray`, it must
-               have `shape == self.input_shape`. If `x` is a
+               have :code:`shape == self.input_shape`. If `x` is a
                :class:`.Operator` or :class:`.LinearOperator`, it must
-               have `x.output_shape == self.input_shape`.
+               have :code:`x.output_shape == self.input_shape`.
 
         Returns:
              :class:`.Operator` evaluated at `x`.

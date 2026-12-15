@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2023-2025 by SCICO Developers
+# Copyright (C) 2023-2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -7,7 +7,7 @@
 
 """Implementation of the proximal average method."""
 
-from typing import List, Optional, Union
+from typing import Any, List, Optional, Union
 
 from scico.numpy import Array, BlockArray, isinf
 
@@ -37,7 +37,7 @@ class ProximalAverage(Functional):
         self,
         func_list: List[Functional],
         alpha_list: Optional[List[float]] = None,
-        no_inf_eval=True,
+        no_inf_eval: bool = True,
     ):
         """
         Args:
@@ -73,13 +73,14 @@ class ProximalAverage(Functional):
                 alpha_list = [alpha / alpha_sum for alpha in alpha_list]
             self.alpha_list = alpha_list
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return (
             Functional.__repr__(self)
-            + "\n  Weights: "
+            + "  components: "
+            + ", ".join([str(f) for f in self.func_list])
+            + "\n  weights:    "
             + ", ".join([str(alpha) for alpha in self.alpha_list])
-            + "\n  Components:\n"
-            + "\n".join(["    " + repr(f) for f in self.func_list])
+            + "\n"
         )
 
     def __call__(self, x: Union[Array, BlockArray]) -> float:
@@ -95,7 +96,7 @@ class ProximalAverage(Functional):
             )
 
     def prox(
-        self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs
+        self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs: Any
     ) -> Union[Array, BlockArray]:
         r"""Approximate proximal operator of the average of functionals.
 

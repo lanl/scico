@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2022-2025 by SCICO Developers
+# Copyright (C) 2022-2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SPORCO package. Details of the copyright
 # and user license can be found in the 'LICENSE.txt' file distributed
@@ -7,21 +7,49 @@
 
 """Utility functions for working with jax arrays and BlockArrays."""
 
-
 from __future__ import annotations
 
 import collections
 from math import prod
-from typing import Any, List, NamedTuple, Optional, Sequence, Tuple, Union
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    List,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Tuple,
+    TypeGuard,
+    Union,
+)
 
 import numpy as np
 
 import jax
+from jax import Array
 
-from typing_extensions import TypeGuard
-
-import scico.numpy as snp
 from scico.typing import ArrayIndex, Axes, AxisIndex, BlockShape, DType, Shape
+
+if TYPE_CHECKING:
+    # scico.numpy is this module's parent package, and imports it in turn (both
+    # directly and via _wrappers), so the import in the else branch below is
+    # circular. mypy resolves a circular module reference in value position to a
+    # bare types.ModuleType, whose typeshed __getattr__ yields an Any that mypy
+    # then declines to call, so every snp.<name>(...) in this module was reported
+    # as "Any? not callable". Declaring snp as Any instead costs nothing, because
+    # scico.numpy declares a module-level __getattr__ returning Any for type
+    # checkers, so snp.<name> is already Any everywhere else in the package.
+    #
+    # The names used in annotations are imported directly rather than reached
+    # through snp, so that those annotations keep their real types. BlockArray
+    # cannot be imported at run time here because _blockarray imports this
+    # module, but the annotations are strings under the postponed evaluation
+    # enabled above, so a type checking import is sufficient for them.
+    from ._blockarray import BlockArray
+
+    snp: Any
+else:
+    import scico.numpy as snp
 
 
 def transpose_ntpl_of_list(ntpl: NamedTuple) -> List[NamedTuple]:
@@ -54,7 +82,7 @@ def transpose_list_of_ntpl(ntlist: List[NamedTuple]) -> NamedTuple:
     return cls(*[[ntlist[m][n] for m in range(numentry)] for n in range(nfields)])  # type: ignore
 
 
-def namedtuple_to_array(ntpl: NamedTuple) -> snp.Array:
+def namedtuple_to_array(ntpl: NamedTuple) -> np.ndarray:
     """Convert a namedtuple to an array.
 
     Convert a :func:`collections.namedtuple` object to a
@@ -76,7 +104,7 @@ def namedtuple_to_array(ntpl: NamedTuple) -> snp.Array:
     )
 
 
-def array_to_namedtuple(array: snp.Array) -> NamedTuple:
+def array_to_namedtuple(array: np.ndarray) -> NamedTuple:
     """Convert an array representation of a namedtuple back to a namedtuple.
 
     Convert a :class:`numpy.ndarray` object constructed by
@@ -91,8 +119,13 @@ def array_to_namedtuple(array: snp.Array) -> NamedTuple:
       Named tuple object with the same name and fields as the original
       named tuple object provided to :func:`namedtuple_to_array`.
     """
-    cls = collections.namedtuple(array.item()["name"], array.item()["fields"])  # type: ignore
-    return cls(**array.item()["data"])
+    # The array is 0D and holds a single dict, as constructed by
+    # namedtuple_to_array; retrieve it once rather than on each access. The
+    # suppression is required because mypy can only follow collections.namedtuple
+    # when its arguments are literals.
+    spec: dict = array.item()
+    cls = collections.namedtuple(spec["name"], spec["fields"])  # type: ignore[misc]
+    return cls(**spec["data"])
 
 
 def normalize_axes(
@@ -114,7 +147,7 @@ def normalize_axes(
            If not ``None``, `axes` is checked to make sure its entries
            refer to axes that exist in `shape`.
         default: Default value to return if `axes` is ``None``. By
-           default, `tuple(range(len(shape)))`.
+           default, :code:`tuple(range(len(shape)))`.
         sort: If ``True``, sort the returned axis indices.
 
     Returns:
@@ -172,7 +205,7 @@ def slice_length(length: int, idx: AxisIndex) -> Optional[int]:
     Raises:
         ValueError: If `idx` is an integer index that is out bounds for
             the axis length or if the type of `idx` is not one of
-            `Ellipsis`, `int`, or `slice`.
+            ``Ellipsis``, ``int``, or ``slice``.
     """
     if idx is Ellipsis:
         return length
@@ -198,32 +231,49 @@ def indexed_shape(shape: Shape, idx: ArrayIndex) -> Tuple[int, ...]:
 
     Args:
         shape: Shape of array.
-        idx: Indexing expression (singleton or tuple of `Ellipsis`,
-           `int`, `slice`, or ``None`` (`np.newaxis`)).
+        idx: Indexing expression (singleton or tuple of ``Ellipsis``,
+           ``int``, ``slice``, or ``None`` (`np.newaxis`)).
 
     Returns:
         Shape of indexed/sliced array.
 
     Raises:
-        ValueError: If any element of `idx` is not one of `Ellipsis`,
-        `int`, `slice`, or ``None`` (`np.newaxis`), or if an integer
-        index is out bounds for the corresponding axis length.
+        ValueError: If any element of `idx` is not one of ``Ellipsis``,
+        ``int``, ``slice``, or ``None`` (`np.newaxis`), if an integer
+        index is out bounds for the corresponding axis length, if `idx`
+        includes more than one ``Ellipsis``, or if it indexes more axes
+        than `shape` has.
     """
     if not isinstance(idx, tuple):
         idx = (idx,)
-    idx_shape: List[Optional[int]] = list(shape)
-    offset = 0
-    newaxis = 0
-    for axis, ax_idx in enumerate(idx):
+    # An entry that is None inserts an axis without consuming one, and an
+    # Ellipsis consumes however many are left over, so the position in idx
+    # is not the axis of shape being indexed and has to be tracked
+    # separately. Getting that wrong is invisible for a shape whose axis
+    # lengths repeat, which is why it went unnoticed.
+    if sum(1 for ax_idx in idx if ax_idx is Ellipsis) > 1:
+        raise ValueError("An index may include at most one Ellipsis.")
+    consumed = sum(1 for ax_idx in idx if ax_idx is not None and ax_idx is not Ellipsis)
+    if consumed > len(shape):
+        raise ValueError(f"Index expression {idx} indexes more axes than shape {shape} has.")
+    idx_shape: List[int] = []
+    axis = 0
+    for ax_idx in idx:
         if ax_idx is None:
-            idx_shape.insert(axis, 1)
-            newaxis += 1
-            continue
-        if ax_idx is Ellipsis:
-            offset = len(shape) - len(idx)
-            continue
-        idx_shape[axis + offset + newaxis] = slice_length(shape[axis + offset], ax_idx)
-    return tuple(filter(lambda x: x is not None, idx_shape))  # type: ignore
+            idx_shape.append(1)
+        elif ax_idx is Ellipsis:
+            fill = len(shape) - consumed
+            idx_shape.extend(shape[axis : axis + fill])
+            axis += fill
+        else:
+            length = slice_length(shape[axis], ax_idx)
+            # None means an integer index, which removes the axis entirely
+            if length is not None:
+                idx_shape.append(length)
+            axis += 1
+    # Axes beyond the end of the index expression are unaffected
+    idx_shape.extend(shape[axis:])
+    return tuple(idx_shape)
 
 
 def jax_indexed_shape(shape: Shape, idx: ArrayIndex) -> Tuple[int, ...]:
@@ -239,8 +289,8 @@ def jax_indexed_shape(shape: Shape, idx: ArrayIndex) -> Tuple[int, ...]:
 
     Args:
         shape: Shape of array.
-        idx: Indexing expression (singleton or tuple of `Ellipsis`,
-           `int`, `slice`, or ``None`` (`np.newaxis`)).
+        idx: Indexing expression (singleton or tuple of ``Ellipsis``,
+           ``int``, ``slice``, or ``None`` (`np.newaxis`)).
 
     Returns:
         Shape of indexed/sliced array.
@@ -255,7 +305,7 @@ def jax_indexed_shape(shape: Shape, idx: ArrayIndex) -> Tuple[int, ...]:
     def get_shape(in_shape, ind_expr):
         # convert slices representations back to slices
         ind_expr = tuple(
-            (slice(*exp[1]) if isinstance(exp, tuple) and len(exp) > 0 and exp[0] == slice else exp)
+            (slice(*exp[1]) if isinstance(exp, tuple) and len(exp) > 0 and exp[0] is slice else exp)
             for exp in ind_expr
         )
         return jax.numpy.empty(in_shape)[ind_expr].shape
@@ -263,23 +313,113 @@ def jax_indexed_shape(shape: Shape, idx: ArrayIndex) -> Tuple[int, ...]:
     # This compiles each time it gets new arguments because all arguments are static.
     f = jax.jit(get_shape, static_argnums=(0, 1))
 
-    return tuple(t.item() for t in f(shape, idx))  # type: ignore
+    return tuple(t.item() for t in f(shape, idx))
+
+
+def pad_to_divisible(
+    x: np.ndarray, axes: Union[Sequence[int], int], divisors: Union[Sequence[int], int]
+) -> Tuple[np.ndarray, Tuple[slice]]:
+    """Pad array to make shape divisible by specified factors.
+
+    Pad array so that the specified axes are divisible by the
+    specified divisors.
+
+    Args:
+        x: Array to be padded.
+        axes: List of axis indices. Axes not in this list are not padded.
+        divisors: List of factors corresponding to the axis indices.
+
+    Returns:
+        Padded array and a tuple of slices that can be used to crop the
+        array back to its original shape.
+    """
+    if isinstance(axes, int) != isinstance(divisors, int):
+        raise ValueError("axes and divisors must be of the same type.")
+    if isinstance(axes, int) and isinstance(divisors, int):
+        axes = (axes,)
+        divisors = (divisors,)
+    assert isinstance(axes, (list, tuple)) and isinstance(divisors, (list, tuple))
+    all_divisors = [divisors[axes.index(n)] if n in axes else x.shape[n] for n in range(x.ndim)]
+    pad_spec = [
+        (0, int(np.ceil(x.shape[n] / d) * d) - x.shape[n])
+        for n, d in zip(range(x.ndim), all_divisors)
+    ]
+    x_pad = np.pad(x, pad_spec)
+    assert isinstance(x_pad, np.ndarray)
+    crop_slice = tuple([slice(None, None if p[1] == 0 else -p[1], None) for p in pad_spec])
+    return x_pad, crop_slice  # type: ignore
 
 
 def no_nan_divide(
-    x: Union[snp.BlockArray, snp.Array], y: Union[snp.BlockArray, snp.Array]
-) -> Union[snp.BlockArray, snp.Array]:
-    """Return `x/y`, with 0 instead of :data:`~numpy.NaN` where `y` is 0.
+    x: Union[BlockArray, Array], y: Union[BlockArray, Array]
+) -> Union[BlockArray, Array]:
+    """Return :code:`x/y`, with 0 instead of :data:`~numpy.NaN` where `y` is 0.
 
     Args:
         x: Numerator.
         y: Denominator.
 
     Returns:
-        `x / y` with 0 wherever `y == 0`.
+        :code:`x / y` with 0 wherever :code:`y == 0`.
     """
 
     return snp.where(y != 0, snp.divide(x, snp.where(y != 0, y, 1)), 0)
+
+
+def _readable_size(size: int) -> str:
+    """Return a human-readable representation of an array size.
+
+    Args:
+        size: A positive integer array size.
+
+    Returns:
+        A string representation of the size.
+    """
+    factor = [1, 1024, 1024**2, 1024**3, 1024**4]
+    units = ["B", "KB", "MB", "GB", "TB"]
+    idx_tuple = np.nonzero([size // f for f in factor[::-1]])
+    if idx_tuple[0].size == 0:
+        idx = len(factor) - 1
+    else:
+        idx = int(idx_tuple[0][0])
+    val = size // factor[::-1][idx]
+    ustr = units[::-1][idx]
+    return f"{val} {ustr}"
+
+
+def array_info(x: Union[BlockArray, Array]) -> str:
+    """Return a string providing information about an array.
+
+    Args:
+        x: A numpy or jax array or scico :class:`BlockArray`.
+
+    Returns:
+        A string containing information on the array.
+
+    Raises:
+       TypeError: If the array is not of a recognized type.
+    """
+    if isinstance(x, np.ndarray):
+        array_type = "numpy.ndarray"
+    elif isinstance(x, jax.Array):
+        array_type = "jax.Array"
+    elif isinstance(x, snp.BlockArray):
+        array_type = "scico.numpy.BlockArray"
+    else:
+        raise TypeError("Unrecognized array type {type(x)}.")
+    totalbytes = np.sum(x.nbytes).item()
+    return (
+        f"""{array_type}
+  shape:    {x.shape}
+  size:     {x.size}
+  bytes:    {totalbytes} ({_readable_size(totalbytes)})
+"""
+        + (f"  device:   {x.device}\n" if hasattr(x, "device") else "")
+        + f"""  dtype:    {dtype_name(x.dtype)}
+  id:       {id(x)}
+  min, max: {snp.ravel(x).min()}, {snp.ravel(x).max()}
+"""
+    )
 
 
 def shape_to_size(shape: Union[Shape, BlockShape]) -> int:
@@ -302,11 +442,30 @@ def shape_to_size(shape: Union[Shape, BlockShape]) -> int:
     return prod(shape)  # type: ignore
 
 
-def is_arraylike(x: Any) -> bool:
-    """Check if input is of type :class:`jax.ArrayLike`.
+def is_array(x: Any) -> bool:
+    """Check if input is of type :class:`jax.Array` or :class:`numpy.ndarray`.
 
-    `isinstance(x, jax.typing.ArrayLike)` does not work in Python < 3.10,
-    see https://jax.readthedocs.io/en/latest/jax.typing.html#jax-typing-best-practices.
+    Check if input is an array, of type :class:`jax.Array` or
+    :class:`numpy.ndarray`.
+
+    Args:
+        x: Object to be tested.
+
+    Returns:
+        ``True`` if `x` is an array, ``False`` otherwise.
+    """
+    return isinstance(x, (np.ndarray, jax.Array))
+
+
+def is_arraylike(x: Any) -> bool:
+    """Check if input is of type :class:`jax.typing.ArrayLike`.
+
+    Note that this function is not equivalent to
+    `isinstance(x, jax.typing.ArrayLike)`, which became possible in Python
+    3.10 (see
+    https://jax.readthedocs.io/en/latest/jax.typing.html#jax-typing-best-practices):
+    :func:`numpy.isscalar` also accepts :class:`str` and :class:`bytes`,
+    which are not :obj:`jax.typing.ArrayLike`.
 
     Args:
         x: Object to be tested.
@@ -343,7 +502,14 @@ def is_collapsible(shapes: Sequence[Union[Shape, BlockShape]]) -> bool:
     """Determine whether a sequence of shapes can be collapsed.
 
     Return ``True`` if the a list of shapes represent arrays that can
-    be stacked, i.e., they are all the same."""
+    be stacked, i.e., they are all the same.
+
+    Args:
+        shapes: A sequence of shapes.
+
+    Returns:
+        A boolean value indicating whether the shapes are all the same.
+    """
     return all(s == shapes[0] for s in shapes)
 
 
@@ -351,8 +517,37 @@ def is_blockable(shapes: Sequence[Union[Shape, BlockShape]]) -> TypeGuard[Union[
     """Determine whether a sequence of shapes could be a :class:`BlockArray` shape.
 
     Return ``True`` if the sequence of shapes represent arrays that can
-    be combined into a :class:`BlockArray`, i.e., none are nested."""
+    be combined into a :class:`BlockArray`, i.e., none are nested.
+
+    Args:
+        shapes: A sequence of shapes.
+
+    Returns:
+        A boolean value indicating whether any of the shapes are nested.
+    """
     return not any(is_nested(s) for s in shapes)
+
+
+def shape_dtype_rep(
+    shape: Union[Shape, BlockShape], dtype: DType
+) -> Union[jax.ShapeDtypeStruct, BlockArray]:
+    """Construct a representation of array or blockarray shape and dtype.
+
+    Construct a representation of array or block array shape and dtype
+    that is suitable for both jax arrays and scico blockarrays.
+
+    Args:
+       shape: Array or blockarray shape.
+       dtype: Array or blockarray dtype.
+
+    Returns:
+       A :class:`jax.ShapeDtypeStruct` or a :class:`.BlockArray`
+       containing objects of type :class:`jax.ShapeDtypeStruct`.
+    """
+    if is_nested(shape):  # block array
+        return snp.BlockArray([jax.ShapeDtypeStruct(blk_shape, dtype=dtype) for blk_shape in shape])
+    else:  # standard array
+        return jax.ShapeDtypeStruct(shape, dtype=dtype)
 
 
 def broadcast_nested_shapes(
@@ -451,6 +646,22 @@ def complex_dtype(dtype: DType) -> DType:
     """
 
     return (snp.zeros(1, dtype) + 1j).dtype
+
+
+def dtype_name(dtype: DType) -> str:
+    """Return the name of a dtype.
+
+    Construct a string representation of a dtype name.
+
+    Args:
+        dtype: The dtype for which the name is required.
+
+    Returns:
+        The name of the dtype.
+    """
+    if type(dtype).__module__ == "numpy.dtypes":
+        return f"""numpy.{dtype.name}"""  # type: ignore
+    return f"""{dtype.__module__}.{dtype.__qualname__}"""  # type: ignore
 
 
 def is_scalar_equiv(s: Any) -> bool:

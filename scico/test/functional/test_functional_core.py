@@ -1,13 +1,6 @@
-import warnings
-
 import numpy as np
 
 import jax.numpy as jnp
-from jax import config
-
-# enable 64-bit mode for output dtype checks
-config.update("jax_enable_x64", True)
-
 
 import pytest
 from prox import prox_test
@@ -15,6 +8,10 @@ from prox import prox_test
 import scico.numpy as snp
 from scico import functional
 from scico.random import randn
+
+# Enable 64-bit mode for output dtype checks, scoped to this module by a
+# fixture in scico/test/conftest.py.
+pytestmark = pytest.mark.x64
 
 NO_BLOCK_ARRAY = [
     functional.L21Norm,
@@ -24,7 +21,7 @@ NO_BLOCK_ARRAY = [
     functional.IsotropicTVNorm,
     functional.TVNorm,
 ]
-NO_COMPLEX = [functional.NonNegativeIndicator]
+NO_COMPLEX = [functional.NonNegativeIndicator, functional.BoxIndicator]
 
 
 def pytest_generate_tests(metafunc):
@@ -94,18 +91,12 @@ def test_separable_prox(test_separable_obj):
 
 
 def test_separable_grad(test_separable_obj):
-    # Used to restore the warnings after the context is used
-    with warnings.catch_warnings():
-        # Verifies that there is a warning on f.grad and fg.grad
-        np.testing.assert_warns(test_separable_obj.f.grad(test_separable_obj.v1))
-        np.testing.assert_warns(test_separable_obj.fg.grad(test_separable_obj.vb))
-
-        # Test the separable grad with warnings being suppressed
-        fv1 = test_separable_obj.f.grad(test_separable_obj.v1)
-        gv2 = test_separable_obj.g.grad(test_separable_obj.v2)
-        fgv = test_separable_obj.fg.grad(test_separable_obj.vb)
-        out = snp.blockarray((fv1, gv2))
-        snp.testing.assert_allclose(out, fgv, rtol=5e-2)
+    # Test the separable grad
+    fv1 = test_separable_obj.f.grad(test_separable_obj.v1)
+    gv2 = test_separable_obj.g.grad(test_separable_obj.v2)
+    fgv = test_separable_obj.fg.grad(test_separable_obj.vb)
+    out = snp.blockarray((fv1, gv2))
+    snp.testing.assert_allclose(out, fgv, rtol=5e-2)
 
 
 class HuberNormSep(functional.HuberNorm):
@@ -116,6 +107,18 @@ class HuberNormSep(functional.HuberNorm):
 class HuberNormNonSep(functional.HuberNorm):
     def __init__(self, delta=1.0):
         super().__init__(delta=delta, separable=False)
+
+
+@pytest.mark.parametrize("lam", [0.3, 1.0, 2.5])
+def test_l0norm_prox_is_minimizer(lam):
+    # The l0 prox problem is separable, and each entry of its minimizer is
+    # either 0 or v_i. prox_test cannot check this: its local search starts
+    # at the computed prox and the cost is not continuous.
+    v = np.linspace(-3.0, 3.0, 61)
+    p = np.asarray(functional.L0Norm.prox(snp.array(v), lam))
+    cost_prox = lam * (p != 0) + 0.5 * (p - v) ** 2
+    cost_best = np.minimum(lam, 0.5 * v**2)
+    np.testing.assert_allclose(cost_prox, cost_best, rtol=1e-12, atol=1e-12)
 
 
 class TestNormProx:
@@ -155,13 +158,13 @@ class TestNormProx:
         nrmobj = norm()
         nrm = nrmobj.__call__
         prx = nrmobj.prox
-        pf = nrmobj.prox(snp.concatenate(snp.ravel(test_prox_obj.vb)), alpha)
+        pf = nrmobj.prox(snp.ravel(test_prox_obj.vb), alpha)
         pf_b = nrmobj.prox(test_prox_obj.vb, alpha)
 
         assert pf.dtype == test_prox_obj.vb.dtype
         assert pf_b.dtype == test_prox_obj.vb.dtype
 
-        snp.testing.assert_allclose(pf, snp.concatenate(snp.ravel(pf_b)), rtol=1e-6)
+        snp.testing.assert_allclose(pf, snp.ravel(pf_b), rtol=1e-6)
 
     @pytest.mark.parametrize("norm", normlist)
     def test_prox_zeros(self, norm, test_prox_obj):
