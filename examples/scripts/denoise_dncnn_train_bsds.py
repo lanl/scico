@@ -34,7 +34,7 @@ from mpl_toolkits.axes_grid1 import make_axes_locatable
 import komplot as kplt
 from scico import flax as sflax
 from scico import metric
-from scico.flax.examples import load_image_data
+from scico.flax.examples import load_image_data, retrain_requested
 
 platform = get_backend().platform
 print("Platform: ", platform)
@@ -90,6 +90,7 @@ train_conf: sflax.ConfigDict = {
     "log_every_steps": 5000,
     "log": True,
     "checkpointing": True,
+    "retrain": retrain_requested(),
 }
 
 

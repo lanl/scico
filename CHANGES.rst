@@ -39,6 +39,13 @@ Version 0.0.8   (unreleased)
   ``flax.examples.generate_blur_data``, and `nimg` of
   ``flax.examples.distributed_data_generation``, to `indices`, specifying
   the indices of the images to generate rather than their number.
+• Add ``retrain`` option to ``flax.BasicFlaxTrainer`` for forcing a full
+  training run even when a completed checkpoint already exists in
+  ``workdir``, together with ``flax.examples.retrain_requested``, which
+  example scripts use to request this via the ``SCICO_ML_RETRAIN``
+  environment variable, so that a notebook regenerated from such a
+  script includes the training run details rather than silently reusing
+  a previous result.
 • Extensive type annotation additions and corrections, with stricter
   ``mypy`` and ``flake8`` checking in CI, the former now configured in
   ``pyproject.toml``.

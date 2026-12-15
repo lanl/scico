@@ -1087,6 +1087,23 @@ def print_data_warning(idstring: str, requested: int, available: int) -> None:  
     )
 
 
+def retrain_requested() -> bool:
+    """Determine whether forced retraining has been requested.
+
+    Checks the ``SCICO_ML_RETRAIN`` environment variable, intended to let
+    a script such as :mod:`examples.makenotebooks` signal that cached
+    trained models should be ignored and training performed from
+    scratch, e.g. so that a regenerated notebook includes the training
+    run details rather than silently reusing a previous result.
+
+    Returns:
+        ``True`` if ``SCICO_ML_RETRAIN`` is set to ``1``, ``true``, or
+        ``yes`` (case insensitive), ``False`` otherwise, including when
+        it is unset.
+    """
+    return os.environ.get("SCICO_ML_RETRAIN", "").lower() in ("1", "true", "yes")
+
+
 def runtime_error_scalar(
     type: str, idstring: str, requested: Union[int, float], available: Union[int, float]
 ) -> NoReturn:

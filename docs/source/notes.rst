@@ -56,6 +56,25 @@ behavior can be controlled using environment variables ``XLA_PYTHON_CLIENT_PREAL
 the relevant `section of the JAX docs <https://jax.readthedocs.io/en/latest/gpu_memory_allocation.html>`__.
 
 
+Example Script Training Cache
+=============================
+
+Example scripts that train a model (e.g. those with names ending in
+``_train_foam1.py``, ``_train_foam2.py``, or ``_train_bsds.py``) cache
+the trained model in a directory under ``~/.cache/scico``, and reuse it
+on a subsequent run rather than retraining, including when the script
+is re-executed to regenerate its corresponding notebook via
+``examples/makenotebooks.py``. Setting the environment variable
+``SCICO_ML_RETRAIN=1`` (also accepting ``true`` or ``yes``, case
+insensitive) before running such a script forces a full training run
+regardless of any existing cached model, without affecting that cache,
+e.g.
+
+::
+
+   SCICO_ML_RETRAIN=1 python denoise_dncnn_train_bsds.py
+
+
 Random Number Generation
 ========================
 

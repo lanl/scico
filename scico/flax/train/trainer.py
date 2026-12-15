@@ -16,6 +16,8 @@ import warnings
 warnings.simplefilter(action="ignore", category=FutureWarning)
 
 import functools
+import shutil
+import tempfile
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
@@ -191,6 +193,8 @@ class BasicFlaxTrainer:
               directory.
         - **checkpointing**: A flag for checkpointing model state.
               Default: ``False``.
+        - **retrain**: A flag to force training from scratch, ignoring
+              any existing checkpoint in `workdir`. Default: ``False``.
         - **return_state**: A flag for returning the train state instead
               of the model variables. Default: ``False``, i.e. return
               model variables.
@@ -217,6 +221,11 @@ class BasicFlaxTrainer:
             self.checkpointing: bool = config["checkpointing"]
         else:
             self.checkpointing = False
+
+        if "retrain" in config:
+            self.retrain: bool = config["retrain"]
+        else:
+            self.retrain = False
 
         # Determine variable to return at end of training
         if "return_state" in config:
@@ -398,8 +407,15 @@ class BasicFlaxTrainer:
         state = self.create_train_state(
             key, config, model, self.ishape, self.lr_schedule, variables0
         )
-        # Only restore if no initialization is provided
-        if self.checkpointing and variables0 is None:
+        if self.checkpointing and self.retrain:
+            # Train from scratch without disturbing any existing checkpoint
+            # in self.workdir: write this run's checkpoints to a temporary
+            # directory instead, removed once training completes (see
+            # train()). This also avoids conflicting with the step
+            # numbering of any checkpoint already in self.workdir.
+            self.workdir = tempfile.mkdtemp(prefix="scico_flax_retrain_")
+        elif self.checkpointing and variables0 is None:
+            # Only restore if no initialization is provided
             ok_no_ckpt = True  # It is ok if no checkpoint is found
             state = checkpoint_restore(state, self.workdir, ok_no_ckpt)
 
@@ -422,56 +438,62 @@ class BasicFlaxTrainer:
             iteration stats object is not ``None`` only if log is enabled
             when configuring the training loop.
         """
-        state = self.state
-        step_offset = int(state.step)  # > 0 if restarting from checkpoint
+        try:
+            state = self.state
+            step_offset = int(state.step)  # > 0 if restarting from checkpoint
 
-        # For parallel training
-        state = jax_utils.replicate(state)
-        # Execute training loop and register stats
-        t0 = time.time()
-        self.log("Initial compilation, which might take some time ...")
+            # For parallel training
+            state = jax_utils.replicate(state)
+            # Execute training loop and register stats
+            t0 = time.time()
+            self.log("Initial compilation, which might take some time ...")
 
-        train_metrics: List[Any] = []
+            train_metrics: List[Any] = []
 
-        for step, batch in zip(range(step_offset, self.num_steps), self.train_dt_iter):
-            state, metrics = self.p_train_step(state, batch)
-            # Training metrics computed in step
-            train_metrics.append(metrics)
-            if step == step_offset:
-                self.log("Initial compilation completed.\n")
-            if (step + 1) % self.log_every_steps == 0:
-                # sync batch statistics across replicas
-                state = sync_batch_stats(state)
-                self.update_metrics(state, step, train_metrics, t0)
-                train_metrics = []
-            if (step + 1) % self.steps_per_checkpoint == 0 or step + 1 == self.num_steps:
-                # sync batch statistics across replicas
-                state = sync_batch_stats(state)
-                self.checkpoint(state)
+            for step, batch in zip(range(step_offset, self.num_steps), self.train_dt_iter):
+                state, metrics = self.p_train_step(state, batch)
+                # Training metrics computed in step
+                train_metrics.append(metrics)
+                if step == step_offset:
+                    self.log("Initial compilation completed.\n")
+                if (step + 1) % self.log_every_steps == 0:
+                    # sync batch statistics across replicas
+                    state = sync_batch_stats(state)
+                    self.update_metrics(state, step, train_metrics, t0)
+                    train_metrics = []
+                if (step + 1) % self.steps_per_checkpoint == 0 or step + 1 == self.num_steps:
+                    # sync batch statistics across replicas
+                    state = sync_batch_stats(state)
+                    self.checkpoint(state)
 
-        # Wait for finishing asynchronous execution
-        jax.random.normal(jax.random.key(0), ()).block_until_ready()
-        # Close object for iteration stats if logging
-        if self.logflag:
-            assert self.itstat_object is not None
-            self.itstat_object.end()
+            # Wait for finishing asynchronous execution
+            jax.random.normal(jax.random.key(0), ()).block_until_ready()
+            # Close object for iteration stats if logging
+            if self.logflag:
+                assert self.itstat_object is not None
+                self.itstat_object.end()
 
-        state = sync_batch_stats(state)
-        # Final checkpointing
-        self.checkpoint(state)
-        # Extract one copy of state
-        state = jax_utils.unreplicate(state)
-        if self.return_state:
-            return state, self.itstat_object
+            state = sync_batch_stats(state)
+            # Final checkpointing
+            self.checkpoint(state)
+            # Extract one copy of state
+            state = jax_utils.unreplicate(state)
+            if self.return_state:
+                return state, self.itstat_object
 
-        dvar: ModelVarDict = {
-            "params": state.params,
-            "batch_stats": state.batch_stats,
-        }
+            dvar: ModelVarDict = {
+                "params": state.params,
+                "batch_stats": state.batch_stats,
+            }
 
-        self.train_time = time.time() - t0
+            self.train_time = time.time() - t0
 
-        return dvar, self.itstat_object  # type: ignore
+            return dvar, self.itstat_object  # type: ignore
+        finally:
+            if self.checkpointing and self.retrain:
+                # Remove the temporary checkpoint directory created in
+                # initialize_training_state for this forced retraining run.
+                shutil.rmtree(self.workdir, ignore_errors=True)
 
     def update_metrics(
         self, state: TrainState, step: int, train_metrics: List[MetricsDict], t0: float

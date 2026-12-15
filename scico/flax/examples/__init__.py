@@ -15,6 +15,7 @@ from .examples import (
     load_blur_data,
     load_ct_data,
     load_image_data,
+    retrain_requested,
 )
 
 __all__ = [
@@ -24,6 +25,7 @@ __all__ = [
     "data_cache_key",
     "list_data_cache",
     "clear_data_cache",
+    "retrain_requested",
     "PaddedCircularConvolve",
     "build_blur_kernel",
 ]
