@@ -250,7 +250,7 @@ class LinearSubproblemSolver(SubproblemSolver):
         )
         if self.admm.f is not None:
             # hessian = A.T @ W @ A; W may be identity
-            lhs_op += self.admm.f.hessian
+            lhs_op += self.admm.f.hessian  # type: ignore
 
         self.lhs_op = lhs_op
 

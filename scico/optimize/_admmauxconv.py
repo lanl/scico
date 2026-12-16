@@ -129,9 +129,9 @@ class CircularConvolveSolver(LinearSubproblemSolver):
         if self.admm.f is not None:
             A_lhs += (
                 2.0
-                * self.admm.f.scale
+                * self.admm.f.scale  # type: ignore
                 * self.conv_class.from_operator(
-                    self.admm.f.A.gram_op, ndims=self.ndims, device=self.device
+                    self.admm.f.A.gram_op, ndims=self.ndims, device=self.device  # type: ignore
                 )
             )
 

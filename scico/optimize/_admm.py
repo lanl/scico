@@ -145,7 +145,7 @@ class ADMM(Optimizer):
         self.subproblem_solver.internal_init(self)
         self.rho_updater = rho_updater
         if rho_updater is not None:
-            self.rho_updater.register_solver(self)
+            rho_updater.register_solver(self)
 
         if x0 is None:
             x0 = snp.zeros(C_list[0].input_shape, dtype=C_list[0].input_dtype)
