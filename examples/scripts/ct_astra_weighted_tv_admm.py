@@ -8,28 +8,29 @@ r"""
 TV-Regularized Low-Dose CT Reconstruction
 =========================================
 
-This example demonstrates solution of a low-dose CT reconstruction problem
-with isotropic total variation (TV) regularization
+This example demonstrates solution of a low-dose CT reconstruction
+problem with isotropic total variation (TV) regularization
 
   $$\mathrm{argmin}_{\mathbf{x}} \; (1/2) \| \mathbf{y} - A \mathbf{x}
   \|_W^2 + \lambda \| C \mathbf{x} \|_{2,1} \;,$$
 
-where $A$ is the Radon transform, $\mathbf{y}$ is the sinogram, the norm
-weighting $W$ is chosen so that the weighted norm is an approximation to
-the Poisson negative log likelihood :cite:`sauer-1993-local`, $C$ is
-a 2D finite difference operator, and $\mathbf{x}$ is the desired
-image.
+where $A$ is the X-ray transform (the CT forward projection),
+$\mathbf{y}$ is the sinogram, the norm weighting $W$ is chosen so that
+the weighted norm is an approximation to the Poisson negative log
+likelihood :cite:`sauer-1993-local`, $C$ is a 2D finite difference
+operator, and $\mathbf{x}$ is the reconstructed image.
 """
+
+import warnings
 
 import numpy as np
 
-import jax
-
+import komplot as kplt
 from xdesign import Soil, discrete_phantom
 
 import scico.numpy as snp
-from scico import functional, linop, loss, metric, plot
-from scico.linop.radon_astra import TomographicProjector
+from scico import functional, linop, loss, metric
+from scico.linop.xray.astra import XRayTransform2D
 from scico.optimize.admm import ADMM, LinearSubproblemSolver
 from scico.util import device_info
 
@@ -37,12 +38,13 @@ from scico.util import device_info
 Create a ground truth image.
 """
 N = 512  # phantom size
-
 np.random.seed(0)
-x_gt = discrete_phantom(Soil(porosity=0.80), size=384)
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore", category=RuntimeWarning)
+    x_gt = discrete_phantom(Soil(porosity=0.60), size=384)
 x_gt = np.ascontiguousarray(np.pad(x_gt, (64, 64)))
 x_gt = np.clip(x_gt, 0, np.inf)  # clip to positive values
-x_gt = jax.device_put(x_gt)  # convert to jax type, push to GPU
+x_gt = snp.array(x_gt)  # convert to jax type
 
 
 """
@@ -51,20 +53,19 @@ Configure CT projection operator and generate synthetic measurements.
 n_projection = 360  # number of projections
 Io = 1e3  # source flux
 𝛼 = 1e-2  # attenuation coefficient
-
-angles = np.linspace(0, 2 * np.pi, n_projection)  # evenly spaced projection angles
-A = TomographicProjector(x_gt.shape, 1.0, N, angles)  # Radon transform operator
+angles = np.linspace(0, 2 * np.pi, n_projection, endpoint=False)  # evenly spaced projection angles
+A = XRayTransform2D(x_gt.shape, N, 1.0, angles)  # CT projection operator
 y_c = A @ x_gt  # sinogram
 
 
 r"""
 Add Poisson noise to projections according to
 
-$$\mathrm{counts} \sim \mathrm{Poi}\left(I_0 exp\left\{- \alpha A
-\mathbf{x} \right\}\right)$$
+$$\mathrm{counts} \sim \mathrm{Poi}\left(I_0 \exp (- \alpha A
+\mathbf{x} ) \right)$$
 
 $$\mathbf{y} = - \frac{1}{\alpha} \log\left(\mathrm{counts} /
-I_0\right).$$
+I_0\right) \;.$$
 
 We use the NumPy random functionality so we can generate using 64-bit
 numbers.
@@ -72,7 +73,7 @@ numbers.
 counts = np.random.poisson(Io * snp.exp(-𝛼 * A @ x_gt))
 counts = np.clip(counts, a_min=1, a_max=np.inf)  # replace any 0s count with 1
 y = -1 / 𝛼 * np.log(counts / Io)
-y = jax.device_put(y)  # convert back to float32
+y = snp.array(y)  # convert back to float32 as a jax array
 
 
 """
@@ -101,13 +102,10 @@ Set up and solve the un-weighted reconstruction problem
 # shown here).
 ρ = 2.5e3  # ADMM penalty parameter
 lambda_unweighted = 3e2  # regularization strength
-
 maxiter = 100  # number of ADMM iterations
 cg_tol = 1e-5  # CG relative tolerance
 cg_maxiter = 10  # maximum CG iterations per ADMM iteration
-
 f = loss.SquaredL2Loss(y=y, A=A)
-
 admm_unweighted = ADMM(
     f=f,
     g_list=[lambda_unweighted * functional.L21Norm()],
@@ -131,7 +129,7 @@ Set up and solve the weighted reconstruction problem
 
 where
 
-  $$W = \mathrm{diag}\left\{ \mathrm{counts} / I_0 \right\} \;.$$
+  $$W = \mathrm{diag}( \mathrm{counts} / I_0 ) \;.$$
 
 The data fidelity term in this formulation follows
 :cite:`sauer-1993-local` (9) except for the scaling by $I_0$, which we
@@ -139,10 +137,8 @@ use to maintain balance between the data and regularization terms if
 $I_0$ changes.
 """
 lambda_weighted = 5e1
-
-weights = jax.device_put(counts / Io)
+weights = snp.array(counts / Io)
 f = loss.SquaredL2Loss(y=y, A=A, W=linop.Diagonal(weights))
-
 admm_weighted = ADMM(
     f=f,
     g_list=[lambda_weighted * functional.L21Norm()],
@@ -153,6 +149,7 @@ admm_weighted = ADMM(
     subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": cg_tol, "maxiter": cg_maxiter}),
     itstat_options={"display": True, "period": 10},
 )
+print()
 admm_weighted.solve()
 x_weighted = postprocess(admm_weighted.x)
 
@@ -164,16 +161,16 @@ Show recovered images.
 
 def plot_recon(x, title, ax):
     """Plot an image with title indicating error metrics."""
-    plot.imview(
+    kplt.imview(
         x,
+        cmap="Blues",
         title=f"{title}\nSNR: {metric.snr(x_gt, x):.2f} (dB), MAE: {metric.mae(x_gt, x):.3f}",
-        fig=fig,
         ax=ax,
     )
 
 
-fig, ax = plot.subplots(nrows=2, ncols=2, figsize=(11, 10))
-plot.imview(x_gt, title="Ground truth", fig=fig, ax=ax[0, 0])
+fig, ax = kplt.subplots(nrows=2, ncols=2, sharex=True, sharey=True, figsize=(11, 10))
+kplt.imview(x_gt, cmap="Blues", title="Ground truth", ax=ax[0, 0])
 plot_recon(x0, "FBP Reconstruction", ax=ax[0, 1])
 plot_recon(x_unweighted, "Unweighted TV Reconstruction", ax=ax[1, 0])
 plot_recon(x_weighted, "Weighted TV Reconstruction", ax=ax[1, 1])

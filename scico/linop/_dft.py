@@ -7,12 +7,11 @@
 
 """Discrete Fourier transform linear operator class."""
 
-
 # Needed to annotate a class method that returns the encapsulating class;
 # see https://www.python.org/dev/peps/pep-0563/
 from __future__ import annotations
 
-from typing import Optional, Sequence
+from typing import Any, Optional, Sequence
 
 import numpy as np
 
@@ -32,7 +31,7 @@ class DFT(LinearOperator):
         axes_shape: Optional[Shape] = None,
         norm: Optional[str] = None,
         jit: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ):
         r"""
         Args:

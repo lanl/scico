@@ -1,6 +1,7 @@
-import numpy as np
+import os
+import tempfile
 
-import jax
+import numpy as np
 
 import pytest
 
@@ -13,7 +14,7 @@ from scico.optimize import LinearizedADMM
 class TestMisc:
     def setup_method(self, method):
         np.random.seed(12345)
-        self.y = jax.device_put(np.random.randn(32, 33).astype(np.float32))
+        self.y = snp.array(np.random.randn(32, 33).astype(np.float32))
         self.maxiter = 2
         self.μ = 1e-1
         self.ν = 1e-1
@@ -122,7 +123,7 @@ class TestReal:
         λ = 1e0
         self.Amx = Amx
         self.Bmx = Bmx
-        self.y = jax.device_put(y)
+        self.y = snp.array(y)
         self.λ = λ
         # Solution of problem is given by linear system (A^T A + λ B^T B) x = A^T y
         self.grdA = lambda x: (Amx.T @ Amx + λ * Bmx.T @ Bmx) @ x
@@ -148,6 +149,44 @@ class TestReal:
         x = ladmm_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-4
 
+    def test_ladmm_saveload(self):
+        maxiter = 5
+        μ = 1e-2
+        ν = 2e-1
+        A = linop.Diagonal(snp.diag(self.Amx))
+        f = loss.SquaredL2Loss(y=self.y, A=A)
+        g = (self.λ / 2) * functional.SquaredL2Norm()
+        C = linop.MatrixOperator(self.Bmx)
+        ladmm0 = LinearizedADMM(
+            f=f,
+            g=g,
+            C=C,
+            mu=μ,
+            nu=ν,
+            maxiter=maxiter,
+            x0=A.adj(self.y),
+        )
+        ladmm0.solve()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = os.path.join(tmpdir, "ladmm.npz")
+            ladmm0.save_state(path)
+            ladmm0.solve()
+            h0 = ladmm0.history()
+            ladmm1 = LinearizedADMM(
+                f=f,
+                g=g,
+                C=C,
+                mu=μ,
+                nu=ν,
+                maxiter=maxiter,
+                x0=A.adj(self.y),
+            )
+            ladmm1.load_state(path)
+            ladmm1.solve()
+            h1 = ladmm1.history()
+            np.testing.assert_allclose(ladmm0.minimizer(), ladmm1.minimizer(), rtol=1e-6)
+            assert np.abs(h0[-1].Objective - h1[-1].Objective) < 1e-6
+
 
 class TestComplex:
     def setup_method(self, method):
@@ -161,7 +200,7 @@ class TestComplex:
         λ = 1e0
         self.Amx = Amx
         self.Bmx = Bmx
-        self.y = jax.device_put(y)
+        self.y = snp.array(y)
         self.λ = λ
         # Solution of problem is given by linear system (A^T A + λ B^T B) x = A^T y
         self.grdA = lambda x: (Amx.conj().T @ Amx + λ * Bmx.conj().T @ Bmx) @ x

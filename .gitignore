@@ -11,6 +11,7 @@ __pycache__/
 
 # Docs generation
 docs/source/_autosummary/
+docs/source/examples/
 
 # Distribution / packaging
 .Python
@@ -122,6 +123,9 @@ venv.bak/
 
 # Rope project settings
 .ropeproject
+
+# VS Code settings
+.vscode/
 
 # mkdocs documentation
 /site

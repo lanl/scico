@@ -5,7 +5,7 @@ import pytest
 import scico.numpy as snp
 from scico import linop
 from scico.random import randn
-from scico.test.linop.test_linop import adjoint_test
+from scico.test.helpers import adjoint_test
 
 
 def test_transpose():
@@ -17,6 +17,16 @@ def test_transpose():
 
     # transpose transpose is transpose inverse
     np.testing.assert_array_equal(H.T @ H @ x, x)
+
+
+def test_transpose_ext_init():
+    shape = (1, 2, 3, 4)
+    perm = (1, 0, 3, 2)
+    x, _ = randn(shape)
+    H = linop.Transpose(
+        shape, perm, input_dtype=snp.float32, output_shape=shape, output_dtype=snp.float32
+    )
+    np.testing.assert_array_equal(H @ x, x.transpose(perm))
 
 
 def test_reshape():
@@ -81,6 +91,8 @@ slice_examples = [
     np.s_[1:, :-3],
     np.s_[1:, :, :3],
     np.s_[1:, ..., 2:],
+    np.s_[np.newaxis],
+    np.s_[:, np.newaxis],
 ]
 
 

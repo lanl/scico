@@ -2,25 +2,133 @@
 SCICO Release Notes
 ===================
 
-
-Version 0.0.4   (unreleased)
+Version 0.0.8   (unreleased)
 ----------------------------
 
-• New `Function` class for representing array-to-array mappings with more than
-  one input.
-• New methods and a function for computing Jacobian-vector products for `Operator`
-  objects.
-• New proximal ADMM solvers.
-• New ADMM subproblem solvers for problems involving a sum-of-convolutions
+• Computational improvement in ``linop.xray.XRayTransform3D``.
+• Enable certain parameters of array creation functions to trigger
+  ``BlockArray`` creation when they receive lists (currently ``device``).
+• New interface to ASTRA Toolbox cone beam X-ray projectors.
+• New functional ``functional.BoxIndicator``.
+• New functions supporting computed laminography reconstructions.
+• Module ``scico.plot`` deprecated.
+• Support ``jaxlib`` and ``jax`` versions 0.8.0 to 0.12.1.
+• Support ``flax`` versions 0.8.0 to 0.12.10.
+• Add limited support for sharded arrays.
+• Cache example script training data in a directory determined by the
+  parameters with which it was generated, so that a change of any of
+  those parameters results in generation of new data rather than an
+  error or use of data that does not match the request. Data cached by
+  earlier versions is no longer read, and may be deleted.
+• New functions ``flax.examples.list_data_cache`` and
+  ``flax.examples.clear_data_cache`` for inspecting and deleting cached
+  example script training data.
+• Generate exactly as many example script training images as requested,
+  rather than reducing the number to a multiple of the device count after
+  generating it.
+• Determine each generated example script training image by its own index
+  in the generated data stream, so that its content depends neither on how
+  many images are generated with it nor on the resources of the host on
+  which they are generated.
+• Cache example script training data as a single pool of images from which
+  the training and testing partitions are selected on loading, so that the
+  content of each partition depends only on the number of images requested
+  for it, and a request for more images than the cache holds generates
+  only those missing from it.
+• Change parameters `nimg` of ``flax.examples.generate_ct_data`` and
+  ``flax.examples.generate_blur_data``, and `nimg` of
+  ``flax.examples.distributed_data_generation``, to `indices`, specifying
+  the indices of the images to generate rather than their number.
+• Extensive type annotation additions and corrections, with stricter
+  ``mypy`` and ``flake8`` checking in CI, the former now configured in
+  ``pyproject.toml``.
+• Increase minimum supported Python version to 3.11.
+• Improve consistency of inline markup in docstrings and documentation.
+• Various bug fixes and minor improvements.
+
+
+
+Version 0.0.7   (2025-12-09)
+----------------------------
+
+• New module ``scico.trace`` for tracing function/method calls.
+• New generic functional ``functional.ComposedFunctional`` representing
+  a functional composed with an orthogonal linear operator.
+• New optimizer methods ``save_state`` and ``load_state`` supporting
+  algorithm state checkpointing.
+• New classes for creating a volume from an image by symmetry, and
+  for cone beam X-ray transform of a cylindrically symmetric object
+  in module ``linop.xray.symcone``.
+• New utility functions for CT reconstruction preprocessing added in
+  module ``linop.xray``.
+• Moved ``linop.abel`` module to ``linop.xray.abel``.
+• Make ``orbax-checkpoint`` dependency optional due to absence of recent
+  conda-forge packages.
+• Support ``jaxlib`` and ``jax`` versions 0.5.0 to 0.8.1.
+• Support ``flax`` versions 0.8.0 to 0.12.0.
+
+
+
+Version 0.0.6   (2024-10-25)
+----------------------------
+
+• Significant changes to ``linop.xray.astra`` API.
+• Rename integrated 2D X-ray transform class to
+  ``linop.xray.XRayTransform2D`` and add filtered back projection method
+  ``fbp``.
+• New integrated 3D X-ray transform via ``linop.xray.XRayTransform3D``.
+• New functional ``functional.IsotropicTVNorm`` and faster implementation
+  of ``functional.AnisotropicTVNorm``.
+• New linear operators ``linop.ProjectedGradient``, ``linop.PolarGradient``,
+  ``linop.CylindricalGradient``, and ``linop.SphericalGradient``.
+• Rename ``scico.numpy.util.parse_axes`` to
+  ``scico.numpy.util.normalize_axes``.
+• Rename ``scico.flax.save_weights`` and ``scico.flax.load_weights`` to
+  ``scico.flax.save_variables`` and ``scico.flax.load_variables``
+  respectively.
+• Support ``jaxlib`` and ``jax`` versions 0.4.13 to 0.4.35.
+• Support ``flax`` versions 0.8.0 to 0.10.0.
+
+
+
+Version 0.0.5   (2023-12-18)
+----------------------------
+
+• New functionals ``functional.AnisotropicTVNorm`` and
+  ``functional.ProximalAverage`` with proximal operator approximations.
+• New integrated Radon/X-ray transform ``linop.XRayTransform``.
+• New operators ``operator.DiagonalStack`` and ``operator.VerticalStack``.
+• Rename modules ``radon_astra`` and ``radon_svmbir`` to ``xray.astra`` and
+  ``xray.svmbir`` respectively, and rename ``TomographicProjector`` classes
+  to ``XRayTransform``.
+• Rename ``AbelProjector`` to ``AbelTransform``.
+• Rename ``solver.ATADSolver`` to ``solver.MatrixATADSolver``.
+• Rename some ``__init__`` parameters of ``linop.DiagonalStack`` and
+  ``linop.VerticalStack``.
+• Support ``jaxlib`` and ``jax`` versions 0.4.3 to 0.4.23.
+• Support ``flax`` versions up to 0.7.5.
+• Use ``orbax`` for checkpointing ``flax`` models.
+
+
+
+Version 0.0.4   (2023-08-03)
+----------------------------
+
+• Add new ``Function`` class for representing array-to-array mappings with
+  more than one input.
+• Add new methods and a function for computing Jacobian-vector products for
+  ``Operator`` objects.
+• Add new proximal ADMM solvers.
+• Add new ADMM subproblem solvers for problems involving a sum-of-convolutions
   operator.
 • Extend support for other ML models including UNet, ODP and MoDL.
 • Add functionality for training Flax-based ML models and for data generation.
 • Enable diagnostics for ML training loops.
+• Support ``jaxlib`` and ``jax`` versions 0.4.3 to 0.4.14.
 • Change required packages and version numbers, including more recent version
-  for `flax`.
-• New methods and a function for computing Jacobian-vector products for
-  `Operator` objects.
+  for ``flax``.
 • Drop support for Python 3.7.
+• Add support for 3D tomographic projection with the ASTRA Toolbox.
 
 
 
@@ -28,8 +136,8 @@ Version 0.0.3   (2022-09-21)
 ----------------------------
 
 • Change required packages and version numbers, including more recent version
-  requirements for `numpy`, `scipy`, `svmbir`, and `ray`.
-• Package `bm4d` removed from main requirements list due to issue #342.
+  requirements for ``numpy``, ``scipy``, ``svmbir``, and ``ray``.
+• Package ``bm4d`` removed from main requirements list due to issue #342.
 • Support ``jaxlib`` versions 0.3.0 to 0.3.15 and ``jax`` versions
   0.3.0 to 0.3.17.
 • Rename linear operators in ``radon_astra`` and ``radon_svmbir`` modules

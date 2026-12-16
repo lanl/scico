@@ -1,29 +1,6 @@
 Inverse Problems
 ================
 
-
-.. raw:: html
-
-    <style type='text/css'>
-    div.document ul blockquote {
-       margin-bottom: 8px !important;
-    }
-    div.document li > p {
-       margin-bottom: 4px !important;
-    }
-    div.document ul > li {
-      list-style: square outside !important;
-      margin-left: 1em !important;
-    }
-    section {
-      padding-bottom: 1em;
-    }
-    ul {
-      margin-bottom: 1em;
-    }
-    </style>
-
-
 In traditional imaging, the burden of image formation is placed on
 physical components, such as a lens, with the resulting image being
 taken from the sensor with minimal processing. In computational
@@ -70,16 +47,15 @@ SCICO provides the :class:`.Operator` and :class:`.LinearOperator`
 classes, which may be subclassed by users, in order to implement the
 forward operator, :math:`A`. It also has several built-in operators,
 most of which are linear, e.g., finite convolutions, discrete Fourier
-transforms, optical propagators, Abel transforms, and Radon
-transforms. For example,
+transforms, optical propagators, Abel transforms, and X-ray transforms
+(the same as Radon transforms in 2D). For example,
 
 .. code:: python
 
        input_shape = (512, 512)
        angles = np.linspace(0, 2 * np.pi, 180, endpoint=False)
        channels = 512
-       A = scico.linop.radon_svmbir.ParallelBeamProjector(
-           input_shape, angles, channels)
+       A = scico.linop.xray.svmbir.XRayTransform(input_shape, angles, channels)
 
 defines a tomographic projection operator.
 
@@ -88,24 +64,24 @@ A significant advantage of SCICO being built on top of `JAX
 linear operators, which can be quite time consuming to implement even
 when the operator itself is straightforward, are computed
 automatically by exploiting the automatic differentation features of
-`JAX <https://jax.readthedocs.io/en/latest/>`__. If :code:`A` is a
-:class:`.LinearOperator`, then its adjoint is simply :code:`A.T` for
-real transforms and :code:`A.H` for complex transforms. Likewise,
+`JAX <https://jax.readthedocs.io/en/latest/>`__. If `A` is a
+:class:`.LinearOperator`, then its adjoint is simply `A.T` for
+real transforms and `A.H` for complex transforms. Likewise,
 Jacobian-vector products can be automatically computed for non-linear
 operators, allowing for simple linearization and gradient
 calculations.
 
 SCICO operators can be composed to construct new operators. (If both
 operands are linear, then the result is also linear.) For example, if
-:code:`A` and :code:`B` have been defined as distinct linear
+`A` and `B` have been defined as distinct linear
 operators, then
 
 .. code:: python
 
        C = B @ A
 
-defines a new linear operator :code:`C` that first applies operator
-:code:`A` and then applies operator :code:`B` to the result
+defines a new linear operator `C` that first applies operator
+`A` and then applies operator `B` to the result
 (i.e. :math:`C = B A` in math notation). This operator algebra can be
 used to build complicated forward operators from simpler building
 blocks.
@@ -132,8 +108,8 @@ this operator by
        H1 = scico.linop.Sum(input_shape, axis=1)
        H = scico.linop.VerticalStack((H0, H1))
 
-The result of applying ``H`` to an image with shape ``(130, 50)`` is a
-:class:`.BlockArray` with shape ``((50,), (130,))``. This result is
+The result of applying `H` to an image with shape :code:`(130, 50)` is a
+:class:`.BlockArray` with shape :code:`((50,), (130,))`. This result is
 compatible with the rest of SCICO and may be used, e.g., as the input
 of other operators.
 
@@ -232,15 +208,18 @@ addressing a wide range of problems. These optimization algorithms
 belong to two distinct categories.
 
 
-SciPy Solvers
+Basic Solvers
 ~~~~~~~~~~~~~
 
-The :mod:`scico.solver` module provides an interface to functions in
-:mod:`scipy.optimize`, supporting their use with multi-dimensional
-arrays and scico :class:`.Functional` objects. These algorithms are
-useful both as sub-problem solvers within the second category of
-optimization algorithms described below, as well as for direct
-solution of higher-level problems.
+The :mod:`scico.solver` module provides a number of functions for
+solving linear systems and simple optimization problems, some of which
+are useful as subproblem solvers within the proximal algorithms
+described in the following section. It also provides an interface to
+functions in :mod:`scipy.optimize`, supporting their use with
+multi-dimensional arrays and scico :class:`.Functional` objects. These
+algorithms are useful both as subproblem solvers within the proximal
+algorithms described below, as well as for direct solution of
+higher-level problems.
 
 For example,
 
@@ -273,7 +252,7 @@ is the alternating direction method of multipliers (ADMM)
 
 .. math:: \mathop{\mathrm{arg\,min}}_{\mb{x}} \; f(\mb{x}) + \sum_{i=1}^N g_i(C_i \mb{x}) \,.
 
-When :math:`f(\cdot)` is an instance of ``scico.loss.SquaredL2Loss``,
+When :math:`f(\cdot)` is an instance of `scico.loss.SquaredL2Loss`,
 i.e.,
 
 .. math:: f(\mb{x}) = (1/2) \| A \mb{x} - \mb{y} \|_2^2 \,,
@@ -289,16 +268,16 @@ system can also be solved efficiently when :math:`A` and all of the
 **Proximal ADMM** Proximal ADMM :cite:`deng-2015-global` solves problems of
 the form
 
-    .. math::
-        \argmin_{\mb{x}} \; f(\mb{x}) + g(\mb{z}) \;
-        \text{such that}\; A \mb{x} + B \mb{z} = \mb{c} \;,
+.. math::
+    \argmin_{\mb{x}} \; f(\mb{x}) + g(\mb{z}) \;
+    \text{such that}\; A \mb{x} + B \mb{z} = \mb{c} \;,
 
 where :math:`A` and :math:`B` are linear operators. There is also a non-linear
 PADMM solver :cite:`benning-2016-preconditioned` for problems of the form
 
-    .. math::
-        \argmin_{\mb{x}} \; f(\mb{x}) + g(\mb{z}) \;
-        \text{such that}\; H(\mb{x}, \mb{z}) = 0 \;,
+.. math::
+    \argmin_{\mb{x}} \; f(\mb{x}) + g(\mb{z}) \;
+    \text{such that}\; H(\mb{x}, \mb{z}) = 0 \;,
 
 where :math:`H` is a function. For some problems, proximal ADMM converges
 substantially faster than ADMM or linearized ADMM.

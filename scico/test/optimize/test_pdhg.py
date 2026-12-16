@@ -1,6 +1,7 @@
-import numpy as np
+import os
+import tempfile
 
-import jax
+import numpy as np
 
 import pytest
 
@@ -13,7 +14,7 @@ from scico.optimize import PDHG
 class TestMisc:
     def setup_method(self, method):
         np.random.seed(12345)
-        self.y = jax.device_put(np.random.randn(32, 33).astype(np.float32))
+        self.y = snp.array(np.random.randn(32, 33).astype(np.float32))
         self.maxiter = 2
         self.τ = 1e-1
         self.σ = 1e-1
@@ -128,7 +129,7 @@ class TestReal:
         λ = 1e0
         self.Amx = Amx
         self.Bmx = Bmx
-        self.y = jax.device_put(y)
+        self.y = snp.array(y)
         self.λ = λ
         # Solution of problem is given by linear system (A^T A + λ B^T B) x = A^T y
         self.grdA = lambda x: (Amx.T @ Amx + λ * Bmx.T @ Bmx) @ x
@@ -153,6 +154,44 @@ class TestReal:
         )
         x = pdhg_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-4
+
+    def test_pdhg_saveload(self):
+        maxiter = 5
+        τ = 2e-1
+        σ = 2e-1
+        A = linop.Diagonal(snp.diag(self.Amx))
+        f = loss.SquaredL2Loss(y=self.y, A=A)
+        g = (self.λ / 2) * functional.SquaredL2Norm()
+        C = linop.MatrixOperator(self.Bmx)
+        pdhg0 = PDHG(
+            f=f,
+            g=g,
+            C=C,
+            tau=τ,
+            sigma=σ,
+            maxiter=maxiter,
+            x0=A.adj(self.y),
+        )
+        pdhg0.solve()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = os.path.join(tmpdir, "pdhg.npz")
+            pdhg0.save_state(path)
+            pdhg0.solve()
+            h0 = pdhg0.history()
+            pdhg1 = PDHG(
+                f=f,
+                g=g,
+                C=C,
+                tau=τ,
+                sigma=σ,
+                maxiter=maxiter,
+                x0=A.adj(self.y),
+            )
+            pdhg1.load_state(path)
+            pdhg1.solve()
+            h1 = pdhg1.history()
+            np.testing.assert_allclose(pdhg0.minimizer(), pdhg1.minimizer(), atol=1e-7)
+            assert np.abs(h0[-1].Objective - h1[-1].Objective) < 1e-6
 
     def test_nlpdhg(self):
         maxiter = 300
@@ -189,7 +228,7 @@ class TestComplex:
         λ = 1e0
         self.Amx = Amx
         self.Bmx = Bmx
-        self.y = jax.device_put(y)
+        self.y = snp.array(y)
         self.λ = λ
         # Solution of problem is given by linear system (A^T A + λ B^T B) x = A^T y
         self.grdA = lambda x: (Amx.conj().T @ Amx + λ * Bmx.conj().T @ Bmx) @ x

@@ -1,6 +1,3 @@
-#!/usr/bin/env python
-# -*- coding: utf-8 -*-
-
 """SCICO package configuration."""
 
 import importlib.util
@@ -9,7 +6,7 @@ import os.path
 import site
 import sys
 
-from setuptools import find_packages, setup
+from setuptools import find_namespace_packages, setup
 
 # Import module scico._version without executing __init__.py
 spec = importlib.util.spec_from_file_location("_version", os.path.join("scico", "_version.py"))
@@ -20,7 +17,10 @@ from _version import package_version
 
 name = "scico"
 version = package_version()
-packages = find_packages()
+# Add argument exclude=["test", "test.*"] to exclude test subpackage
+packages = find_namespace_packages(where="scico")
+packages = ["scico"] + [f"scico.{m}" for m in packages]
+
 
 longdesc = """
 SCICO is a Python package for solving the inverse problems that arise in scientific imaging applications. Its primary focus is providing methods for solving ill-posed inverse problems by using an appropriate prior model of the reconstruction space. SCICO includes a growing suite of operators, cost functionals, regularizers, and optimization routines that may be combined to solve a wide range of problems, and is designed so that it is easy to add new building blocks. SCICO is built on top of JAX, which provides features such as automatic gradient calculation and GPU acceleration.
@@ -31,7 +31,7 @@ with open("requirements.txt") as f:
     lines = f.readlines()
 install_requires = [line.strip() for line in lines]
 
-python_requires = ">=3.8"
+python_requires = ">=3.11"
 tests_require = ["pytest", "pytest-runner"]
 
 extra_require_files = [
@@ -69,7 +69,7 @@ setup(
         "PGM",
     ],
     platforms="Any",
-    license="BSD",
+    license="BSD-3-Clause",
     url="https://github.com/lanl/scico",
     author="SCICO Developers",
     author_email="brendt@ieee.org",  # Temporary
@@ -77,11 +77,9 @@ setup(
     package_data={"scico": ["data/*/*.png", "data/*/*.npz"]},
     include_package_data=True,
     python_requires=python_requires,
-    tests_require=tests_require,
     install_requires=install_requires,
     extras_require=extras_require,
     classifiers=[
-        "License :: OSI Approved :: BSD License",
         "Development Status :: 4 - Beta",
         "Intended Audience :: Education",
         "Intended Audience :: Science/Research",

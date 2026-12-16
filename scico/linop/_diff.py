@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2020-2023 by SCICO Developers
+# Copyright (C) 2020-2025 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -7,27 +7,25 @@
 
 """Finite difference linear operator class."""
 
-
 # Needed to annotate a class method that returns the encapsulating class;
 # see https://www.python.org/dev/peps/pep-0563/
 from __future__ import annotations
 
-from typing import Literal, Optional, Union
+from typing import Any, Literal, Optional, Union
 
 import numpy as np
 
 import scico.numpy as snp
-from scico.numpy.util import parse_axes
 from scico.typing import Axes, DType, Shape
 
 from ._linop import LinearOperator
-from ._stack import VerticalStack
+from ._stack import VerticalStack, linop_over_axes
 
 
 class FiniteDifference(VerticalStack):
     """Finite difference operator.
 
-    Computes finite differences along the specified axes, returning the
+    Compute finite differences along the specified axes, returning the
     results in a :class:`jax.Array` (when possible) or :class:`BlockArray`.
     See :class:`VerticalStack` for details on how this choice is made.
     See :class:`SingleAxisFiniteDifference` for the mathematical
@@ -55,50 +53,42 @@ class FiniteDifference(VerticalStack):
         append: Optional[Union[Literal[0], Literal[1]]] = None,
         circular: bool = False,
         jit: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ):
         r"""
         Args:
             input_shape: Shape of input array.
             input_dtype: `dtype` for input argument. Defaults to
-                ``float32``. If :class:`LinearOperator` implements
-                complex-valued operations, this must be ``complex64`` for
-                proper adjoint and gradient calculation.
+                :attr:`~numpy.float32`.
             axes: Axis or axes over which to apply finite difference
                 operator. If not specified, or ``None``, differences are
                 evaluated along all axes.
             prepend: Flag indicating handling of the left/top/etc.
                 boundary. If ``None``, there is no boundary extension.
-                Values of `0` or `1` indicate respectively that zeros or
+                Values of ``0`` or ``1`` indicate respectively that zeros or
                 the initial value in the array are prepended to the
                 difference array.
             append: Flag indicating handling of the right/bottom/etc.
                 boundary. If ``None``, there is no boundary extension.
-                Values of `0` or `1` indicate respectively that zeros or
+                Values of ``0`` or ``1`` indicate respectively that zeros or
                 -1 times the final value in the array are appended to the
                 difference array.
             circular: If ``True``, perform circular differences, i.e.,
-                include x[-1] - x[0]. If ``True``, `prepend` and `append
+                include x[-1] - x[0]. If ``True``, `prepend` and `append`
                 must both be ``None``.
             jit: If ``True``, jit the evaluation, adjoint, and gram
                 functions of the :class:`LinearOperator`.
         """
-
-        if axes is None:
-            axes_list = tuple(range(len(input_shape)))
-        elif isinstance(axes, (list, tuple)):
-            axes_list = axes
-        else:
-            axes_list = (axes,)
-        self.axes = parse_axes(axes_list, input_shape)
-        single_kwargs = dict(
-            input_dtype=input_dtype, prepend=prepend, append=append, circular=circular, jit=False
+        self.axes, ops = linop_over_axes(
+            SingleAxisFiniteDifference,
+            input_shape,
+            axes=axes,
+            input_dtype=input_dtype,
+            prepend=prepend,
+            append=append,
+            circular=circular,
+            jit=False,
         )
-        ops = [
-            SingleAxisFiniteDifference(input_shape, axis=axis, **single_kwargs)
-            for axis in axes_list
-        ]
-
         super().__init__(
             ops,  # type: ignore
             jit=jit,
@@ -136,7 +126,7 @@ class SingleAxisFiniteDifference(LinearOperator):
        \end{array}\right) \;.
 
     Other possible choices include `prepend` set to ``None`` and `append`
-    set to `0`, giving the :math:`\mbb{R}^N \rightarrow \mbb{R}^N`
+    set to ``0``, giving the :math:`\mbb{R}^N \rightarrow \mbb{R}^N`
     mapping
 
     .. math::
@@ -149,7 +139,7 @@ class SingleAxisFiniteDifference(LinearOperator):
        0 & 0 & \dots & 0 & 0
        \end{array}\right) \;,
 
-    and both `prepend` and `append` set to `1`, giving the
+    and both `prepend` and `append` set to ``1``, giving the
     :math:`\mbb{R}^N \rightarrow \mbb{R}^{N+1}` mapping
 
     .. math::
@@ -173,35 +163,35 @@ class SingleAxisFiniteDifference(LinearOperator):
         append: Optional[Union[Literal[0], Literal[1]]] = None,
         circular: bool = False,
         jit: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ):
         r"""
         Args:
             input_shape: Shape of input array.
             input_dtype: `dtype` for input argument. Defaults to
-                ``float32``. If :class:`LinearOperator` implements
-                complex-valued operations, this must be ``complex64`` for
-                proper adjoint and gradient calculation.
+                :attr:`~numpy.float32`.
             axis: Axis over which to apply finite difference operator.
             prepend: Flag indicating handling of the left/top/etc.
                 boundary. If ``None``, there is no boundary extension.
-                Values of `0` or `1` indicate respectively that zeros or
+                Values of ``0`` or ``1`` indicate respectively that zeros or
                 the initial value in the array are prepended to the
                 difference array.
             append: Flag indicating handling of the right/bottom/etc.
                 boundary. If ``None``, there is no boundary extension.
-                Values of `0` or `1` indicate respectively that zeros or
+                Values of ``0`` or ``1`` indicate respectively that zeros or
                 -1 times the final value in the array are appended to the
                 difference array.
             circular: If ``True``, perform circular differences, i.e.,
-                include x[-1] - x[0]. If ``True``, `prepend` and `append
+                include x[-1] - x[0]. If ``True``, `prepend` and `append`
                 must both be ``None``.
             jit: If ``True``, jit the evaluation, adjoint, and gram
                 functions of the :class:`LinearOperator`.
         """
 
         if not isinstance(axis, int):
-            raise TypeError(f"Expected axis to be of type int, got {type(axis)} instead.")
+            raise TypeError(
+                f"Expected argument 'axis' to be of type int, got {type(axis)} instead."
+            )
 
         if axis < 0:
             axis = len(input_shape) + axis
@@ -215,12 +205,12 @@ class SingleAxisFiniteDifference(LinearOperator):
 
         if circular and (prepend is not None or append is not None):
             raise ValueError(
-                "Parameter circular must be False if either prepend or append is not None."
+                "Argument 'circular' must be False if either prepend or append is not None."
             )
         if prepend not in [None, 0, 1]:
-            raise ValueError("Parameter prepend may only take values None, 0, or 1.")
+            raise ValueError("Argument 'prepend' may only take values None, 0, or 1.")
         if append not in [None, 0, 1]:
-            raise ValueError("Parameter append may only take values None, 0, or 1.")
+            raise ValueError("Argument 'append' may only take values None, 0, or 1.")
 
         self.prepend = prepend
         self.append = append

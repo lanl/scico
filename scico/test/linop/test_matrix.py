@@ -11,18 +11,22 @@ import scico.numpy as snp
 from scico import linop
 from scico.linop import MatrixOperator
 from scico.random import randn
-from scico.test.linop.test_linop import AbsMatOp
+from scico.test.helpers import AbsMatOp
+
+# Enable 64-bit mode, as this module compares arrays created by numpy, which
+# default to 64-bit, against the same arrays converted to jax arrays. Scoped
+# to this module by a fixture in scico/test/conftest.py.
+pytestmark = pytest.mark.x64
 
 
 class TestMatrix:
     def setup_method(self, method):
-        self.key = jax.random.PRNGKey(12345)
+        self.key = jax.random.key(12345)
 
     @pytest.mark.parametrize("input_cols", [0, 2])
     @pytest.mark.parametrize("input_dtype", [np.float32, np.complex64])
     @pytest.mark.parametrize("matrix_shape", [(3, 3), (3, 4)])
     def test_eval(self, matrix_shape, input_dtype, input_cols):
-
         A, key = randn(matrix_shape, dtype=input_dtype, key=self.key)
         Ao = MatrixOperator(A, input_cols=input_cols)
 
@@ -38,7 +42,6 @@ class TestMatrix:
     @pytest.mark.parametrize("input_dtype", [np.float32, np.complex64])
     @pytest.mark.parametrize("matrix_shape", [(3, 3), (3, 4)])
     def test_adjoint(self, matrix_shape, input_dtype, input_cols):
-
         A, key = randn(matrix_shape, dtype=input_dtype, key=self.key)
         Ao = MatrixOperator(A, input_cols=input_cols)
 
@@ -100,7 +103,7 @@ class TestMatrix:
             operator(Ao, Co)
 
     @pytest.mark.parametrize("operator", [op.add, op.sub, op.mul, op.truediv])
-    def test_scalar_left(self, operator):
+    def test_scalar_first(self, operator):
         scalar = np.float32(np.random.randn())
 
         A, key = randn((4, 6), key=self.key)
@@ -110,7 +113,7 @@ class TestMatrix:
         np.testing.assert_allclose(operator(scalar, Ao) @ x, operator(scalar, A) @ x, rtol=5e-5)
 
     @pytest.mark.parametrize("operator", [op.add, op.sub, op.mul, op.truediv])
-    def test_scalar_right(self, operator):
+    def test_scalar_second(self, operator):
         scalar = np.float32(np.random.randn())
 
         A, key = randn((4, 6), key=self.key)
@@ -241,10 +244,14 @@ class TestMatrix:
         I = linop.Identity(input_shape=(6,))
         assert Ao == Ao @ I
 
-    def test_init_devicearray(self):
-        A = np.random.randn(4, 6)
-        Ao = MatrixOperator(A)
-        assert isinstance(Ao.A, jnp.ndarray)
+    def test_init_array(self):
+        Am = np.random.randn(4, 6)
+        A = MatrixOperator(Am)
+        assert isinstance(A.A, np.ndarray)
+
+        A = MatrixOperator(jnp.array(Am))
+        assert isinstance(A.A, jnp.ndarray)
+        np.testing.assert_array_equal(A.A, jnp.array(A))
 
         with pytest.raises(TypeError):
             MatrixOperator([1.0, 3.0])
@@ -260,6 +267,10 @@ class TestMatrix:
         Ao = MatrixOperator(A)
         A_array = Ao.to_array()
         assert isinstance(A_array, np.ndarray)
+        np.testing.assert_allclose(A_array, A)
+
+        A_array = jnp.array(Ao)
+        assert isinstance(A_array, jax.Array)
         np.testing.assert_allclose(A_array, A)
 
     @pytest.mark.parametrize("ord", ["fro", 2])

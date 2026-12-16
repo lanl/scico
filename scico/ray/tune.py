@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2021-2023 by SCICO Developers
+# Copyright (C) 2021-2024 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -18,10 +18,19 @@ import ray
 
 try:
     import ray.tune
+
+    os.environ["RAY_AIR_NEW_OUTPUT"] = "0"
 except ImportError:
     raise ImportError("Could not import ray.tune; please install it.")
 import ray.air
-from ray.tune import Trainable, loguniform, report, uniform, with_parameters  # noqa
+from ray.tune import (  # noqa
+    CheckpointConfig,
+    RunConfig,
+    Trainable,
+    loguniform,
+    uniform,
+    with_parameters,
+)
 from ray.tune.experiment.trial import Trial
 from ray.tune.progress_reporter import TuneReporterBase, _get_trials_by_state
 from ray.tune.result_grid import ResultGrid
@@ -32,12 +41,12 @@ from ray.tune.search.hyperopt import HyperOptSearch
 class _CustomReporter(TuneReporterBase):
     """Custom status reporter for :mod:`ray.tune`."""
 
-    def should_report(self, trials: List[Trial], done: bool = False):
+    def should_report(self, trials: List[Trial], done: bool = False) -> bool:
         """Return boolean indicating whether progress should be reported."""
         # Don't report on final call when done to avoid duplicate final output.
         return not done
 
-    def report(self, trials: List[Trial], done: bool, *sys_info: Dict):
+    def report(self, trials: List[Trial], done: bool, *sys_info: Dict) -> None:
         """Report progress across trials."""
         # Get dict of trials in each state.
         trials_by_state = _get_trials_by_state(trials)
@@ -75,7 +84,7 @@ def run(
     config: Optional[Dict[str, Any]] = None,
     hyperopt: bool = True,
     verbose: bool = True,
-    local_dir: Optional[str] = None,
+    storage_path: Optional[str] = None,
 ) -> ray.tune.ExperimentAnalysis:
     """Simplified wrapper for `ray.tune.run`_.
 
@@ -109,15 +118,15 @@ def run(
             running, and terminated trials are indicated by "P:", "R:",
             and "T:" respectively, followed by the current best metric
             value and the parameters at which it was reported.
-        local_dir: Directory in which to save tuning results. Defaults to
+        storage_path: Directory in which to save tuning results. Defaults to
             a subdirectory "<username>/ray_results" within the path returned by
-            `tempfile.gettempdir()`, corresponding e.g. to
+            :code:`tempfile.gettempdir()`, corresponding e.g. to
             "/tmp/<username>/ray_results" under Linux.
 
     Returns:
         Result of parameter search.
     """
-    kwargs = {}
+    kwargs: Dict[str, Any] = {}
     if hyperopt:
         kwargs.update(
             {
@@ -136,12 +145,12 @@ def run(
         name = run_or_experiment.__name__
     name += "_" + datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
 
-    if local_dir is None:
+    if storage_path is None:
         try:
             user = getpass.getuser()
         except Exception:  # pragma: no cover
             user = "NOUSER"
-        local_dir = os.path.join(tempfile.gettempdir(), user, "ray_results")
+        storage_path = os.path.join(tempfile.gettempdir(), user, "ray_results")
 
     # Record original logger.info
     logger_info = ray.tune.tune.logger.info
@@ -151,7 +160,7 @@ def run(
         if msg[0:15] != "Total run time:":
             logger_info(msg, *args, **kwargs)
 
-    ray.tune.tune.logger.info = logger_info_filter
+    ray.tune.tune.logger.info = logger_info_filter  # type: ignore[method-assign]
 
     result = ray.tune.run(
         run_or_experiment,
@@ -160,7 +169,7 @@ def run(
         name=name,
         time_budget_s=time_budget_s,
         num_samples=num_samples,
-        local_dir=local_dir,
+        storage_path=storage_path,
         resources_per_trial=resources_per_trial,
         max_concurrent_trials=max_concurrent_trials,
         reuse_actors=True,
@@ -170,7 +179,7 @@ def run(
     )
 
     # Restore original logger.info
-    ray.tune.tune.logger.info = logger_info
+    ray.tune.tune.logger.info = logger_info  # type: ignore[method-assign]
 
     return result
 
@@ -193,8 +202,8 @@ class Tuner(ray.tune.Tuner):
         reuse_actors: bool = True,
         hyperopt: bool = True,
         verbose: bool = True,
-        local_dir: Optional[str] = None,
-        **kwargs,
+        storage_path: Optional[str] = None,
+        **kwargs: Any,
     ):
         """
         Args:
@@ -226,9 +235,9 @@ class Tuner(ray.tune.Tuner):
               running, and terminated trials are indicated by "P:", "R:",
               and "T:" respectively, followed by the current best metric
               value and the parameters at which it was reported.
-           local_dir: Directory in which to save tuning results. Defaults
+           storage_path: Directory in which to save tuning results. Defaults
               to a subdirectory "<username>/ray_results" within the path
-              returned by `tempfile.gettempdir()`, corresponding e.g. to
+              returned by :code:`tempfile.gettempdir()`, corresponding e.g. to
               "/tmp/<username>/ray_results" under Linux.
         """
 
@@ -241,7 +250,7 @@ class Tuner(ray.tune.Tuner):
             trainable_with_resources = ray.tune.with_resources(trainable, resources)
 
         tune_config = kwargs.pop("tune_config", None)
-        tune_config_kwargs = {
+        tune_config_kwargs: Dict[str, Any] = {
             "mode": mode,
             "metric": metric,
             "num_samples": num_samples,
@@ -263,19 +272,23 @@ class Tuner(ray.tune.Tuner):
                 setattr(tune_config, k, v)
 
         name = trainable.__name__ + "_" + datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-        if local_dir is None:
+        if storage_path is None:
             try:
                 user = getpass.getuser()
             except Exception:  # pragma: no cover
                 user = "NOUSER"
-            local_dir = os.path.join(tempfile.gettempdir(), user, "ray_results")
+            storage_path = os.path.join(tempfile.gettempdir(), user, "ray_results")
 
         run_config = kwargs.pop("run_config", None)
-        run_config_kwargs = {"name": name, "local_dir": local_dir, "verbose": 0}
+        run_config_kwargs: Dict[str, Any] = {
+            "name": name,
+            "storage_path": storage_path,
+            "verbose": 0,
+        }
         if verbose:
             run_config_kwargs.update({"verbose": 1, "progress_reporter": _CustomReporter()})
         if num_iterations is not None or time_budget is not None:
-            stop_criteria = {}
+            stop_criteria: Dict[str, Any] = {}
             if num_iterations is not None:
                 stop_criteria.update({"training_iteration": num_iterations})
             if time_budget is not None:
@@ -283,9 +296,9 @@ class Tuner(ray.tune.Tuner):
             run_config_kwargs.update({"stop": stop_criteria})
         if run_config is None:
             run_config_kwargs.update(
-                {"checkpoint_config": ray.air.CheckpointConfig(checkpoint_at_end=False)}
+                {"checkpoint_config": CheckpointConfig(checkpoint_at_end=False)}
             )
-            run_config = ray.air.config.RunConfig(**run_config_kwargs)
+            run_config = RunConfig(**run_config_kwargs)
         else:
             for k, v in run_config_kwargs.items():
                 setattr(run_config, k, v)

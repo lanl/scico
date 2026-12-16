@@ -1,6 +1,7 @@
-import numpy as np
+import os
+import tempfile
 
-import jax
+import numpy as np
 
 import pytest
 
@@ -13,7 +14,7 @@ from scico.optimize import NonLinearPADMM, ProximalADMM
 class TestMisc:
     def setup_method(self, method):
         np.random.seed(12345)
-        self.y = jax.device_put(np.random.randn(32, 33).astype(np.float32))
+        self.y = snp.array(np.random.randn(32, 33).astype(np.float32))
         self.maxiter = 2
         self.ρ = 1e0
         self.μ = 1e0
@@ -199,7 +200,7 @@ class TestReal:
         λ = 1e0
         self.Amx = Amx
         self.Bmx = Bmx
-        self.y = jax.device_put(y)
+        self.y = snp.array(y)
         self.λ = λ
         # Solution of problem is given by linear system (A^T A + λ B^T B) x = A^T y
         self.grdA = lambda x: (Amx.T @ Amx + λ * Bmx.T @ Bmx) @ x
@@ -225,6 +226,45 @@ class TestReal:
         )
         x = padmm_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-4
+
+    def test_padmm_saveload(self):
+        maxiter = 5
+        ρ = 1e0
+        μ = 5e1
+        ν = 1e0
+        A = linop.Diagonal(snp.diag(self.Amx))
+        f = loss.SquaredL2Loss(y=self.y, A=A)
+        g = (self.λ / 2) * functional.SquaredL2Norm()
+        C = linop.MatrixOperator(self.Bmx)
+        padmm0 = ProximalADMM(
+            f=f,
+            g=g,
+            A=C,
+            rho=ρ,
+            mu=μ,
+            nu=ν,
+            maxiter=maxiter,
+        )
+        padmm0.solve()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = os.path.join(tmpdir, "padmm.npz")
+            padmm0.save_state(path)
+            padmm0.solve()
+            h0 = padmm0.history()
+            padmm1 = ProximalADMM(
+                f=f,
+                g=g,
+                A=C,
+                rho=ρ,
+                mu=μ,
+                nu=ν,
+                maxiter=maxiter,
+            )
+            padmm1.load_state(path)
+            padmm1.solve()
+            h1 = padmm1.history()
+            np.testing.assert_allclose(padmm0.minimizer(), padmm1.minimizer(), rtol=1e-6)
+            assert np.abs(h0[-1].Objective - h1[-1].Objective) < 1e-6
 
     def test_nlpadmm(self):
         maxiter = 200
@@ -267,7 +307,7 @@ class TestComplex:
         λ = 1e0
         self.Amx = Amx
         self.Bmx = Bmx
-        self.y = jax.device_put(y)
+        self.y = snp.array(y)
         self.λ = λ
         # Solution of problem is given by linear system (A^T A + λ B^T B) x = A^T y
         self.grdA = lambda x: (Amx.conj().T @ Amx + λ * Bmx.conj().T @ Bmx) @ x
@@ -321,8 +361,13 @@ class TestEstimateParameters:
             output_dtype=np.complex64,
         )
 
-    def test_padmm(self):
+    def test_padmm_a(self):
         mu, nu = ProximalADMM.estimate_parameters(self.A, factor=1.0)
+        assert snp.abs(mu - 1.0) < 1e-6
+        assert snp.abs(nu - 1.0) < 1e-6
+
+    def test_padmm_ab(self):
+        mu, nu = ProximalADMM.estimate_parameters(self.A, self.A, factor=1.0)
         assert snp.abs(mu - 1.0) < 1e-6
         assert snp.abs(nu - 1.0) < 1e-6
 

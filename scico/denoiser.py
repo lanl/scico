@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2020-2023 by SCICO Developers
+# Copyright (C) 2020-2024 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -7,12 +7,11 @@
 
 """Interfaces to standard denoisers."""
 
-
 from typing import Any, Optional, Union
 
 import numpy as np
 
-from jax.experimental import host_callback as hcb
+import jax
 
 try:
     import bm3d as tubm3d
@@ -34,10 +33,12 @@ else:
 
 import scico.numpy as snp
 from scico.data import _flax_data_path
-from scico.flax import DnCNNNet, FlaxMap, load_weights
+from scico.flax import DnCNNNet, FlaxMap, load_variables
 
 
-def bm3d(x: snp.Array, sigma: float, is_rgb: bool = False, profile: Union[BM3DProfile, str] = "np"):
+def bm3d(
+    x: snp.Array, sigma: float, is_rgb: bool = False, profile: Union[BM3DProfile, str] = "np"
+) -> snp.Array:
     r"""An interface to the BM3D denoiser :cite:`dabov-2008-image`.
 
     BM3D denoising is performed using the
@@ -65,12 +66,12 @@ def bm3d(x: snp.Array, sigma: float, is_rgb: bool = False, profile: Union[BM3DPr
 
     if is_rgb is True:
 
-        def bm3d_eval(x: snp.Array, sigma: float):
+        def bm3d_eval(x: snp.Array, sigma: float) -> np.ndarray:
             return tubm3d.bm3d_rgb(x, sigma, profile=profile)
 
     else:
 
-        def bm3d_eval(x: snp.Array, sigma: float):
+        def bm3d_eval(x: snp.Array, sigma: float) -> np.ndarray:
             return tubm3d.bm3d(x, sigma, profile=profile)
 
     if snp.util.is_complex_dtype(x.dtype):
@@ -84,7 +85,7 @@ def bm3d(x: snp.Array, sigma: float, is_rgb: bool = False, profile: Union[BM3DPr
             "BM3D requires two-dimensional or three dimensional inputs; got ndim = {x.ndim}."
         )
 
-    # This check is also performed inside the BM3D call, but due to the host_callback,
+    # This check is also performed inside the BM3D call, but due to the callback,
     # no exception is raised and the program will crash with no traceback.
     # NOTE: if BM3D is extended to allow for different profiles, the block size must be
     #       updated; this presumes 'np' profile (bs=8)
@@ -103,7 +104,11 @@ def bm3d(x: snp.Array, sigma: float, is_rgb: bool = False, profile: Union[BM3DPr
                 " the additional axes are singletons."
             )
 
-    y = hcb.call(lambda args: bm3d_eval(*args).astype(x.dtype), (x, sigma), result_shape=x)
+    y = jax.pure_callback(
+        lambda args: bm3d_eval(*args).astype(x.dtype),
+        jax.ShapeDtypeStruct(x.shape, x.dtype),
+        (x, sigma),
+    )
 
     # undo squeezing, if neccessary
     y = y.reshape(x_in_shape)
@@ -111,7 +116,7 @@ def bm3d(x: snp.Array, sigma: float, is_rgb: bool = False, profile: Union[BM3DPr
     return y
 
 
-def bm4d(x: snp.Array, sigma: float, profile: Union[BM4DProfile, str] = "np"):
+def bm4d(x: snp.Array, sigma: float, profile: Union[BM4DProfile, str] = "np") -> snp.Array:
     r"""An interface to the BM4D denoiser :cite:`maggioni-2012-nonlocal`.
 
     BM4D denoising is performed using the
@@ -133,7 +138,7 @@ def bm4d(x: snp.Array, sigma: float, profile: Union[BM4DProfile, str] = "np"):
     if not have_bm4d:
         raise RuntimeError("Package bm4d is required for use of this function.")
 
-    def bm4d_eval(x: snp.Array, sigma: float):
+    def bm4d_eval(x: snp.Array, sigma: float) -> np.ndarray:
         return tubm4d.bm4d(x, sigma, profile=profile)
 
     if snp.util.is_complex_dtype(x.dtype):
@@ -145,7 +150,7 @@ def bm4d(x: snp.Array, sigma: float, profile: Union[BM4DProfile, str] = "np"):
     if isinstance(x.ndim, tuple) or x.ndim < 3:
         raise ValueError(f"BM4D requires three-dimensional inputs; got ndim = {x.ndim}.")
 
-    # This check is also performed inside the BM4D call, but due to the host_callback,
+    # This check is also performed inside the BM4D call, but due to the callback,
     # no exception is raised and the program will crash with no traceback.
     # NOTE: if BM4D is extended to allow for different profiles, the block size must be
     #       updated; this presumes 'np' profile (bs=8)
@@ -164,7 +169,11 @@ def bm4d(x: snp.Array, sigma: float, profile: Union[BM4DProfile, str] = "np"):
                 " the additional axes are singletons."
             )
 
-    y = hcb.call(lambda args: bm4d_eval(*args).astype(x.dtype), (x, sigma), result_shape=x)
+    y = jax.pure_callback(
+        lambda args: bm4d_eval(*args).astype(x.dtype),
+        jax.ShapeDtypeStruct(x.shape, x.dtype),
+        (x, sigma),
+    )
 
     # undo squeezing, if neccessary
     y = y.reshape(x_in_shape)
@@ -226,7 +235,7 @@ class DnCNN(FlaxMap):
             self.is_blind = True
 
         model = DnCNNNet(depth=nlayer, channels=channels, num_filters=64, dtype=np.float32)
-        variables = load_weights(_flax_data_path("dncnn%s.npz" % variant))
+        variables = load_variables(_flax_data_path("dncnn%s.mpk" % variant))
         super().__init__(model, variables)
 
     def __call__(self, x: snp.Array, sigma: Optional[float] = None) -> snp.Array:
@@ -234,7 +243,7 @@ class DnCNN(FlaxMap):
 
         Args:
             x: Input array.
-            sigma: Noise standard deviation (for variants `6N` and `17N`).
+            sigma: Noise standard deviation (for variants ``6N`` and ``17N``).
 
         Returns:
             Denoised output.

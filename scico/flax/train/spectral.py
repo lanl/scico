@@ -1,7 +1,12 @@
-#!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Utils for spectral normalization of convolutional layers in Flax models.
-"""
+# Copyright (C) 2022-2025 by SCICO Developers
+# All rights reserved. BSD 3-clause License.
+# This file is part of the SCICO package. Details of the copyright and
+# user license can be found in the 'LICENSE' file distributed with the
+# package.
+
+"""Utils for spectral normalization of convolutional layers in Flax models."""
+
 import warnings
 
 warnings.simplefilter(action="ignore", category=FutureWarning)
@@ -43,7 +48,7 @@ def _l2_normalize(x: Array, eps: float = 1e-12) -> Array:
 # From https://nbviewer.org/gist/shoyer/fa9a29fd0880e2e033d7696585978bfc
 def estimate_spectral_norm(
     f: Callable, input_shape: Shape, seed: float = 0, n_steps: int = 10, eps: float = 1e-12
-):
+) -> Array:
     """Estimate spectral norm of operator.
 
     This function estimates the spectral norm of an operator by
@@ -61,7 +66,7 @@ def estimate_spectral_norm(
     Returns:
         Spectral norm.
     """
-    rng = jax.random.PRNGKey(seed)
+    rng = jax.random.key(seed)
     u0 = jax.random.normal(rng, input_shape)
     v0 = jnp.zeros_like(f(u0))
 
@@ -100,7 +105,7 @@ class CNN(Module):
         """Apply CNN layer.
 
         Args:
-            x: The nd-array to be convolved.
+            x: The array to be convolved.
 
         Returns:
             The result of the convolution with `kernel0`.
@@ -135,7 +140,7 @@ def conv(inputs: Array, kernel: Array) -> Array:
     inputs = jnp.asarray(inputs, dtype)
     kernel = jnp.asarray(kernel, dtype)
 
-    rng = jax.random.PRNGKey(0)  # not used
+    rng = jax.random.key(0)  # not used
     model = CNN(kernel_size=kernel.shape, kernel0=kernel, dtype=dtype)
     variables = model.init(rng, np.zeros(inputs.shape))
     y = model.apply(variables, inputs)

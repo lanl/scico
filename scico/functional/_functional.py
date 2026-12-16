@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2020-2023 by SCICO Developers
+# Copyright (C) 2020-2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -7,12 +7,15 @@
 
 """Functional base class."""
 
-from typing import List, Optional, Union
+# Needed to annotate a class method that returns the encapsulating class;
+# see https://www.python.org/dev/peps/pep-0563/
+from __future__ import annotations
 
-import jax
+from typing import Any, List, Optional, Union
 
 import scico
 from scico import numpy as snp
+from scico.linop import LinearOperator
 from scico.numpy import Array, BlockArray
 
 
@@ -32,40 +35,60 @@ class Functional:
     #: This attribute must be overridden and set to True or False in any derived classes.
     has_prox: Optional[bool] = None
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._grad = scico.grad(self.__call__)
 
-    def __repr__(self):
-        return f"""{type(self)}
-has_eval = {self.has_eval}
-has_prox = {self.has_prox}
-        """
+    def __str__(self) -> str:
+        return f"""{self.__module__}.{self.__class__.__qualname__}"""
 
-    def __mul__(self, other):
-        if snp.isscalar(other) or isinstance(other, jax.core.Tracer):
+    def __repr__(self) -> str:
+        return self.__str__() + f"""\n  has_eval: {self.has_eval}\n  has_prox: {self.has_prox}\n"""
+
+    def __mul__(self, other: Union[float, int]) -> ScaledFunctional:
+        if snp.util.is_scalar_equiv(other):
             return ScaledFunctional(self, other)
         return NotImplemented
 
-    def __rmul__(self, other):
+    def __rmul__(self, other: Union[float, int]) -> ScaledFunctional:
         return self.__mul__(other)
 
-    def __add__(self, other):
+    def __add__(self, other: Functional) -> FunctionalSum:
         if isinstance(other, Functional):
             return FunctionalSum(self, other)
         return NotImplemented
 
+    # The Union[Array, BlockArray] annotated on the array arguments of this class
+    # and its subclasses is the disjunction over all functionals, not a claim that
+    # any one functional accepts both: a given functional is defined on one or the
+    # other. Subclasses that are defined on only one therefore narrow the argument
+    # type, which is a Liskov violation that mypy reports as [override]. Those
+    # reports are suppressed individually, with a comment at each site recording
+    # what the class is defined on.
+    #
+    # Expressing this properly needs Functional to be generic in its array type,
+    # with prox typed (ArrayT) -> ArrayT. Because the parameter then appears in both
+    # argument and return position it must be invariant, so Functional[Array] is not
+    # assignable where Functional[Union[Array, BlockArray]] is expected, and the
+    # parameter has to be threaded through Loss and every class that accepts a
+    # functional (ADMM, PGM, PDHG, the ProximalADMM variants, ProximalAverage,
+    # TVNorm). Those would have to accept Functional[Any] regardless, because an
+    # ADMM g_list is routinely heterogeneous in array type: each g_i is applied to
+    # C_i(x), and the C_i need not agree. The type parameter would therefore be
+    # discarded at the public API boundary, which is where it would have to pay off.
     def __call__(self, x: Union[Array, BlockArray]) -> float:
         r"""Evaluate this functional at point :math:`\mb{x}`.
 
         Args:
            x: Point at which to evaluate this functional.
 
+        Returns:
+           Result of evaluating the functional at `x`.
         """
         # Functionals that can be evaluated should override this method.
         raise NotImplementedError(f"Functional {type(self)} cannot be evaluated.")
 
     def prox(
-        self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs
+        self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs: Any
     ) -> Union[Array, BlockArray]:
         r"""Scaled proximal operator of functional.
 
@@ -84,15 +107,18 @@ has_prox = {self.has_prox}
         Args:
             v: Point at which to evaluate prox function.
             lam: Proximal parameter :math:`\lambda`.
-            kwargs: Additional arguments that may be used by derived
+            **kwargs: Additional arguments that may be used by derived
                 classes. These include `x0`, an initial guess for the
                 minimizer in the definition of :math:`\prox`.
+
+        Returns:
+            Result of evaluating the scaled proximal operator at `v`.
         """
         # Functionals that have a prox should override this method.
         raise NotImplementedError(f"Functional {type(self)} does not have a prox.")
 
     def conj_prox(
-        self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs
+        self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs: Any
     ) -> Union[Array, BlockArray]:
         r"""Scaled proximal operator of convex conjugate of functional.
 
@@ -111,47 +137,28 @@ has_prox = {self.has_prox}
         Args:
             v: Point at which to evaluate prox function.
             lam: Proximal parameter :math:`\lambda`.
-            kwargs: Additional keyword args, passed directly to
+            **kwargs: Additional keyword args, passed directly to
                `self.prox`.
+
+        Returns:
+            Result of evaluating the scaled proximal operator at `v`.
         """
         return v - lam * self.prox(v / lam, 1.0 / lam, **kwargs)
 
-    def grad(self, x: Union[Array, BlockArray]):
-        r"""Evaluates the gradient of this functional at :math:`\mb{x}`.
+    def grad(self, x: Union[Array, BlockArray]) -> Union[Array, BlockArray]:
+        r"""Evaluate the gradient of this functional at :math:`\mb{x}`.
 
         Args:
             x: Point at which to evaluate gradient.
+
+        Returns:
+            The gradient at `x`.
         """
         return self._grad(x)
 
 
-class FunctionalSum(Functional):
-    r"""A sum of two functionals."""
-
-    def __repr__(self):
-        return (
-            "Sum of functionals of types "
-            + str(type(self.functional1))
-            + " and "
-            + str(type(self.functional2))
-        )
-
-    def __init__(self, functional1: Functional, functional2: Functional):
-        self.functional1 = functional1
-        self.functional2 = functional2
-        self.has_eval = functional1.has_eval and functional2.has_eval
-        self.has_prox = False
-        super().__init__()
-
-    def __call__(self, x: Union[Array, BlockArray]) -> float:
-        return self.functional1(x) + self.functional2(x)
-
-
 class ScaledFunctional(Functional):
     r"""A functional multiplied by a scalar."""
-
-    def __repr__(self):
-        return "Scaled functional of type " + str(type(self.functional))
 
     def __init__(self, functional: Functional, scale: float):
         self.functional = functional
@@ -160,11 +167,23 @@ class ScaledFunctional(Functional):
         self.has_prox = functional.has_prox
         super().__init__()
 
+    def __repr__(self) -> str:
+        return (
+            f"""{Functional.__repr__(self)}"""
+            f"""  functional: {Functional.__str__(self.functional)}\n"""
+            f"""  scale:      {self.scale}\n"""
+        )
+
     def __call__(self, x: Union[Array, BlockArray]) -> float:
         return self.scale * self.functional(x)
 
+    def __mul__(self, other: Union[float, int]) -> ScaledFunctional:
+        if snp.util.is_scalar_equiv(other):
+            return ScaledFunctional(self.functional, other * self.scale)
+        return NotImplemented
+
     def prox(
-        self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs
+        self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs: Any
     ) -> Union[Array, BlockArray]:
         r"""Evaluate the scaled proximal operator of the scaled functional.
 
@@ -174,17 +193,27 @@ class ScaledFunctional(Functional):
         proximal operator of the unscaled functional with the proximal
         operator scaling consisting of the product of the two scaling
         factors, i.e., for functional :math:`f` and scaling factors
-        :math:`\alpha` and :math:`\beta`, the proximal operator with scaling
-        parameter :math:`\alpha` of scaled functional :math:`\beta f` is
-        the proximal operator with scaling parameter :math:`\alpha \beta`
-        of functional :math:`f`,
+        :math:`\alpha` and :math:`\beta`, the proximal operator with
+        scaling parameter :math:`\alpha` of scaled functional
+        :math:`\beta f` is the proximal operator with scaling parameter
+        :math:`\alpha \beta` of functional :math:`f`,
 
         .. math::
            \prox_{\alpha (\beta f)}(\mb{v}) =
            \prox_{(\alpha \beta) f}(\mb{v}) \;.
 
+
+        Args:
+            v: Point at which to evaluate prox function.
+            lam: Proximal parameter :math:`\lambda`.
+            **kwargs: Additional arguments that may be used by derived
+                classes. These include `x0`, an initial guess for the
+                minimizer in the definition of :math:`\prox`.
+
+        Returns:
+            Result of evaluating the scaled proximal operator at `v`.
         """
-        return self.functional.prox(v, lam * self.scale)
+        return self.functional.prox(v, lam * self.scale, **kwargs)
 
 
 class SeparableFunctional(Functional):
@@ -207,16 +236,25 @@ class SeparableFunctional(Functional):
         Args:
             functional_list: List of component functionals f_i. This
                functional takes as an input a :class:`.BlockArray` with
-               `num_blocks == len(functional_list)`.
+               :code:`num_blocks == len(functional_list)`.
         """
         self.functional_list: List[Functional] = functional_list
-
         self.has_eval: bool = all(fi.has_eval for fi in functional_list)
         self.has_prox: bool = all(fi.has_prox for fi in functional_list)
-
         super().__init__()
 
-    def __call__(self, x: BlockArray) -> float:
+    def __repr__(self) -> str:
+        return (
+            Functional.__repr__(self)
+            + "  components: "
+            + ", ".join([str(f) for f in self.functional_list])
+            + "\n"
+        )
+
+    # A SeparableFunctional is defined only on a BlockArray, as the class docstring
+    # states; see the comment on Functional.__call__ or issue #716 for why the narrowing
+    # is suppressed rather than expressed in the type system.
+    def __call__(self, x: BlockArray) -> float:  # type: ignore[override]
         if len(x.shape) == len(self.functional_list):
             return snp.sum(snp.array([fi(xi) for fi, xi in zip(self.functional_list, x)]))
         raise ValueError(
@@ -224,7 +262,9 @@ class SeparableFunctional(Functional):
             f"{len(self.functional_list)}, do not match."
         )
 
-    def prox(self, v: BlockArray, lam: float = 1.0, **kwargs) -> BlockArray:
+    def prox(  # type: ignore[override]  # BlockArray only; see Functional.__call__
+        self, v: BlockArray, lam: float = 1.0, **kwargs: Any
+    ) -> BlockArray:
         r"""Evaluate proximal operator of the separable functional.
 
         Evaluate proximal operator of the separable functional (see
@@ -241,16 +281,109 @@ class SeparableFunctional(Functional):
         Args:
             v: Input array :math:`\mb{v}`.
             lam: Proximal parameter :math:`\lambda`.
-            kwargs: Additional arguments that may be used by derived
+            **kwargs: Additional arguments that may be used by derived
                 classes.
 
+        Returns:
+            Result of evaluating the scaled proximal operator at `v`.
         """
         if len(v.shape) == len(self.functional_list):
-            return snp.blockarray([fi.prox(vi, lam) for fi, vi in zip(self.functional_list, v)])
+            return snp.blockarray(
+                [fi.prox(vi, lam, **kwargs) for fi, vi in zip(self.functional_list, v)]
+            )
         raise ValueError(
             f"Number of blocks in v, {len(v.shape)}, and length of functional_list, "
             f"{len(self.functional_list)}, do not match."
         )
+
+
+class ComposedFunctional(Functional):
+    r"""A functional constructed by composition.
+
+    A functional constructed by composition of a functional with an
+    orthogonal linear operator, i.e.
+
+    .. math::
+       f(\mb{x}) = g(A \mb{x})
+
+    where :math:`f` is the composed functional, :math:`g` is the
+    functional from which it is composed, and :math:`A` is an orthogonal
+    linear operator. Note that the resulting :class:`Functional` can only
+    be applied (either via evaluation or :meth:`prox` calls) to inputs
+    of shape and dtype corresponding to the input specification of the
+    linear operator.
+    """
+
+    def __init__(self, functional: Functional, linop: LinearOperator):
+        r"""
+        Args:
+            functional: The functional :math:`g` to be composed.
+            linop: The linear operator :math:`A` to be composed. Note
+              that it is the user's responsibility to confirm that
+              the linear operator is orthogonal. If it is not, the
+              result of :meth:`prox` will be incorrect.
+        """
+        self.functional = functional
+        self.linop = linop
+        self.has_eval = functional.has_eval
+        self.has_prox = functional.has_prox
+        super().__init__()
+
+    def __repr__(self) -> str:
+        return (
+            Functional.__repr__(self)
+            + f"""  composition of: {self.functional.__str__()} and {self.linop.__str__()}\n"""
+        )
+
+    def __call__(self, x: Union[Array, BlockArray]) -> float:
+        return self.functional(self.linop(x))
+
+    def prox(
+        self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs: Any
+    ) -> Union[Array, BlockArray]:
+        r"""Evaluate proximal operator of a composed functional.
+
+        Evaluate proximal operator :math:`f(\mb{x}) = g(A \mb{x})`, where
+        :math:`A` is an orthogonal linear operator, via a special case of
+        Theorem 6.15 of :cite:`beck-2017-first`
+
+        .. math::
+           \prox_{\lambda f}(\mb{v}) = A^T \prox_{\lambda g}(A \mb{v}) \;.
+
+        Examples of orthogonal linear operator in SCICO include
+        :class:`.linop.Reshape` and :class:`.linop.Transpose`.
+
+        Args:
+            v: Input array :math:`\mb{v}`.
+            lam: Proximal parameter :math:`\lambda`.
+            **kwargs: Additional arguments that may be used by derived
+                classes.
+
+        Returns:
+            Result of evaluating the scaled proximal operator at `v`.
+        """
+        return self.linop.H(self.functional.prox(self.linop(v), lam=lam, **kwargs))
+
+
+class FunctionalSum(Functional):
+    r"""A sum of two functionals."""
+
+    def __init__(self, functional1: Functional, functional2: Functional):
+        self.functional1 = functional1
+        self.functional2 = functional2
+        self.has_eval = functional1.has_eval and functional2.has_eval
+        self.has_prox = False
+        super().__init__()
+
+    def __repr__(self) -> str:
+        return (
+            Functional.__repr__(self)
+            + f"""  sum of functionals: {Functional.__str__(self.functional1)} and """
+            + f"""{Functional.__str__(self.functional2)}\n"""
+        )
+
+    def __call__(self, x: Union[Array, BlockArray]) -> float:
+        return self.functional1(x) + self.functional2(x)
 
 
 class ZeroFunctional(Functional):
@@ -263,6 +396,6 @@ class ZeroFunctional(Functional):
         return 0.0
 
     def prox(
-        self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs
+        self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs: Any
     ) -> Union[Array, BlockArray]:
         return v

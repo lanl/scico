@@ -9,7 +9,7 @@ import pytest
 import scico.numpy as snp
 from scico.linop import CircularConvolve, Convolve, Diagonal
 from scico.random import randint, randn, uniform
-from scico.test.linop.test_linop import adjoint_test
+from scico.test.helpers import adjoint_test
 
 SHAPE_SPECS = [
     ((12,), None, (3,)),  # 1D
@@ -27,13 +27,12 @@ SHAPE_SPECS = [
 
 class TestCircularConvolve:
     def setup_method(self, method):
-        self.key = jax.random.PRNGKey(12345)
+        self.key = jax.random.key(12345)
 
     @pytest.mark.parametrize("jit", [True, False])
     @pytest.mark.parametrize("input_dtype", [np.float32, np.complex64])
     @pytest.mark.parametrize("axes_shape_spec", SHAPE_SPECS)
     def test_eval(self, axes_shape_spec, input_dtype, jit):
-
         x_shape, ndims, h_shape = axes_shape_spec
 
         h, key = randn(tuple(h_shape), dtype=input_dtype, key=self.key)
@@ -62,7 +61,6 @@ class TestCircularConvolve:
     @pytest.mark.parametrize("input_dtype", [np.float32, np.complex64])
     @pytest.mark.parametrize("axes_shape_spec", SHAPE_SPECS)
     def test_adjoint(self, axes_shape_spec, input_dtype, jit):
-
         x_shape, ndims, h_shape = axes_shape_spec
 
         h, key = randn(tuple(h_shape), dtype=input_dtype, key=self.key)
@@ -74,7 +72,7 @@ class TestCircularConvolve:
     @pytest.mark.parametrize("jit", [True, False])
     @pytest.mark.parametrize("axes_shape_spec", SHAPE_SPECS)
     @pytest.mark.parametrize("operator", [op.mul, op.truediv])
-    def test_scalar_left(self, axes_shape_spec, operator, jit):
+    def test_scalar_second(self, axes_shape_spec, operator, jit):
         input_dtype = np.float32
         scalar = np.float32(3.141)
 
@@ -91,7 +89,7 @@ class TestCircularConvolve:
     @pytest.mark.parametrize("jit", [True, False])
     @pytest.mark.parametrize("axes_shape_spec", SHAPE_SPECS)
     @pytest.mark.parametrize("operator", [op.mul])
-    def test_scalar_right(self, axes_shape_spec, operator, jit):
+    def test_scalar_first(self, axes_shape_spec, operator, jit):
         input_dtype = np.float32
         scalar = np.float32(3.141)
 
@@ -149,16 +147,33 @@ class TestCircularConvolve:
             snp.array([2]),
         ],
     )
-    def test_center(self, center):
+    @pytest.mark.parametrize("jit", [True, False])
+    def test_center(self, center, jit):
         x, key = uniform(minval=-1, maxval=1, shape=(16,), key=self.key)
         h = snp.array([0.5, 1.0, 0.25])
-        A = CircularConvolve(h=h, input_shape=x.shape, h_center=center)
-        B = CircularConvolve(h=h, input_shape=x.shape)
+        A = CircularConvolve(h=h, input_shape=x.shape, h_center=center, jit=jit)
+        B = CircularConvolve(h=h, input_shape=x.shape, jit=jit)
         if isinstance(center, int):
             shift = -center
         else:
             shift = -center[0]
         np.testing.assert_allclose(A @ x, snp.roll(B @ x, shift), atol=1e-5)
+
+    @pytest.mark.parametrize("jit", [True, False])
+    def test_fractional_center(self, jit):
+        """A fractional center should keep outputs real."""
+        x, key = uniform(minval=-1, maxval=1, shape=(4, 5), key=self.key)
+        h, _ = uniform(minval=-1, maxval=1, shape=(2, 2), key=key)
+        A = CircularConvolve(h=h, input_shape=x.shape, h_center=[0.1, 2.7], jit=jit)
+
+        # taken from CircularConvolve._eval
+        x_dft = snp.fft.fftn(x, axes=A.x_fft_axes)
+        hx = snp.fft.ifftn(
+            A.h_dft * x_dft,
+            axes=A.ifft_axes,
+        )
+
+        np.testing.assert_allclose(hx, snp.real(hx))
 
     @pytest.mark.parametrize("axes_shape_spec", SHAPE_SPECS)
     @pytest.mark.parametrize("input_dtype", [np.float32, np.complex64])

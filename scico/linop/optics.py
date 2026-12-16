@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2021-2022 by SCICO Developers
+# Copyright (C) 2021-2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -51,14 +51,10 @@ and :math:`y` to axis 1 (columns, increasing to the right).
 # see https://www.python.org/dev/peps/pep-0563/
 from __future__ import annotations
 
-from typing import Any, Tuple, Union
+from typing import Any, Tuple, TypeGuard, Union
 
 import numpy as np
 from numpy.lib.scimath import sqrt  # complex sqrt
-
-import jax
-
-from typing_extensions import TypeGuard
 
 import scico.numpy as snp
 from scico.linop import Diagonal, Identity, LinearOperator
@@ -83,18 +79,17 @@ def radial_transverse_frequency(
             samples per dimension, i.e. :math:`(N_x,)` or
             :math:`(N_x, N_y)`
         dx: Sampling interval at source plane. If a float and
-            `len(input_shape)==2` the same sampling interval is applied
+            :code:`len(input_shape)==2` the same sampling interval is applied
             to both dimensions. If `dx` is a tuple, it must have same
             length as `input_shape`, and corresponds to either
             :math:`(\Delta x,)` or :math:`(\Delta x, \Delta y)`.
 
     Returns:
-        If `len(input_shape)==1`, returns an ndarray containing
-        corresponding Fourier coordinates. If `len(input_shape) == 2`,
+        If :code:`len(input_shape)==1`, returns an ndarray containing
+        corresponding Fourier coordinates. If :code:`len(input_shape) == 2`,
         returns an ndarray containing the radial Fourier coordinates
         :math:`\sqrt{k_x^2 + k_y^2}\,`.
     """
-
     ndim: int = len(input_shape)  # 1 or 2 dimensions
     if ndim not in (1, 2):
         raise ValueError("Invalid input dimensions; must be 1 or 2.")
@@ -105,7 +100,7 @@ def radial_transverse_frequency(
         assert isinstance(dx, tuple)
         if len(dx) != ndim:
             raise ValueError(
-                "Parameter dx must be a scalar or have len(dx) == len(input_shape); "
+                "Argument 'dx' must be a scalar or have len(dx) == len(input_shape); "
                 f"got len(dx)={len(dx)}, len(input_shape)={ndim}."
             )
     assert isinstance(dx, tuple)
@@ -130,7 +125,7 @@ class Propagator(LinearOperator):
         k0: float,
         z: float,
         pad_factor: int = 1,
-        **kwargs,
+        **kwargs: Any,
     ):
         r"""
         Args:
@@ -138,7 +133,7 @@ class Propagator(LinearOperator):
                1 or 2, corresponding to :math:`(N_x,)` or
                :math:`(N_x, N_y)`.
             dx: Sampling interval at source plane. If a float and
-               `len(input_shape)==2` the same sampling interval is applied
+               :code:`len(input_shape)==2` the same sampling interval is applied
                to both dimensions. If `dx` is a tuple, it must have same
                length as `input_shape`, and corresponds to either
                :math:`(\Delta x,)` or :math:`(\Delta x, \Delta y)`.
@@ -148,7 +143,6 @@ class Propagator(LinearOperator):
             pad_factor: The padded input shape is the input shape
                multiplied by this integer factor.
         """
-
         ndim = len(input_shape)  # 1 or 2 dimensions
         if ndim not in (1, 2):
             raise ValueError("Invalid input dimensions; must be 1 or 2.")
@@ -159,7 +153,7 @@ class Propagator(LinearOperator):
             assert isinstance(dx, tuple)
             if len(dx) != ndim:
                 raise ValueError(
-                    "Parameter dx must be a scalar or have len(dx) == len(input_shape); "
+                    "Argument 'dx' must be a scalar or have len(dx) == len(input_shape); "
                     f"got len(dx)={len(dx)}, len(input_shape)={ndim}."
                 )
         assert isinstance(dx, tuple)
@@ -174,16 +168,19 @@ class Propagator(LinearOperator):
         )  # computational plane size
         #: Transverse Fourier coordinates (radial)
         self.kp = radial_transverse_frequency(self.padded_shape, dx)
-        #: Source plane sampling interval
-        self.dx: Union[float, Tuple[float, ...]] = dx
+        #: Source plane sampling interval. Always a tuple: a scalar argument is
+        #: expanded to one per dimension by the _isscalar branch above.
+        self.dx: Tuple[float, ...] = dx
         #: Propagation distance
         self.z: float = z
 
         # Fourier operator
         self.F = DFT(input_shape=input_shape, axes_shape=self.padded_shape, jit=False)
 
-        # Diagonal operator; phase shifting
-        self.D: LinearOperator = Identity(self.kp.shape)
+        # Diagonal operator; phase shifting. Identity is a ScaledIdentity, hence a
+        # Diagonal, and each subclass replaces it with a Diagonal of its own phase;
+        # declaring that here is what lets pinv read the diagonal.
+        self.D: Diagonal = Identity(self.kp.shape)
 
         super().__init__(
             input_shape=input_shape,
@@ -194,14 +191,13 @@ class Propagator(LinearOperator):
             **kwargs,
         )
 
-    def __repr__(self):
-        extra_repr = f"""
-k0          : {self.k0}
-λ           : {2*np.pi/self.k0}
-z           : {self.z}
-dx          : {self.dx}
-L           : {self.L}
-        """
+    def __repr__(self) -> str:
+        extra_repr = f"""  k0:  {self.k0}
+  λ:   {2*np.pi/self.k0}
+  z:   {self.z}
+  dx:  {self.dx}
+  L:   {self.L}
+"""
         return LinearOperator.__repr__(self) + extra_repr
 
     def _eval(self, x):
@@ -263,14 +259,14 @@ class AngularSpectrumPropagator(Propagator):
         z: float,
         pad_factor: int = 1,
         jit: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ):
         r"""
         Args:
             input_shape: Shape of input array. Can be a tuple of length
                2 or 3.
             dx: Sampling interval, :math:`\Delta x`, at source plane. If
-               a float and `len(input_shape)==2` the same sampling
+               a float and :code:`len(input_shape)==2` the same sampling
                interval is applied to both dimensions. If `dx` is a tuple,
                must have same length as `input_shape`.
             k0: Illumination wavenumber, :math:`k_0`, corresponding to
@@ -283,22 +279,19 @@ class AngularSpectrumPropagator(Propagator):
                gram functions. Same as calling :meth:`~.Operator.jit`
                after the :class:`LinearOperator` is created.
         """
-
         # Diagonal operator; phase shifting
         super().__init__(
             input_shape=input_shape, dx=dx, k0=k0, z=z, pad_factor=pad_factor, **kwargs
         )
 
-        self.phase = jax.device_put(
-            np.exp(1j * z * sqrt(self.k0**2 - self.kp**2)).astype(np.complex64)
-        )
+        self.phase = snp.exp(1j * z * sqrt(self.k0**2 - self.kp**2)).astype(np.complex64)
         self.D = Diagonal(self.phase)
         self._set_adjoint()
 
         if jit:
             self.jit()
 
-    def adequate_sampling(self):
+    def adequate_sampling(self) -> np.bool_:
         r"""Verify the angular spectrum kernel is not aliased.
 
         Checks the condition for adequate sampling
@@ -380,15 +373,13 @@ class FresnelPropagator(Propagator):
         z: float,
         pad_factor: int = 1,
         jit: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ):
         super().__init__(
             input_shape=input_shape, dx=dx, k0=k0, z=z, pad_factor=pad_factor, **kwargs
         )
 
-        self.phase = jax.device_put(
-            np.exp(1j * z * (self.k0 - self.kp**2 / (2 * self.k0))).astype(np.complex64)
-        )
+        self.phase = snp.exp(1j * z * (self.k0 - self.kp**2 / (2 * self.k0))).astype(np.complex64)
         self.D = Diagonal(self.phase)
 
         self._set_adjoint()
@@ -396,7 +387,7 @@ class FresnelPropagator(Propagator):
         if jit:
             self.jit()
 
-    def adequate_sampling(self):
+    def adequate_sampling(self) -> np.bool_:
         r"""Verify the Fresnel propagation kernel is not aliased.
 
         Checks the condition for adequate sampling
@@ -471,6 +462,11 @@ class FraunhoferPropagator(LinearOperator):
          \quad \Delta y_S \geq \sqrt{\frac{2 \pi z}{N_y k_0}} \;.
     """
 
+    # Operator declares input_shape as Shape | BlockShape, but this class accepts
+    # only a Shape, as its constructor signature states, so iterating it yields
+    # ints rather than ints or tuples.
+    input_shape: Shape
+
     def __init__(
         self,
         input_shape: Shape,
@@ -478,7 +474,7 @@ class FraunhoferPropagator(LinearOperator):
         k0: float,
         z: float,
         jit: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ):
         r"""
         Args:
@@ -486,7 +482,7 @@ class FraunhoferPropagator(LinearOperator):
                1 or 2, corresponding to :math:`(N_x,)` or
                :math:`(N_x, N_y)`.
             dx: Sampling interval at source plane. If a float and
-               `len(input_shape)==2` the same sampling interval is applied
+               :code:`len(input_shape)==2` the same sampling interval is applied
                to both dimensions. If `dx` is a tuple, it must have same
                length as `input_shape`, and corresponds to either
                :math:`(\Delta x,)` or :math:`(\Delta x, \Delta y)`.
@@ -497,7 +493,6 @@ class FraunhoferPropagator(LinearOperator):
                functions of this :class:`LinearOperator`. Default:
                ``True``.
         """
-
         ndim = len(input_shape)  # 1 or 2 dimensions
         if ndim not in (1, 2):
             raise ValueError("Invalid input dimensions; must be 1 or 2.")
@@ -508,7 +503,7 @@ class FraunhoferPropagator(LinearOperator):
             assert isinstance(dx, tuple)
             if len(dx) != ndim:
                 raise ValueError(
-                    "Parameter dx must be a scalar or have len(dx) == len(input_shape); "
+                    "Argument 'dx' must be a scalar or have len(dx) == len(input_shape); "
                     f"got len(dx)={len(dx)}, len(input_shape)={ndim}."
                 )
         assert isinstance(dx, tuple)
@@ -525,9 +520,9 @@ class FraunhoferPropagator(LinearOperator):
         self.dx: Tuple[float, ...] = dx
 
         #: Destination plane sampling interval
-        self.dx_D: Tuple[float, ...] = tuple(np.abs(2 * np.pi * z / (k0 * l)) for l in L)
+        self.dx_D: Tuple[float, ...] = tuple(np.abs(2 * np.pi * z / (k0 * l)).item() for l in L)
         #: Destination plane side length
-        self.L_D: Tuple[float, ...] = tuple(np.abs(2 * np.pi * z / (k0 * d)) for d in dx)
+        self.L_D: Tuple[float, ...] = tuple(np.abs(2 * np.pi * z / (k0 * d)).item() for d in dx)
         x_D = tuple(np.r_[-l / 2 : l / 2 : d] for l, d in zip(self.L_D, self.dx_D))  # type: ignore
 
         # set up radial coordinate system; either x^2 or (x^2 + y^2)
@@ -554,16 +549,15 @@ class FraunhoferPropagator(LinearOperator):
         if jit:
             self.jit()
 
-    def __repr__(self):
-        extra_repr = f"""
-k0          : {self.k0}
-λ           : {2*np.pi/self.k0}
-z           : {self.z}
-dx          : {self.dx}
-L           : {self.L}
-dx_D        : {self.dx_D}
-L_D         : {self.L_D}
-        """
+    def __repr__(self) -> str:
+        extra_repr = f"""  k0:   {self.k0}
+  λ:    {2*np.pi/self.k0}
+  z:    {self.z}
+  dx:   {self.dx}
+  L:    {self.L}
+  dx_D: {self.dx_D}
+  L_D:  {self.L_D}
+"""
         return LinearOperator.__repr__(self) + extra_repr
 
     def _eval(self, x):
@@ -572,7 +566,7 @@ L_D         : {self.L_D}
         y = snp.fft.ifftshift(y)
         return y
 
-    def adequate_sampling(self):
+    def adequate_sampling(self) -> np.bool_:
         r"""Verify the Fraunhofer propagation kernel is not aliased.
 
         Checks the condition for adequate sampling

@@ -15,22 +15,22 @@ algorithms to solve the problem
   $$\mathrm{argmin}_{\mathbf{x}} \; (1/2) \| \mathbf{y} - A \mathbf{x}
   \|_2^2 \;,$$
 
-where $A$ is the Radon transform, $\mathbf{y}$ is the sinogram, and
-$\mathbf{x}$ is the reconstructed image.
+where $A$ is the X-ray transform (the CT forward projection operator),
+$\mathbf{y}$ is the sinogram, and $\mathbf{x}$ is the reconstructed image.
 """
 
 from time import time
 
 import numpy as np
 
-import jax
 import jax.numpy as jnp
 
+import komplot as kplt
 from xdesign import Foam, discrete_phantom
 
-from scico import loss, plot
+from scico import loss
 from scico.linop import CircularConvolve
-from scico.linop.radon_astra import TomographicProjector
+from scico.linop.xray.astra import XRayTransform2D
 from scico.solver import cg
 
 """
@@ -38,15 +38,15 @@ Create a ground truth image.
 """
 N = 256  # phantom size
 x_gt = discrete_phantom(Foam(size_range=[0.075, 0.0025], gap=1e-3, porosity=1), size=N)
-x_gt = jax.device_put(x_gt)  # convert to jax type, push to GPU
+x_gt = jnp.array(x_gt)  # convert to jax type
 
 
 """
 Configure a CT projection operator and generate synthetic measurements.
 """
 n_projection = N  # matches the phantom size so this is not few-view CT
-angles = np.linspace(0, np.pi, n_projection)  # evenly spaced projection angles
-A = 1 / N * TomographicProjector(x_gt.shape, 1, N, angles)  # Radon transform operator
+angles = np.linspace(0, np.pi, n_projection, endpoint=False)  # evenly spaced projection angles
+A = 1 / N * XRayTransform2D(x_gt.shape, N, 1.0, angles)  # CT projection operator
 y = A @ x_gt  # sinogram
 
 
@@ -59,8 +59,8 @@ H = CircularConvolve.from_operator(A.T @ A)
 
 r"""
 Invert in the Fourier domain to form a preconditioner $\mathbf{M}
-\approx (\mathbf{A}^T \mathbf{A})^{-1}$. See
-:cite:`clinthorne-1993-preconditioning` Section V.A. for more details.
+\approx (\mathbf{A}^T \mathbf{A})^{-1}$ (see
+:cite:`clinthorne-1993-preconditioning` Section V.A. for more details).
 """
 # γ limits the gain of the preconditioner; higher gives a weaker filter.
 γ = 1e-2
@@ -77,17 +77,14 @@ M = CircularConvolve(inv_frequency_response, x_gt.shape, h_is_dft=True)
 r"""
 Check that $\mathbf{M}$ does approximately invert $\mathbf{A}^T \mathbf{A}$.
 """
-plot_args = dict(norm=plot.matplotlib.colors.Normalize(vmin=0, vmax=1.5))
+plot_args = dict(norm=kplt.colors.Normalize(vmin=0, vmax=1.5), cmap=kplt.cm.Blues_r)
 
-fig, axes = plot.subplots(nrows=1, ncols=3, figsize=(12, 4.5))
-plot.imview(x_gt, title="Ground truth, $x_{gt}$", fig=fig, ax=axes[0], **plot_args)
-plot.imview(
-    A.T @ A @ x_gt, title=r"$\mathbf{A}^T \mathbf{A} x_{gt}$", fig=fig, ax=axes[1], **plot_args
-)
-plot.imview(
+fig, axes = kplt.subplots(nrows=1, ncols=3, figsize=(12, 4.5))
+kplt.imview(x_gt, title="Ground truth, $x_{gt}$", ax=axes[0], **plot_args)
+kplt.imview(A.T @ A @ x_gt, title=r"$\mathbf{A}^T \mathbf{A} x_{gt}$", ax=axes[1], **plot_args)
+kplt.imview(
     M @ A.T @ A @ x_gt,
     title=r"$\mathbf{M} \mathbf{A}^T \mathbf{A} x_{gt}$",
-    fig=fig,
     ax=axes[2],
     **plot_args,
 )
@@ -97,8 +94,8 @@ fig.colorbar(
     axes[2].get_images()[0],
     ax=axes,
     location="right",
-    shrink=1.0,
-    pad=0.05,
+    shrink=0.82,
+    pad=0.02,
     label="Arbitrary Units",
 )
 fig.show()
@@ -135,13 +132,13 @@ Compare CG and PCG in terms of reconstruction time and data fidelity.
 f_cg = loss.SquaredL2Loss(y=A.T @ y, A=A.T @ A)
 f_data = loss.SquaredL2Loss(y=y, A=A)
 print(
-    f"{'Method':10s}{'Iterations':>15s}{'Time (s)':>15s}{'||ATAx - ATy||':>15s}{'||Ax - y||':>15s}"
+    f"{'Method':8s}{'Iterations':>11s}{'Time (s)':>12s}{'||ATAx - ATy||':>17s}{'||Ax - y||':>15s}"
 )
 print(
-    f"{'CG':10s}{info_cg['num_iter']:>15d}{time_cg:>15.2f}{f_cg(x_cg):>15.2e}{f_data(x_cg):>15.2e}"
+    f"{'CG':8s}{info_cg['num_iter']:>11d}{time_cg:>12.2f}{f_cg(x_cg):>17.2e}{f_data(x_cg):>15.2e}"
 )
 print(
-    f"{'PCG':10s}{info_pcg['num_iter']:>15d}{time_pcg:>15.2f}{f_cg(x_pcg):>15.2e}"
+    f"{'PCG':8s}{info_pcg['num_iter']:>11d}{time_pcg:>12.2f}{f_cg(x_pcg):>17.2e}"
     f"{f_data(x_pcg):>15.2e}"
 )
 

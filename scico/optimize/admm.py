@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2022-2023 by SCICO Developers
+# Copyright (C) 2022-2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -14,11 +14,15 @@ from ._admmaux import (
     SubproblemSolver,
     GenericSubproblemSolver,
     LinearSubproblemSolver,
-    CircularConvolveSolver,
-    FBlockCircularConvolveSolver,
-    G0BlockCircularConvolveSolver,
+    MatrixSubproblemSolver,
     AdaptivePenaltyParameter,
     ResidualBalancing,
+)
+from ._admmauxconv import (
+    CircularConvolveSolver,
+    CircularConvolve3DSolver,
+    FBlockCircularConvolveSolver,
+    G0BlockCircularConvolveSolver,
 )
 from ._admm import ADMM
 
@@ -26,7 +30,9 @@ __all__ = [
     "SubproblemSolver",
     "GenericSubproblemSolver",
     "LinearSubproblemSolver",
+    "MatrixSubproblemSolver",
     "CircularConvolveSolver",
+    "CircularConvolve3DSolver",
     "FBlockCircularConvolveSolver",
     "G0BlockCircularConvolveSolver",
     "AdaptivePenaltyParameter",

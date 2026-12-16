@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2021-2023 by SCICO Developers
+# Copyright (C) 2021-2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -11,14 +11,13 @@
 # see https://www.python.org/dev/peps/pep-0563/
 from __future__ import annotations
 
-from typing import List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import scico.numpy as snp
 from scico.functional import Functional
 from scico.linop import LinearOperator
 from scico.numpy import Array, BlockArray
 from scico.numpy.linalg import norm
-from scico.numpy.util import ensure_on_device
 
 from ._common import Optimizer
 
@@ -90,7 +89,7 @@ class LinearizedADMM(Optimizer):
         mu: float,
         nu: float,
         x0: Optional[Union[Array, BlockArray]] = None,
-        **kwargs,
+        **kwargs: Any,
     ):
         r"""Initialize a :class:`LinearizedADMM` object.
 
@@ -112,10 +111,8 @@ class LinearizedADMM(Optimizer):
         self.nu: float = nu
 
         if x0 is None:
-            input_shape = C.input_shape
-            dtype = C.input_dtype
-            x0 = snp.zeros(input_shape, dtype=dtype)
-        self.x = ensure_on_device(x0)
+            x0 = snp.zeros(C.input_shape, dtype=C.input_dtype)
+        self.x = x0
         self.z, self.z_old = self.z_init(self.x)
         self.u = self.u_init(self.x)
 
@@ -133,24 +130,30 @@ class LinearizedADMM(Optimizer):
             and snp.all(snp.isfinite(self.u))
         )
 
-    def _objective_evaluatable(self):
+    def _objective_evaluatable(self) -> bool:
         """Determine whether the objective function can be evaluated."""
-        return self.f.has_eval and self.g.has_eval
+        # bool(): Functional.has_eval is declared Optional[bool], being None until a
+        # subclass sets it, so the conjunction below is Optional[bool] while the base
+        # class declares this method as returning bool. The value is only ever used in
+        # a boolean test, so None and False are already equivalent to every caller.
+        return bool(self.f.has_eval and self.g.has_eval)
 
-    def _itstat_extra_fields(self):
+    def _itstat_extra_fields(self) -> Tuple[Dict[str, str], List[str]]:
         """Define linearized ADMM-specific iteration statistics fields."""
         itstat_fields = {"Prml Rsdl": "%9.3e", "Dual Rsdl": "%9.3e"}
         itstat_attrib = ["norm_primal_residual()", "norm_dual_residual()"]
         return itstat_fields, itstat_attrib
 
-    def minimizer(self):
-        """Return current estimate of the functional mimimizer."""
+    def _state_variable_names(self) -> List[str]:
+        return ["x", "z", "z_old", "u"]
+
+    def minimizer(self) -> Union[Array, BlockArray]:
         return self.x
 
     def objective(
         self,
         x: Optional[Union[Array, BlockArray]] = None,
-        z: Optional[List[Union[Array, BlockArray]]] = None,
+        z: Optional[Union[Array, BlockArray]] = None,
     ) -> float:
         r"""Evaluate the objective function.
 
@@ -164,16 +167,16 @@ class LinearizedADMM(Optimizer):
         Args:
             x: Point at which to evaluate objective function. If
                ``None``, the objective is evaluated at the current
-               iterate :code:`self.x`.
+               iterate `self.x`.
             z: Point at which to evaluate objective function. If
                ``None``, the objective is evaluated at the current
-               iterate :code:`self.z`.
+               iterate `self.z`.
 
         Returns:
             scalar: Value of the objective function.
         """
         if (x is None) != (z is None):
-            raise ValueError("Both or neither of x and z must be supplied.")
+            raise ValueError("Both or neither of arguments 'x' and 'z' must be supplied.")
         if x is None:
             x = self.x
             z = self.z
@@ -190,7 +193,7 @@ class LinearizedADMM(Optimizer):
         Args:
             x: Point at which to evaluate primal residual. If ``None``,
                the primal residual is evaluated at the current iterate
-               :code:`self.x`.
+               `self.x`.
 
         Returns:
             Norm of primal residual.
@@ -223,7 +226,7 @@ class LinearizedADMM(Optimizer):
         .. math::
             \mb{z} = C \mb{x}^{(0)} \;.
 
-        :code:`z` and :code:`z_old` are initialized to the same value.
+        `z` and `z_old` are initialized to the same value.
 
         Args:
             x0: Starting point for :math:`\mb{x}`.
@@ -246,10 +249,10 @@ class LinearizedADMM(Optimizer):
         Args:
             x0: Starting point for :math:`\mb{x}`.
         """
-        u = snp.zeros(self.C.output_shape, dtype=self.C.output_dtype)
+        u = snp.zeros(self.C.output_shape, dtype=self.C.output_dtype, device=self.z.sharding)
         return u
 
-    def step(self):
+    def step(self) -> None:
         r"""Perform a single linearized ADMM iteration.
 
         The primary variable :math:`\mb{x}` is updated by computing

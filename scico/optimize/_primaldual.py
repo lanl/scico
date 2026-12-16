@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2021-2023 by SCICO Developers
+# Copyright (C) 2021-2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -11,14 +11,17 @@
 # see https://www.python.org/dev/peps/pep-0563/
 from __future__ import annotations
 
-from typing import Optional, Union
+import math
+from typing import Any, Dict, List, Optional, Tuple, Union
+
+from jax import Device
+from jax.sharding import Sharding
 
 import scico.numpy as snp
 from scico.functional import Functional
 from scico.linop import LinearOperator, jacobian, operator_norm
 from scico.numpy import Array, BlockArray
 from scico.numpy.linalg import norm
-from scico.numpy.util import ensure_on_device
 from scico.operator import Operator
 from scico.typing import PRNGKey
 
@@ -103,7 +106,7 @@ class PDHG(Optimizer):
         alpha: float = 1.0,
         x0: Optional[Union[Array, BlockArray]] = None,
         z0: Optional[Union[Array, BlockArray]] = None,
-        **kwargs,
+        **kwargs: Any,
     ):
         r"""Initialize a :class:`PDHG` object.
 
@@ -129,16 +132,12 @@ class PDHG(Optimizer):
         self.alpha: float = alpha
 
         if x0 is None:
-            input_shape = C.input_shape
-            dtype = C.input_dtype
-            x0 = snp.zeros(input_shape, dtype=dtype)
-        self.x = ensure_on_device(x0)
+            x0 = snp.zeros(C.input_shape, dtype=C.input_dtype)
+        self.x = x0
         self.x_old = self.x
         if z0 is None:
-            input_shape = C.output_shape
-            dtype = C.output_dtype
-            z0 = snp.zeros(input_shape, dtype=dtype)
-        self.z = ensure_on_device(z0)
+            z0 = snp.zeros(C.output_shape, dtype=C.output_dtype)
+        self.z = z0
         self.z_old = self.z
 
         super().__init__(**kwargs)
@@ -151,18 +150,24 @@ class PDHG(Optimizer):
         """
         return snp.all(snp.isfinite(self.x)) and snp.all(snp.isfinite(self.z))
 
-    def _objective_evaluatable(self):
+    def _objective_evaluatable(self) -> bool:
         """Determine whether the objective function can be evaluated."""
-        return self.f.has_eval and self.g.has_eval
+        # bool(): Functional.has_eval is declared Optional[bool], being None until a
+        # subclass sets it, so the conjunction below is Optional[bool] while the base
+        # class declares this method as returning bool. The value is only ever used in
+        # a boolean test, so None and False are already equivalent to every caller.
+        return bool(self.f.has_eval and self.g.has_eval)
 
-    def _itstat_extra_fields(self):
+    def _itstat_extra_fields(self) -> Tuple[Dict[str, str], List[str]]:
         """Define linearized ADMM-specific iteration statistics fields."""
         itstat_fields = {"Prml Rsdl": "%9.3e", "Dual Rsdl": "%9.3e"}
         itstat_attrib = ["norm_primal_residual()", "norm_dual_residual()"]
         return itstat_fields, itstat_attrib
 
-    def minimizer(self):
-        """Return current estimate of the functional mimimizer."""
+    def _state_variable_names(self) -> List[str]:
+        return ["x", "x_old", "z", "z_old"]
+
+    def minimizer(self) -> Union[Array, BlockArray]:
         return self.x
 
     def objective(
@@ -179,7 +184,7 @@ class PDHG(Optimizer):
         Args:
             x: Point at which to evaluate objective function. If ``None``,
                 the objective is evaluated at the current iterate
-                :code:`self.x`
+                `self.x`
 
         Returns:
             scalar: Value of the objective function.
@@ -200,7 +205,7 @@ class PDHG(Optimizer):
             Current norm of primal residual.
         """
 
-        return norm(self.x - self.x_old) / self.tau  # type: ignore
+        return norm(self.x - self.x_old) / self.tau
 
     def norm_dual_residual(self) -> float:
         r"""Compute the :math:`\ell_2` norm of the dual residual.
@@ -216,7 +221,7 @@ class PDHG(Optimizer):
         """
         return norm(self.z - self.z_old) / self.sigma
 
-    def step(self):
+    def step(self) -> None:
         """Perform a single iteration."""
         self.x_old = self.x
         self.z_old = self.z
@@ -238,7 +243,8 @@ class PDHG(Optimizer):
         factor: Optional[float] = 1.01,
         maxiter: int = 100,
         key: Optional[PRNGKey] = None,
-    ):
+        device: Optional[Union[Device, Sharding]] = None,
+    ) -> Tuple[float, float]:
         r"""Estimate `tau` and `sigma` parameters of :class:`PDHG`.
 
         Find values of the `tau` and `sigma` parameters of :class:`PDHG`
@@ -267,20 +273,24 @@ class PDHG(Optimizer):
             key: Jax PRNG key to use in operator norm estimation (see
                :func:`.operator_norm`). Defaults to ``None``, in which
                case a new key is created.
+            device: Device or sharding for x variable array.
 
         Returns:
             A tuple (`tau`, `sigma`) representing the estimated parameter
             values.
         """
         if x is None:
-            x = snp.zeros(C.input_shape, dtype=C.input_dtype)
+            x = snp.zeros(C.input_shape, dtype=C.input_dtype, device=device)
         if factor is None:
             factor = 1.0
         if isinstance(C, LinearOperator):
             J = C
         else:
             J = jacobian(C, x)
-        Cnrm = operator_norm(J, maxiter=maxiter, key=key)
-        tau = snp.sqrt(factor / ratio) / Cnrm
+        Cnrm = operator_norm(J, maxiter=maxiter, key=key, device=device)
+        # math.sqrt, not snp.sqrt: the argument is a Python scalar, and snp.sqrt
+        # would return a 0D array, making tau and sigma arrays even though Cnrm
+        # is a float. PDHG declares both parameters as floats.
+        tau = math.sqrt(factor / ratio) / Cnrm
         sigma = ratio * tau
         return (tau, sigma)

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2022-2023 by SCICO Developers
+# Copyright (C) 2022-2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -11,7 +11,10 @@
 # see https://www.python.org/dev/peps/pep-0563/
 from __future__ import annotations
 
-from typing import List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
+
+from jax import Device
+from jax.sharding import Sharding
 
 import scico.numpy as snp
 from scico import cvjp, jvp
@@ -20,7 +23,6 @@ from scico.functional import Functional
 from scico.linop import Identity, LinearOperator, operator_norm
 from scico.numpy import Array, BlockArray
 from scico.numpy.linalg import norm
-from scico.numpy.util import ensure_on_device
 from scico.typing import BlockShape, DType, PRNGKey, Shape
 
 from ._common import Optimizer
@@ -66,7 +68,7 @@ class ProximalADMMBase(Optimizer):
         z0: Optional[Union[Array, BlockArray]] = None,
         u0: Optional[Union[Array, BlockArray]] = None,
         fast_dual_residual: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ):
         r"""Initialize a :class:`ProximalADMMBase` object.
 
@@ -104,14 +106,14 @@ class ProximalADMMBase(Optimizer):
 
         if x0 is None:
             x0 = snp.zeros(xshape, dtype=xdtype)
-        self.x = ensure_on_device(x0)
+        self.x = x0
         if z0 is None:
             z0 = snp.zeros(zshape, dtype=zdtype)
-        self.z = ensure_on_device(z0)
+        self.z = z0
         self.z_old = self.z
         if u0 is None:
             u0 = snp.zeros(ushape, dtype=udtype)
-        self.u = ensure_on_device(u0)
+        self.u = u0
         self.u_old = self.u
 
         super().__init__(**kwargs)
@@ -128,24 +130,30 @@ class ProximalADMMBase(Optimizer):
             and snp.all(snp.isfinite(self.u))
         )
 
-    def _objective_evaluatable(self):
+    def _objective_evaluatable(self) -> bool:
         """Determine whether the objective function can be evaluated."""
-        return self.f.has_eval and self.g.has_eval
+        # bool(): Functional.has_eval is declared Optional[bool], being None until a
+        # subclass sets it, so the conjunction below is Optional[bool] while the base
+        # class declares this method as returning bool. The value is only ever used in
+        # a boolean test, so None and False are already equivalent to every caller.
+        return bool(self.f.has_eval and self.g.has_eval)
 
-    def _itstat_extra_fields(self):
+    def _itstat_extra_fields(self) -> Tuple[Dict[str, str], List[str]]:
         """Define linearized ADMM-specific iteration statistics fields."""
         itstat_fields = {"Prml Rsdl": "%9.3e", "Dual Rsdl": "%9.3e"}
         itstat_attrib = ["norm_primal_residual()", "norm_dual_residual()"]
         return itstat_fields, itstat_attrib
 
-    def minimizer(self):
-        """Return current estimate of the functional mimimizer."""
+    def _state_variable_names(self) -> List[str]:
+        return ["x", "z", "z_old", "u", "u_old"]
+
+    def minimizer(self) -> Union[Array, BlockArray]:
         return self.x
 
     def objective(
         self,
         x: Optional[Union[Array, BlockArray]] = None,
-        z: Optional[List[Union[Array, BlockArray]]] = None,
+        z: Optional[Union[Array, BlockArray]] = None,
     ) -> float:
         r"""Evaluate the objective function.
 
@@ -157,16 +165,16 @@ class ProximalADMMBase(Optimizer):
         Args:
             x: Point at which to evaluate objective function. If
                ``None``, the objective is evaluated at the current
-               iterate :code:`self.x`.
+               iterate `self.x`.
             z: Point at which to evaluate objective function. If
                ``None``, the objective is evaluated at the current
-               iterate :code:`self.z`.
+               iterate `self.z`.
 
         Returns:
             scalar: Current value of the objective function.
         """
         if (x is None) != (z is None):
-            raise ValueError("Both or neither of x and z must be supplied")
+            raise ValueError("Both or neither of arguments 'x' and 'z' must be supplied")
         if x is None:
             x = self.x
             z = self.z
@@ -200,7 +208,7 @@ class ProximalADMM(ProximalADMMBase):
          \mb{u}^{(k-1)} \right) \right) \\
        \mb{z}^{(k+1)} &= \mathrm{prox}_{\rho^{-1} \nu^{-1} g} \left(
          \mb{z}^{(k)} - \nu^{-1} B^T \left(
-         B \mb{x}^{(k+1)} + A \mb{z}^{(k)} - \mb{c} + \mb{u}^{(k)}
+         A \mb{x}^{(k+1)} + B \mb{z}^{(k)} - \mb{c} + \mb{u}^{(k)}
          \right) \right) \\
        \mb{u}^{(k+1)} &=  \mb{u}^{(k)} + A \mb{x}^{(k+1)} + B
          \mb{z}^{(k+1)} - \mb{c}  \;.
@@ -232,7 +240,7 @@ class ProximalADMM(ProximalADMMBase):
         z0: Optional[Union[Array, BlockArray]] = None,
         u0: Optional[Union[Array, BlockArray]] = None,
         fast_dual_residual: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ):
         r"""Initialize a :class:`ProximalADMM` object.
 
@@ -259,6 +267,10 @@ class ProximalADMM(ProximalADMMBase):
                 initializer of base class :class:`.Optimizer`.
         """
         self.A: LinearOperator = A
+        # Operator.__neg__ is declared as returning an Operator, so without this
+        # declaration B is inferred as one and its adjoint is not visible. Negating
+        # an Identity in fact yields a ScaledIdentity, which is a LinearOperator.
+        self.B: LinearOperator
         if B is None:
             self.B = -Identity(self.A.output_shape, self.A.output_dtype)
         else:
@@ -290,7 +302,7 @@ class ProximalADMM(ProximalADMMBase):
     def norm_primal_residual(
         self,
         x: Optional[Union[Array, BlockArray]] = None,
-        z: Optional[List[Union[Array, BlockArray]]] = None,
+        z: Optional[Union[Array, BlockArray]] = None,
     ) -> float:
         r"""Compute the :math:`\ell_2` norm of the primal residual.
 
@@ -302,16 +314,16 @@ class ProximalADMM(ProximalADMMBase):
         Args:
             x: Point at which to evaluate primal residual. If ``None``,
                the primal residual is evaluated at the current iterate
-               :code:`self.x`.
+               `self.x`.
             z: Point at which to evaluate primal residual. If ``None``,
                the primal residual is evaluated at the current iterate
-               :code:`self.z`.
+               `self.z`.
 
         Returns:
             Norm of primal residual.
         """
         if (x is None) != (z is None):
-            raise ValueError("Both or neither of x and z must be supplied")
+            raise ValueError("Both or neither of arguments 'x' and 'z' must be supplied")
         if x is None:
             x = self.x
             z = self.z
@@ -342,7 +354,7 @@ class ProximalADMM(ProximalADMMBase):
             rsdl = self.A.H(self.B(self.z - self.z_old))
         return norm(rsdl)
 
-    def step(self):
+    def step(self) -> None:
         r"""Perform a single algorithm iteration.
 
         Perform a single algorithm iteration.
@@ -364,6 +376,8 @@ class ProximalADMM(ProximalADMMBase):
         factor: Optional[float] = 1.01,
         maxiter: int = 100,
         key: Optional[PRNGKey] = None,
+        xdevice: Optional[Union[Device, Sharding]] = None,
+        zdevice: Optional[Union[Device, Sharding]] = None,
     ) -> Tuple[float, float]:
         r"""Estimate `mu` and `nu` parameters of :class:`ProximalADMM`.
 
@@ -386,17 +400,20 @@ class ProximalADMM(ProximalADMMBase):
             key: Jax PRNG key to use in operator norm estimation (see
                :func:`.operator_norm`). Defaults to ``None``, in which
                case a new key is created.
+            xdevice: Device or sharding for x variable array.
+            zdevice: Device or sharding for z variable array.
 
         Returns:
             A tuple (`mu`, `nu`) representing the estimated parameter
             values or corresponding squared operator norm values,
             depending on the value of the `factor` parameter.
         """
+        mu = operator_norm(A, maxiter=maxiter, key=key, device=xdevice) ** 2
+        nu: float
         if B is None:
-            B = -Identity(A.output_shape, A.output_dtype)  # type: ignore
-        assert isinstance(B, LinearOperator)
-        mu = operator_norm(A, maxiter=maxiter, key=key) ** 2
-        nu = operator_norm(B, maxiter=maxiter, key=key) ** 2
+            nu = 1.0
+        else:
+            nu = operator_norm(B, maxiter=maxiter, key=key, device=zdevice) ** 2
         if factor is None:
             return (mu, nu)
         else:
@@ -461,7 +478,7 @@ class NonLinearPADMM(ProximalADMMBase):
         z0: Optional[Union[Array, BlockArray]] = None,
         u0: Optional[Union[Array, BlockArray]] = None,
         fast_dual_residual: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ):
         r"""Initialize a :class:`NonLinearPADMM` object.
 
@@ -508,7 +525,7 @@ class NonLinearPADMM(ProximalADMMBase):
     def norm_primal_residual(
         self,
         x: Optional[Union[Array, BlockArray]] = None,
-        z: Optional[List[Union[Array, BlockArray]]] = None,
+        z: Optional[Union[Array, BlockArray]] = None,
     ) -> float:
         r"""Compute the :math:`\ell_2` norm of the primal residual.
 
@@ -520,16 +537,16 @@ class NonLinearPADMM(ProximalADMMBase):
         Args:
             x: Point at which to evaluate primal residual. If ``None``,
                the primal residual is evaluated at the current iterate
-               :code:`self.x`.
+               `self.x`.
             z: Point at which to evaluate primal residual. If ``None``,
                the primal residual is evaluated at the current iterate
-               :code:`self.z`.
+               `self.z`.
 
         Returns:
             Norm of primal residual.
         """
         if (x is None) != (z is None):
-            raise ValueError("Both or neither of x and z must be supplied")
+            raise ValueError("Both or neither of arguments 'x' and 'z' must be supplied")
         if x is None:
             x = self.x
             z = self.z
@@ -570,7 +587,7 @@ class NonLinearPADMM(ProximalADMMBase):
             rsdl = AH(B(self.z - self.z_old))
         return norm(rsdl)
 
-    def step(self):
+    def step(self) -> None:
         r"""Perform a single algorithm iteration.
 
         Perform a single algorithm iteration.
@@ -593,6 +610,8 @@ class NonLinearPADMM(ProximalADMMBase):
         factor: Optional[float] = 1.01,
         maxiter: int = 100,
         key: Optional[PRNGKey] = None,
+        xdevice: Optional[Union[Device, Sharding]] = None,
+        zdevice: Optional[Union[Device, Sharding]] = None,
     ) -> Tuple[float, float]:
         r"""Estimate `mu` and `nu` parameters of :class:`NonLinearPADMM`.
 
@@ -617,6 +636,8 @@ class NonLinearPADMM(ProximalADMMBase):
             key: Jax PRNG key to use in operator norm estimation (see
                :func:`.operator_norm`). Defaults to ``None``, in which
                case a new key is created.
+            xdevice: Device or sharding for x variable array.
+            zdevice: Device or sharding for z variable array.
 
         Returns:
             A tuple (`mu`, `nu`) representing the estimated parameter
@@ -624,13 +645,13 @@ class NonLinearPADMM(ProximalADMMBase):
             depending on the value of the `factor` parameter.
         """
         if x is None:
-            x = snp.zeros(H.input_shapes[0], dtype=H.input_dtypes[0])
+            x = snp.zeros(H.input_shapes[0], dtype=H.input_dtypes[0], device=xdevice)
         if z is None:
-            z = snp.zeros(H.input_shapes[1], dtype=H.input_dtypes[1])
+            z = snp.zeros(H.input_shapes[1], dtype=H.input_dtypes[1], device=zdevice)
         Jx = H.jacobian(0, x, z)
         Jz = H.jacobian(1, x, z)
-        mu = operator_norm(Jx, maxiter=maxiter, key=key) ** 2
-        nu = operator_norm(Jz, maxiter=maxiter, key=key) ** 2
+        mu = operator_norm(Jx, maxiter=maxiter, key=key, device=xdevice) ** 2
+        nu = operator_norm(Jz, maxiter=maxiter, key=key, device=zdevice) ** 2
         if factor is None:
             return (mu, nu)
         else:

@@ -1,6 +1,11 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+
 [tool.black]
 line-length = 100
-target-version = ['py38']
+target-version = ['py312']
 include = '\.pyi?$'
 exclude = '''
 
@@ -30,6 +35,14 @@ known_numpy = ['numpy']
 sections = ['FUTURE', 'STDLIB', 'NUMPY', 'JAX', 'THIRDPARTY', 'FIRSTPARTY', 'LOCALFOLDER']
 src_paths = ["scico", "examples/scripts"]
 
-[mypy]
-python_version = 3.8
-disable_error_code = ['attr-defined']
+[tool.mypy]
+files = ["scico/", "scico/numpy/util.py"]
+exclude = "(numpy|test)"
+follow_imports = "skip"
+ignore_missing_imports = true
+check_untyped_defs = true
+disallow_incomplete_defs = true
+warn_redundant_casts = true
+no_implicit_optional = true
+strict_equality = true
+extra_checks = true
