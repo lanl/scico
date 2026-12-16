@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
 
+# Sphinx configuration values are module level names that it requires to be
+# lower case, which pylint reports as invalid constant names.
+# pylint: disable=invalid-name
+
 import os
 import sys
 
@@ -42,6 +46,17 @@ exclude_patterns = ["_build", "**tests**", "**README.rst", "include"]
 # If true, '()' will be appended to :func: etc. cross-reference text.
 add_function_parentheses = False
 
+# Role applied to single backtick markup. Without this setting the
+# default is the docutils "title-reference" role, which renders in
+# italics, so that a name in single backticks and a name in double
+# backticks are rendered quite differently. The "obj" role renders as
+# a literal, matching double backticks, and additionally links to the
+# corresponding entry in the API documentation when the name can be
+# resolved. Names that cannot be resolved, which includes most
+# parameter names, are rendered as literals without a link, and do not
+# generate a warning unless nitpicky mode is enabled.
+default_role = "obj"
+
 # The name of the Pygments (syntax highlighting) style to use.
 pygments_style = "sphinx"
 
@@ -59,24 +74,5 @@ def class_inherit_diagrams(_):
         insert_inheritance_diagram(cls, parts=custom_parts)
 
 
-def process_docstring(app, what, name, obj, options, lines):
-    # Don't show docs for inherited members in classes in scico.flax.
-    # This is primarily useful for silencing warnings due to problems in
-    # the current release of flax, but is arguably also useful in avoiding
-    # extensive documentation of methods that are likely to be of limited
-    # interest to users of the scico.flax classes.
-    #
-    # Note: this event handler currently has no effect since inclusion of
-    #   inherited members is currently globally disabled (see
-    #   "inherited-members" in autodoc_default_options), but is left in
-    #   place in case a decision is ever made to revert the global setting.
-    #
-    # See https://www.sphinx-doc.org/en/master/usage/extensions/autodoc.html
-    # for documentation of the autodoc-process-docstring event used here.
-    if what == "class" and "scico.flax." in name:
-        options["inherited-members"] = False
-
-
 def setup(app):
     app.connect("builder-inited", class_inherit_diagrams)
-    app.connect("autodoc-process-docstring", process_docstring)

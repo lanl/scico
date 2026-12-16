@@ -16,7 +16,8 @@ import jax.scipy.spatial.transform as jsst
 from jax import Array
 from jax.image import ResizeMethod, scale_and_translate
 from jax.scipy.ndimage import map_coordinates
-from jax.typing import ArrayLike
+
+from scico.typing import NumpyOrJaxArray
 
 try:
     from .astra import XRayTransform2D
@@ -30,7 +31,7 @@ except ModuleNotFoundError as e:
 import scipy.spatial.transform as sst
 
 
-def image_centroid(v: ArrayLike, center_offset: bool = False) -> Tuple[float, ...]:
+def image_centroid(v: NumpyOrJaxArray, center_offset: bool = False) -> Tuple[float, ...]:
     """Compute the centroid of an image.
 
     Compute the centroid of an image or higher-dimensional array.
@@ -59,7 +60,7 @@ def image_centroid(v: ArrayLike, center_offset: bool = False) -> Tuple[float, ..
 
 
 def center_image(
-    v: ArrayLike,
+    v: NumpyOrJaxArray,
     axes: Optional[Tuple[int, ...]] = None,
     method: ResizeMethod = ResizeMethod.LANCZOS3,
 ) -> Array:
@@ -87,12 +88,12 @@ def center_image(
 
 
 def rotate_volume(
-    vol: ArrayLike,
+    vol: NumpyOrJaxArray,
     rot: jsst.Rotation,
-    x: Optional[ArrayLike] = None,
-    y: Optional[ArrayLike] = None,
-    z: Optional[ArrayLike] = None,
-    center: Optional[ArrayLike] = None,
+    x: Optional[NumpyOrJaxArray] = None,
+    y: Optional[NumpyOrJaxArray] = None,
+    z: Optional[NumpyOrJaxArray] = None,
+    center: Optional[NumpyOrJaxArray] = None,
 ) -> Array:
     """Rotate a 3D array.
 
@@ -104,9 +105,9 @@ def rotate_volume(
     Args:
         vol: Array to be rotated.
         rot: Rotation specification.
-        x: Coordinates for :code:`x` axis (axis 0).
-        y: Coordinates for :code:`y` axis (axis 1).
-        z: Coordinates for :code:`z` axis (axis 2).
+        x: Coordinates for `x` axis (axis 0).
+        y: Coordinates for `y` axis (axis 1).
+        z: Coordinates for `z` axis (axis 2).
         center: A 3-vector specifying the center of rotation.
            Defaults to the center of the array.
 
@@ -125,12 +126,19 @@ def rotate_volume(
     gx, gy, gz = jnp.meshgrid(x - center[0], y - center[1], z - center[2], indexing="ij")
     crd = jnp.stack((gx.ravel(), gy.ravel(), gz.ravel()))
     rot_crd = rot.as_matrix() @ crd + center[:, jnp.newaxis]  # faster than rot.apply(crd.T)
-    rot_vol = map_coordinates(vol, rot_crd.reshape((3,) + shape), order=1)
+    # map_coordinates takes a sequence of coordinate arrays, one per axis, rather
+    # than a single array with the axes stacked on the leading dimension. It
+    # iterates whatever it is given, so the two are equivalent, as verified, but
+    # only the sequence matches the declared signature.
+    rot_vol = map_coordinates(vol, list(rot_crd.reshape((3,) + shape)), order=1)
     return rot_vol
 
 
 def image_alignment_rotation(
-    img: ArrayLike, max_angle: float = 2.5, angle_step: float = 0.025, center_factor: float = 5e-3
+    img: NumpyOrJaxArray,
+    max_angle: float = 2.5,
+    angle_step: float = 0.025,
+    center_factor: float = 5e-3,
 ) -> float:
     r"""Estimate an image alignment rotation.
 
@@ -138,7 +146,7 @@ def image_alignment_rotation(
     the image with the vertical axis.
 
     The approach is roughly based on that used in the
-    :code:`find_img_rotation_2D` function in the `cSAXS base package`
+    `find_img_rotation_2D` function in the cSAXS base package
     released by the CXS group at the Paul Scherrer Institute, which
     finds the rotation angle that results in the sparsest column sum
     according to the sparsity measure proposed in Sec 3.1 of
@@ -168,8 +176,8 @@ def image_alignment_rotation(
 
     Notes:
         The number number of detector pixels for the 2D X-ray transform
-        is chosen based on the shape :math:`(N_0, N_1)` of :code:`img`
-        and the value :math:`\theta` of parameter :code:`max_angle`, as
+        is chosen based on the shape :math:`(N_0, N_1)` of `img`
+        and the value :math:`\theta` of parameter `max_angle`, as
         indicated in Fig. 1.
 
         .. figure:: /figures/img_align.svg
@@ -204,7 +212,7 @@ def image_alignment_rotation(
 
 
 def volume_alignment_rotation(
-    vol: ArrayLike,
+    vol: NumpyOrJaxArray,
     xslice: Optional[int] = None,
     yslice: Optional[int] = None,
     max_angle: float = 2.5,
