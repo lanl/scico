@@ -51,6 +51,10 @@ Version 0.0.8   (unreleased)
   ``flax.examples.generate_blur_data``, and `nimg` of
   ``flax.examples.distributed_data_generation``, to `indices`, specifying
   the indices of the images to generate rather than their number.
+• Add ``retrain`` option to ``flax_nnx.train.BasicFlaxNNXTrainer`` for
+  forcing a full training run even when a completed checkpoint already
+  exists in ``workdir``, matching the equivalent ``flax.BasicFlaxTrainer``
+  option.
 • Extensive type annotation additions and corrections, with stricter
   ``mypy`` and ``flake8`` checking in CI, the former now configured in
   ``pyproject.toml``.

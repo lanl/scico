@@ -126,6 +126,70 @@ def test_checkpointing_from_trainer(testobj, model_cls):
 
 
 @pytest.mark.skipif(not have_orbax, reason="orbax.checkpoint package not installed")
+def test_checkpointing_retrain(testobj, monkeypatch):
+    """Regression test for the ``flax_nnx`` analogue of #707.
+
+    A completed training run should not silently restore from an
+    existing checkpoint when retraining is explicitly requested, and the
+    existing checkpoint in `workdir` should not be disturbed by doing so.
+    """
+    import scico.flax_nnx.train.trainer as nnx_trainer_mod
+
+    depth = 3
+    model = DnCNNNet(
+        depth, testobj.chn, testobj.model_conf["num_filters"], rngs=nnx.Rngs(np.random.randint(10))
+    )
+
+    temp_dir = tempfile.TemporaryDirectory()
+    workdir = os.path.join(temp_dir.name, "temp_ckp")
+
+    train_conf = dict(testobj.train_conf)
+    train_conf["checkpointing"] = True
+    train_conf["workdir"] = workdir
+
+    # First run: train to completion and checkpoint.
+    trainer = BasicFlaxNNXTrainer(train_conf, model, testobj.train_ds, testobj.test_ds)
+    trainer.train()
+    ckpt_entries = sorted(os.listdir(workdir))
+    assert ckpt_entries
+
+    calls = []
+    orig_restore = checkpoint_restore
+
+    def recording_restore(*args, **kwargs):
+        calls.append(True)
+        return orig_restore(*args, **kwargs)
+
+    monkeypatch.setattr(nnx_trainer_mod, "checkpoint_restore", recording_restore)
+
+    # Second run, same config, no retrain: the existing checkpoint is
+    # restored from `workdir`.
+    model2 = DnCNNNet(depth, testobj.chn, testobj.model_conf["num_filters"], rngs=nnx.Rngs(4444))
+    trainer2 = BasicFlaxNNXTrainer(train_conf, model2, testobj.train_ds, testobj.test_ds)
+    trainer2.train()
+    assert calls == [True]
+    assert trainer2.workdir == workdir
+
+    calls.clear()
+
+    # Third run, with retraining requested: training starts from scratch,
+    # writing to a disposable directory rather than `workdir`, and does
+    # not restore from the existing checkpoint.
+    model3 = DnCNNNet(depth, testobj.chn, testobj.model_conf["num_filters"], rngs=nnx.Rngs(5555))
+    train_conf["retrain"] = True
+    trainer3 = BasicFlaxNNXTrainer(train_conf, model3, testobj.train_ds, testobj.test_ds)
+    trainer3.train()
+    assert calls == []
+    tmp_workdir = trainer3.workdir
+    assert tmp_workdir != workdir
+
+    # Disposable checkpoint directory is removed once training completes...
+    assert not os.path.exists(tmp_workdir)
+    # ...and the original cache in workdir is untouched.
+    assert sorted(os.listdir(workdir)) == ckpt_entries
+
+
+@pytest.mark.skipif(not have_orbax, reason="orbax.checkpoint package not installed")
 def test_checkpoint_exception(testobj):
     depth = 3
     model = DnCNNNet(
