@@ -359,13 +359,8 @@ class ConvEncoder(Encoder):
             conv_final=False,
             rngs=rngs,
         )
-        if strides[0] == 2:
-            divisor = len(filters_encoder) ** 2
-        elif strides[0] == 1:
-            divisor = 1
-
-        d0 = shape_in[0] // divisor
-        d1 = shape_in[1] // divisor
+        d0 = shape_in[0] // (strides[0] ** len(filters_encoder))
+        d1 = shape_in[1] // (strides[1] ** len(filters_encoder))
         self.shape_latent = (d0, d1, filters_encoder[-1])
         self.flat_latent = flat_latent
         if flat_latent and dim_latent > 0:
