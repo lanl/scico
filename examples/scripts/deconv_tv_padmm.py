@@ -23,13 +23,13 @@ ADMM is used in a [companion example](deconv_tv_admm.rst).
 """
 
 import komplot as kplt
-from xdesign import SiemensStar, discrete_phantom
 
 import scico.numpy as snp
 import scico.random
 from scico import functional, linop, loss, metric
 from scico.optimize import ProximalADMM
 from scico.util import device_info
+from scico.xdesign import SiemensStar, discrete_phantom
 
 """
 Create a ground truth image.
