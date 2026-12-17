@@ -558,7 +558,10 @@ class XRayTransform3D(LinearOperator):  # pragma: no cover
         """Apply the forward projector and generate a sinogram."""
 
         def f(x):
-            x = np.array(x)
+            # np.asarray avoids a redundant host-side copy: astra.create_sino3d_gpu
+            # only reads x to populate its own buffer, so the read-only zero-copy
+            # view jax.Array.__array__ returns here is safe.
+            x = np.asarray(x)
             proj_id, result = astra.create_sino3d_gpu(x, self.proj_geom, self.vol_geom)
             astra.data3d.delete(proj_id)
             return result
@@ -576,7 +579,7 @@ class XRayTransform3D(LinearOperator):  # pragma: no cover
         """Apply backprojector."""
 
         def f(y):
-            y = np.array(y)
+            y = np.asarray(y)
             proj_id, result = astra.create_backprojection3d_gpu(y, self.proj_geom, self.vol_geom)
             astra.data3d.delete(proj_id)
             return result
