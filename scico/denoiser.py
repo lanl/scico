@@ -188,9 +188,9 @@ class DnCNN(FlaxMap):
     """Flax implementation of the DnCNN denoiser.
 
     A flax implementation of the DnCNN denoiser :cite:`zhang-2017-dncnn`.
-    Note that :class:`.DnCNNNet` represents an untrained form of the
-    generic DnCNN CNN structure, while this class represents a trained
-    form with six or seventeen layers.
+    Note that :class:`~scico.flax.DnCNNNet` represents an untrained form
+    of the generic DnCNN CNN structure, while this class represents a
+    trained form with six or seventeen layers.
 
     The standard DnCNN as proposed in :cite:`zhang-2017-dncnn` does not
     have a noise level input. This implementation of DnCNN also supports

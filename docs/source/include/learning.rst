@@ -15,7 +15,7 @@ SCICO interfaces with the implemented models via :class:`.FlaxMap`. This provide
 DnCNN
 -----
 
-The denoiser convolutional neural network model (DnCNN) :cite:`zhang-2017-dncnn`, implemented as :class:`.DnCNNNet`, is used to denoise images that have been corrupted with additive Gaussian noise.
+The denoiser convolutional neural network model (DnCNN) :cite:`zhang-2017-dncnn`, implemented as :class:`~scico.flax.DnCNNNet`, is used to denoise images that have been corrupted with additive Gaussian noise. A `Flax NNX <https://flax.readthedocs.io/en/latest/nnx_basics.html>`_ implementation, :class:`~scico.flax_nnx.DnCNNNet`, is also available; see `Flax NNX Models`_ below.
 
 
 
@@ -92,3 +92,46 @@ by directly computing the update
    \mb{x}^{k+1} = (A^T A + \lambda \, I)^{-1} (A^T \mb{y} + \lambda \, \mb{z}^k) \;,
 
 via conjugate gradient. The regularization :math:`\mb{z}^k = \mathrm{D}_w(\mb{x}^{k})` incorporates prior information, usually in the form of a denoiser model. In this case, the denoiser :math:`\mathrm{D}_w` is shared between all the stages of the network requiring relatively less memory than other unrolling methods. This also allows for deploying a different number of iterations in testing than the ones used in training.
+
+
+Flax NNX Models
+----------------
+
+In addition to the Flax `Linen <https://flax.readthedocs.io/en/latest/nnx/flax_linen_vs_nnx.html>`_-based models described above, SCICO provides a parallel, more extensive, set of models implemented in the newer Flax `NNX <https://flax.readthedocs.io/en/latest/nnx_basics.html>`_ API, in submodule :mod:`scico.flax_nnx`. Unlike the models above, these are not accessed via :class:`.FlaxMap`: each is a plain :class:`~flax.nnx.Module` that is constructed, trained and called directly. SCICO offers three families of Flax NNX models, described below: convolutional networks, autoencoders, and diffusion generative models.
+
+
+Convolutional Networks
+^^^^^^^^^^^^^^^^^^^^^^
+
+:mod:`scico.flax_nnx` provides NNX implementations of the same convolutional network architectures as the Linen models above: a DnCNN denoiser (:class:`~scico.flax_nnx.DnCNNNet`) :cite:`zhang-2017-dncnn`, a convolution-plus-batch-normalization network with a residual connection (:class:`~scico.flax_nnx.ResNet`), the same without the residual connection (:class:`~scico.flax_nnx.ConvBNNet`), and a U-Net (:class:`~scico.flax_nnx.UNet`) :cite:`ronneberger-2015-unet`. As with the Linen models, these are typically used as denoisers, or as other building blocks, within an imaging inverse problem solver.
+
+
+Autoencoders
+^^^^^^^^^^^^
+
+Submodule :mod:`~scico.flax_nnx.autoencoders` provides autoencoders for learning a compressed (latent) representation of a data set. A plain autoencoder, :class:`~scico.flax_nnx.AutoEncoder`, maps an input deterministically to a latent representation and back; a variational autoencoder (VAE), :class:`~scico.flax_nnx.VAE` :cite:`kingma-2014-autoencoding`, instead maps an input to the parameters of a Gaussian distribution over the latent space, from which a sample is drawn and decoded, which additionally allows generation of new samples by decoding draws from the latent prior. Both are built from dense (MLP) or convolutional (CNN) layers, via :func:`~scico.flax_nnx.MLPAutoEncoder`/:func:`~scico.flax_nnx.ConvAutoEncoder` and :func:`~scico.flax_nnx.MLPVarAutoEncoder`/:func:`~scico.flax_nnx.ConvVarAutoEncoder` respectively, and either kind of VAE can additionally be configured for class-conditional generation.
+
+
+Diffusion Models
+^^^^^^^^^^^^^^^^
+
+Submodule :mod:`~scico.flax_nnx.diffusion` provides diffusion generative models, which learn to generate samples by reversing a forward process that progressively corrupts data with noise. The network architecture used, a conditional U-Net (:class:`~scico.flax_nnx.ConditionalUNet`), is shared by three training formulations that differ in how the forward process is defined:
+
+* Denoising Diffusion Probabilistic Models (DDPM) :cite:`ho-2020-ddpm`, in which the forward process adds noise over a fixed number of discrete time steps,
+
+  .. math::
+     q(\mb{x}_t \mid \mb{x}_{t-1}) = \mathcal{N} \left( \mb{x}_t \,;\, \sqrt{1 - \beta_t} \, \mb{x}_{t-1}, \, \beta_t \, I \right) \;,
+
+  for a variance schedule :math:`\beta_1, \ldots, \beta_T`;
+
+* a continuous (SDE-based) score-matching formulation :cite:`song-2019-score`, in which the forward process is a continuum of noise levels indexed by a continuous time :math:`t \in (0, 1]`; and
+
+* Noise Conditional Score Networks (NCSN) :cite:`song-2019-score`, which, like the continuous formulation, trains a model to estimate the score (the gradient of the log data density), but at a fixed, discrete sequence of noise levels rather than a continuum.
+
+New samples are generated, for each of these formulations respectively, by reversing the forward process one discrete step at a time, by simulating the reverse-time stochastic differential equation, or by annealed Langevin dynamics.
+
+
+Training
+^^^^^^^^
+
+All of the Flax NNX models above are fit by :class:`~scico.flax_nnx.BasicFlaxNNXTrainer` or one of its specialized subclasses, one per model family above, each configured by a dictionary of hyperparameters and given a training (and, optionally, testing) data set. See :mod:`scico.flax_nnx` for an overview of this common training interface, and the submodule of the particular model family of interest for its formulation-specific hyperparameters and for the functions used to generate new samples from a trained model.
