@@ -155,7 +155,10 @@ class XRayTransform2D(LinearOperator):
         # apply the forward projector and generate a sinogram
 
         def f(x):
-            x = np.array(x)
+            # np.asarray avoids a redundant host-side copy: astra.create_sino only
+            # reads x to populate its own buffer, so the read-only zero-copy view
+            # jax.Array.__array__ returns here is safe.
+            x = np.asarray(x)
             proj_id, result = astra.create_sino(x, self.proj_id)
             astra.data2d.delete(proj_id)
             return result
@@ -165,7 +168,7 @@ class XRayTransform2D(LinearOperator):
     def _bproj(self, y: jax.Array) -> jax.Array:
         # apply backprojector
         def f(y):
-            y = np.array(y)
+            y = np.asarray(y)
             proj_id, result = astra.create_backprojection(y, self.proj_id)
             astra.data2d.delete(proj_id)
             return result
@@ -194,7 +197,7 @@ class XRayTransform2D(LinearOperator):
             )
 
         def f(sino):
-            sino = np.array(sino)
+            sino = np.asarray(sino)
             sino_id = astra.data2d.create("-sino", self.proj_geom, sino)
 
             # create memory for result

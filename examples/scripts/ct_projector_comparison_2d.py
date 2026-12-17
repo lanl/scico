@@ -19,11 +19,11 @@ import jax
 import jax.numpy as jnp
 
 import komplot as kplt
-from xdesign import Foam, discrete_phantom
 
 import scico.linop.xray.astra as astra
 from scico.linop.xray import XRayTransform2D
 from scico.util import Timer
+from scico.xdesign import Foam, discrete_phantom
 
 """
 Create a ground truth image.

@@ -35,7 +35,6 @@ import numpy as np
 import komplot as kplt
 import svmbir
 from matplotlib.ticker import MaxNLocator
-from xdesign import Foam, discrete_phantom
 
 import scico.numpy as snp
 from scico import metric
@@ -48,6 +47,7 @@ from scico.linop.xray.svmbir import (
 )
 from scico.optimize.admm import ADMM, LinearSubproblemSolver
 from scico.util import device_info
+from scico.xdesign import Foam, discrete_phantom
 
 """
 Generate a ground truth image.
