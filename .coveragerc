@@ -5,6 +5,7 @@ omit =
     scico/test/*
     scico/plot.py
     scico/trace.py
+    scico/xdesign.py
     scico/linop/xray/_axitom/*.py
 
 [report]
