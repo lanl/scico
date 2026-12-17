@@ -16,7 +16,6 @@ denoising problems using proximal algorithms.
 
 import komplot as kplt
 import matplotlib
-from xdesign import SiemensStar, discrete_phantom
 
 import scico.numpy as snp
 import scico.random
@@ -24,6 +23,7 @@ from scico import functional, linop, loss, metric
 from scico.optimize import AcceleratedPGM
 from scico.optimize.admm import ADMM, LinearSubproblemSolver
 from scico.util import device_info
+from scico.xdesign import SiemensStar, discrete_phantom
 
 """
 Create a ground truth image.

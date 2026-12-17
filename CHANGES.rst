@@ -6,12 +6,20 @@ Version 0.0.8   (unreleased)
 ----------------------------
 
 • Computational improvement in ``linop.xray.XRayTransform3D``.
+• Substantially reduced import time of ``functional`` and ``optimize`` by
+  deferring the import of the optional ``bm3d`` and ``bm4d`` packages, and
+  of ``flax``, until one of ``functional.BM3D``, ``functional.BM4D`` or
+  ``functional.DnCNN`` is first used.
 • Enable certain parameters of array creation functions to trigger
   ``BlockArray`` creation when they receive lists (currently ``device``).
 • New interface to ASTRA Toolbox cone beam X-ray projectors.
 • New functional ``functional.BoxIndicator``.
 • New functions supporting computed laminography reconstructions.
 • Module ``scico.plot`` deprecated.
+• New module ``scico.xdesign`` providing access to the phantom generators
+  of the ``xdesign`` package, which cannot otherwise be imported with
+  ``setuptools`` 82.0.0 or later. The usage examples and
+  ``flax.examples`` now obtain those components from this module.
 • Support ``jaxlib`` and ``jax`` versions 0.8.0 to 0.12.1.
 • Support ``flax`` versions 0.8.0 to 0.12.10.
 • Add limited support for sharded arrays.
