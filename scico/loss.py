@@ -318,7 +318,7 @@ class SquaredL2AbsLoss(Loss):
     instance of :class:`scico.linop.Diagonal`.
 
     Proximal operator :meth:`prox` is implemented when :math:`A` is an
-    instance of :class:`scico.linop.Identity`. This is not proximal
+    instance of :class:`scico.linop.Identity`. This is not a proximal
     operator according to the strict definition since the loss function
     is non-convex (Sec. 3) :cite:`soulez-2016-proximity`.
     """
@@ -522,7 +522,7 @@ class SquaredL2SquaredAbsLoss(Loss):
     instance of :class:`scico.linop.Diagonal`.
 
     Proximal operator :meth:`prox` is implemented when :math:`A` is an
-    instance of :class:`scico.linop.Identity`. This is not proximal
+    instance of :class:`scico.linop.Identity`. This is not a proximal
     operator according to the strict definition since the loss function
     is non-convex (Sec. 3) :cite:`soulez-2016-proximity`.
     """
