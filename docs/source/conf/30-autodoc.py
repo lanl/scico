@@ -11,7 +11,7 @@ autoclass_content = "both"
 
 
 # See https://www.sphinx-doc.org/en/master/usage/extensions/autodoc.html#confval-autodoc_mock_imports
-autodoc_mock_imports = ["astra", "svmbir", "ray"]
+autodoc_mock_imports = ["astra", "svmbir", "ray", "xdesign"]
 
 
 # See
