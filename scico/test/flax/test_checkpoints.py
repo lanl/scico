@@ -112,6 +112,52 @@ def test_checkpointing_from_trainer(testobj, model_cls):
 
 
 @pytest.mark.skipif(not have_orbax, reason="orbax.checkpoint package not installed")
+def test_checkpointing_retrain(testobj):
+    """Regression test for #707.
+
+    A completed training run should not be silently skipped when
+    retraining is explicitly requested, and the existing checkpoint in
+    `workdir` should not be disturbed by doing so.
+    """
+    depth = 3
+    model = sflax.DnCNNNet(depth, testobj.chn, testobj.model_conf["num_filters"])
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        workdir = os.path.join(temp_dir, "temp_ckp")
+
+        train_conf = dict(testobj.train_conf)
+        train_conf["checkpointing"] = True
+        train_conf["workdir"] = workdir
+
+        # First run: train to completion and checkpoint.
+        trainer = sflax.BasicFlaxTrainer(train_conf, model, testobj.train_ds, testobj.test_ds)
+        trainer.train()
+        ckpt_entries = sorted(os.listdir(workdir))
+        assert ckpt_entries
+
+        # Second run, same config: the completed checkpoint is restored,
+        # so no further training steps would be performed.
+        trainer2 = sflax.BasicFlaxTrainer(train_conf, model, testobj.train_ds, testobj.test_ds)
+        assert int(trainer2.state.step) == trainer2.num_steps
+
+        # Third run, with retraining requested: training starts from
+        # scratch, writing to a disposable directory rather than workdir.
+        train_conf["retrain"] = True
+        trainer3 = sflax.BasicFlaxTrainer(train_conf, model, testobj.train_ds, testobj.test_ds)
+        assert int(trainer3.state.step) == 0
+        tmp_workdir = trainer3.workdir
+        assert tmp_workdir != workdir
+        assert os.path.isdir(tmp_workdir)
+
+        trainer3.train()
+
+        # Disposable checkpoint directory is removed once training completes...
+        assert not os.path.exists(tmp_workdir)
+        # ...and the original cache in workdir is untouched.
+        assert sorted(os.listdir(workdir)) == ckpt_entries
+
+
+@pytest.mark.skipif(not have_orbax, reason="orbax.checkpoint package not installed")
 def test_checkpoint_exception(testobj):
     depth = 3
     model = sflax.DnCNNNet(depth, testobj.chn, testobj.model_conf["num_filters"])
