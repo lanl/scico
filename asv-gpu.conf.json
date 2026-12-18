@@ -1,0 +1,117 @@
+{
+    // GPU variant of asv.conf.json. See benchmarks/README.md ("GPU runs")
+    // for how and why this is kept as a separate config file rather than
+    // an override of asv.conf.json itself.
+    //
+    // The version of the config file format.  Do not change, unless
+    // you know what you are doing.
+    "version": 1,
+
+    // The name of the project being benchmarked.
+    "project": "scico",
+
+    // The project's homepage.
+    "project_url": "https://scico.rtfd.io/",
+
+    // The URL or local path of the source code repository for the
+    // project being benchmarked.
+    "repo": ".",
+
+    // The Python project's subdirectory in your repo.  If missing or
+    // the empty string, the project is assumed to be located at the root
+    // of the repository.
+    // "repo_subdir": "",
+
+    // Customizable commands for building the project.
+    // The defaults build a wheel with pip and install it into the
+    // environment; scico is a pure Python project, so these suffice.
+    // Note that this installs plain requirements.txt, which pins CPU
+    // jax/jaxlib wheels, so a full `asv run` (rather than --python=same)
+    // needs a CUDA-enabled jax available to the install, e.g. by adding
+    // "jax[cuda12]" to the "req" matrix below.
+    // "install_command": ["in-dir={env_dir} python -mpip install {wheel_file}"],
+    // "uninstall_command": ["return-code=any python -mpip uninstall -y {project}"],
+    // "build_command": ["python -m build --wheel -o {build_cache_dir} {build_dir}"],
+
+    // List of branches to benchmark. If not provided, defaults to
+    // "main" (for git).
+    "branches": ["main"],
+
+    // The DVCS being used.
+    "dvcs": "git",
+
+    // The tool to use to create environments.  May be "conda",
+    // "virtualenv", "mamba" or other value depending on the plugins in
+    // use. If missing or the empty string, the tool will be automatically
+    // determined by looking for tools on the PATH environment variable.
+    "environment_type": "virtualenv",
+
+    // timeout in seconds for installing any dependencies in environment
+    "install_timeout": 1200,
+
+    // the base URL to show a commit for the project.
+    "show_commit_url": "https://github.com/lanl/scico/commit/",
+
+    // The Pythons you'd like to test against.  If not provided, defaults
+    // to the current version of Python used to run asv.
+    // "pythons": ["3.12", "3.13"],
+
+    // The matrix of dependencies to test. Left empty, as in asv.conf.json,
+    // so that --python=same (an existing interpreter with a working
+    // CUDA-enabled jax already installed, e.g. on a GPU host) is not
+    // forced to also match some unrelated pinned version. For a full
+    // `asv run` that builds its own environment, add a CUDA jax here,
+    // e.g.:
+    //     "req": {"jax": ["cuda12"]}
+    "matrix": {
+        "req": {}
+    },
+
+    // Environment variables applied to every benchmark run.
+    //
+    // This is the only substantive difference from asv.conf.json:
+    // JAX_PLATFORMS selects the GPU backend instead of being pinned to
+    // "cpu". JAX_ENABLE_X64 is still pinned, for the same reason it is in
+    // asv.conf.json: comparability across commits. Results produced with
+    // this config are not comparable with those produced by
+    // asv.conf.json; see benchmarks/README.md.
+    "env": {
+        "JAX_PLATFORMS": ["cuda"],
+        "JAX_ENABLE_X64": ["0"]
+    },
+
+    // The directory (relative to the current directory) that benchmarks
+    // are stored in. Shared with asv.conf.json: the suite itself is
+    // backend-agnostic, so only the environment above needs to differ.
+    "benchmark_dir": "benchmarks",
+
+    // The directory (relative to the current directory) to cache the
+    // Python environments in. Kept separate from asv.conf.json's so that
+    // a CPU and a GPU environment can coexist.
+    "env_dir": ".asv/gpu-env",
+
+    // The directory (relative to the current directory) that raw
+    // benchmark results are stored in. Kept separate from
+    // asv.conf.json's so that GPU results are never silently compared
+    // against CPU ones.
+    "results_dir": ".asv/gpu-results",
+
+    // The directory (relative to the current directory) that the html
+    // tree should be written to. Kept separate for the same reason as
+    // "results_dir" above.
+    "html_dir": ".asv/gpu-html",
+
+    // The number of characters to retain in the commit hashes.
+    // "hash_length": 8,
+
+    // `asv` will cache results of the recent builds in each
+    // environment, making them faster to install next time.  This is
+    // the number of builds to keep, per environment.
+    "build_cache_size": 4,
+
+    // Maximum time in seconds that a single benchmark may take.  The
+    // optimizer benchmarks run a fixed, small number of iterations, but
+    // the first call in each round pays jax tracing and compilation
+    // costs, which are far larger than the timed steady-state work.
+    "default_benchmark_timeout": 600
+}

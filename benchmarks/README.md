@@ -97,9 +97,8 @@ ModuleNotFoundError: No module named 'scico'
 
 `asv.conf.json` pins `JAX_PLATFORMS=cpu` and `JAX_ENABLE_X64=0` for every
 run, so that results do not depend on whichever backend and dtype width
-the developer's shell happens to select. Override `JAX_PLATFORMS` to
-benchmark on an accelerator, bearing in mind that figures taken on
-different backends are not comparable with each other.
+the developer's shell happens to select. To benchmark on an accelerator
+instead, see "GPU runs" below.
 
 The dependency matrix is empty, so the suite runs against whatever
 `requirements.txt` currently resolves to. To compare across jax versions,
@@ -108,6 +107,57 @@ set a matrix in `asv.conf.json`:
 ```json
 "matrix": {"req": {"jax": ["0.8.0", "0.12.1"], "jaxlib": ["0.8.0", "0.12.1"]}}
 ```
+
+## GPU runs
+
+Benchmarking on an accelerator needs `JAX_PLATFORMS` overridden, but not
+by exporting it in the shell before calling `asv run`: `asv.conf.json`'s
+`env` block is applied to every benchmark subprocess specifically so
+results do not depend on the developer's shell, and so it overrides
+anything inherited, including a `JAX_PLATFORMS` set beforehand. The
+override instead has to live in a config file, and results taken on a
+GPU are not comparable with those taken on a CPU, so it belongs in a
+*separate* config file, keeping an independent results tree, rather than
+as an edit of `asv.conf.json` itself.
+
+`asv-gpu.conf.json`, alongside `asv.conf.json` at the repository root,
+is that file. It is identical except for:
+
+- `env`: `JAX_PLATFORMS` is `cuda` instead of `cpu`.
+- `env_dir`, `results_dir` and `html_dir`: `.asv/gpu-env`,
+  `.asv/gpu-results` and `.asv/gpu-html` instead of `.asv/env`,
+  `.asv/results` and `.asv/html`, so a GPU run neither overwrites nor
+  mixes into the CPU result tree.
+
+`benchmark_dir` is unchanged and shared: the suite itself is
+backend-agnostic, so only the environment needs to differ. Drive it with
+`--config`:
+
+```sh
+asv check --config asv-gpu.conf.json --python=same
+asv run --config asv-gpu.conf.json --python=same --quick --dry-run --bench bench_linop
+asv run --config asv-gpu.conf.json
+asv compare --config asv-gpu.conf.json main HEAD
+```
+
+`requirements.txt` pins plain `jax`/`jaxlib`, which resolve to CPU
+wheels from PyPI, so a full `asv run` (rather than `--python=same`)
+building its own environment under `.asv/gpu-env` needs a CUDA-enabled
+jax pulled in instead, e.g. by adding `"jax": ["cuda12"]` to
+`asv-gpu.conf.json`'s `matrix.req`, and a host whose CUDA/cuDNN runtime
+matches. That is fragile to set up from nothing; where a GPU host
+already has a working jax-cuda install in some existing Python
+environment, `--python=same` pointed at that interpreter, as in the
+commands above, is the more reliable route, and is also what the
+`--python=same` CPU workflow earlier in this file already depends on.
+
+Since it is the same physical machine, `asv`'s machine registration
+(`~/.asv-machine.json`, or the `asv machine` command) can optionally be
+given a second, distinctly-named profile for the GPU runs, and that name
+passed via `--machine`, so that `asv show`/`asv publish` output stays
+unambiguous about which numbers came from which backend. This is a
+readability aid, not a requirement: the separate `results_dir` above is
+what actually keeps the two from being compared as if equivalent.
 
 ## Layout
 
