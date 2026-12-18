@@ -114,7 +114,7 @@ set a matrix in `asv.conf.json`:
 | File | Covers |
 | --- | --- |
 | `common.py` | shared helpers: synchronization, warm-up, cached test data |
-| `bench_linop.py` | `scico.linop`: forward, adjoint and Gram application |
+| `bench_linop.py` | `scico.linop`: forward, adjoint and Gram application, including the native `linop.xray.XRayTransform2D`/`XRayTransform3D` projectors and the `linop.ProjectedGradient` family |
 | `bench_functional.py` | `scico.functional`: evaluation and proximal operators |
 | `bench_loss.py` | `scico.loss`: evaluation, gradient and proximal operators |
 | `bench_operator.py` | `scico.operator` derivatives, and `scico.metric` |
@@ -193,7 +193,10 @@ is off by default, and would defeat both approaches.
   `bench_import.py`.
 - **`scico.ray`.** Needs a ray cluster.
 - **Third-party projectors** (`astra`, `svmbir`) and `scico.examples`,
-  all of which need optional dependencies.
+  all of which need optional dependencies. The native, pure-jax
+  `linop.xray.XRayTransform2D`/`XRayTransform3D` have no such dependency
+  and are covered in `bench_linop.py`.
+- **`linop.CircularConvolve3D`.** Needs the optional `jaxdecomp` package.
 - **Memory.** asv's `mem_` benchmarks size an object by pickling it,
   which does not meaningfully apply to a device array, and `peakmem_`
   reports process RSS, which does not reflect accelerator memory. Neither

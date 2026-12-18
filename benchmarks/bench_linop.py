@@ -15,7 +15,10 @@ the cost of an iteration of most of the optimizers.
 
 from __future__ import annotations
 
+import numpy as np
+
 from scico import linop
+from scico.linop import xray
 
 from .common import BenchmarkBase, psf, random_array, sync
 
@@ -280,3 +283,104 @@ class OperatorNorm(BenchmarkBase):
 
     def time_operator_norm(self, shape):
         sync(self._run())
+
+
+class XRayTransform2D(BenchmarkBase):
+    """Native, pure-jax 2D parallel-beam X-ray transform.
+
+    Unlike the third-party projectors in :mod:`scico.linop.xray.astra`
+    and :mod:`scico.linop.xray.svmbir`, this implementation has no
+    optional dependency, so it is benchmarked directly, like the other
+    operators in this module. :meth:`~.xray.XRayTransform2D.fbp` is
+    included because it is the usual way of forming an initial solver
+    estimate, and lazily caches a filter and a mask on first use, which
+    the warm-up excludes from the timed region.
+    """
+
+    params = ([(256, 256), (512, 512)],)
+    param_names = ("shape",)
+
+    def setup(self, shape):
+        n_projection = 45
+        angles = np.linspace(0, np.pi, n_projection, endpoint=False)
+        self.A = xray.XRayTransform2D(shape, angles)
+        self.x = random_array(shape)
+        self.y = sync(self.A(self.x))
+        self.warmup(self.A, self.x)
+        self.warmup(self.A.adj, self.y)
+        self.warmup(self.A.fbp, self.y)
+
+    def time_forward(self, shape):
+        sync(self.A(self.x))
+
+    def time_adjoint(self, shape):
+        sync(self.A.adj(self.y))
+
+    def time_fbp(self, shape):
+        sync(self.A.fbp(self.y))
+
+
+class XRayTransform3D(BenchmarkBase):
+    """Native, pure-jax 3D parallel-beam X-ray transform.
+
+    Kept to a smaller volume than the 2D transform since cost grows with
+    the cube of the side length rather than its square.
+    """
+
+    params = ([(64, 64, 64)],)
+    param_names = ("shape",)
+
+    def setup(self, shape):
+        n_projection = 20
+        det_shape = shape[:2]
+        angles = np.linspace(0, np.pi, n_projection, endpoint=False)[:, None]
+        matrices = xray.XRayTransform3D.matrices_from_euler_angles(shape, det_shape, "X", angles)
+        self.A = xray.XRayTransform3D(shape, matrices, det_shape)
+        self.x = random_array(shape)
+        self.y = sync(self.A(self.x))
+        self.warmup(self.A, self.x)
+        self.warmup(self.A.adj, self.y)
+
+    def time_forward(self, shape):
+        sync(self.A(self.x))
+
+    def time_adjoint(self, shape):
+        sync(self.A.adj(self.y))
+
+
+class ProjectedGradient(BenchmarkBase):
+    """Gradients projected onto a local coordinate system.
+
+    :class:`.PolarGradient`, :class:`.CylindricalGradient` and
+    :class:`.SphericalGradient` are not themselves new, but have not
+    previously had benchmark coverage. The base
+    :class:`~.linop.ProjectedGradient`, with no `coord` given, reduces to
+    an ordinary multi-axis finite difference (compare
+    :class:`FiniteDifference` above), and is included for comparison
+    with the coordinate-projected operators.
+    """
+
+    params = (["ProjectedGradient", "PolarGradient", "CylindricalGradient", "SphericalGradient"],)
+    param_names = ("operator",)
+
+    #: PolarGradient only accepts 2D axes; the others need at least 3D input.
+    _shape = {
+        "ProjectedGradient": (64, 64, 64),
+        "PolarGradient": (256, 256),
+        "CylindricalGradient": (64, 64, 64),
+        "SphericalGradient": (64, 64, 64),
+    }
+
+    def setup(self, name):
+        shape = self._shape[name]
+        self.A = getattr(linop, name)(input_shape=shape)
+        self.x = random_array(shape)
+        self.y = sync(self.A(self.x))
+        self.warmup(self.A, self.x)
+        self.warmup(self.A.adj, self.y)
+
+    def time_forward(self, name):
+        sync(self.A(self.x))
+
+    def time_adjoint(self, name):
+        sync(self.A.adj(self.y))
