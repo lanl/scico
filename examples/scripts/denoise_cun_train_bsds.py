@@ -61,6 +61,10 @@ train_conf: sflax.ConfigDict = {
     "log_every_epochs": 5,
     "log": True,
     "checkpointing": True,
+    # Force retraining from scratch, ignoring any existing checkpoint in
+    # `workdir`, when SCICO_ML_RETRAIN is set (mirrors
+    # scico.flax.examples.retrain_requested).
+    "retrain": os.environ.get("SCICO_ML_RETRAIN", "").lower() in ("1", "true", "yes"),
 }
 
 

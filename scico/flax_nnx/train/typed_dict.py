@@ -77,6 +77,12 @@ class ConfigDict(TypedDict):
     #: Flag to indicate if model parameters and optimizer state are to
     #: be stored while training.
     checkpointing: NotRequired[bool]
+    #: Flag to force training from scratch, ignoring any existing
+    #: checkpoint in `workdir`. If `checkpointing` is also ``True``,
+    #: checkpoints are written to a temporary directory instead of
+    #: `workdir`, which is left untouched, and the temporary directory is
+    #: removed once training completes. Default: ``False``.
+    retrain: NotRequired[bool]
     #: Function to modify the learning rate while training (type optax schedule).
     lr_schedule: NotRequired[Callable]
     #: Criterion to optimize during training.
