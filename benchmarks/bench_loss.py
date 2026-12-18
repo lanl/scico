@@ -125,6 +125,30 @@ class SquaredL2AbsLoss(BenchmarkBase):
         sync(self.f.grad(self.x))
 
 
+class SquaredL2SquaredAbsLoss(BenchmarkBase):
+    """Squared l2 loss on the squared magnitude of a complex forward model.
+
+    The squared-magnitude sibling of :class:`SquaredL2AbsLoss` above.
+    """
+
+    params = ([(256, 256)],)
+    param_names = ("shape",)
+
+    def setup(self, shape):
+        A = linop.DFT(input_shape=shape)
+        y = sync(snp.abs(A(phantom(shape))) ** 2)
+        self.f = loss.SquaredL2SquaredAbsLoss(y=y, A=A)
+        self.x = sync(random_array(shape).astype(snp.complex64))
+        self.warmup(self.f, self.x)
+        self.warmup(self.f.grad, self.x)
+
+    def time_eval(self, shape):
+        sync(self.f(self.x))
+
+    def time_grad(self, shape):
+        sync(self.f.grad(self.x))
+
+
 def _make_operator(name, shape):
     """Construct a named forward operator of the given input shape."""
     if name == "Identity":

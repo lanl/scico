@@ -24,7 +24,7 @@ slowly.
 from __future__ import annotations
 
 import scico.numpy as snp
-from scico import functional
+from scico import functional, linop
 
 from .common import BenchmarkBase, phantom, random_array, random_blockarray, sync
 
@@ -213,4 +213,68 @@ class SeparableFunctional(BenchmarkBase):
         sync(self.f(self.x))
 
     def time_prox(self, shape):
+        sync(self.f.prox(self.x, 0.1))
+
+
+class ComposedFunctional(BenchmarkBase):
+    """A functional composed with an orthogonal linear operator."""
+
+    params = ([(256, 256)],)
+    param_names = ("shape",)
+
+    def setup(self, shape):
+        A = linop.Transpose(shape, (1, 0))
+        self.f = functional.ComposedFunctional(functional.L1Norm(), A)
+        self.x = random_array(shape)
+        self.warmup(self.f, self.x)
+        self.warmup(self.f.prox, self.x, 0.1)
+
+    def time_eval(self, shape):
+        sync(self.f(self.x))
+
+    def time_prox(self, shape):
+        sync(self.f.prox(self.x, 0.1))
+
+
+class FunctionalSum(BenchmarkBase):
+    """Sum of two functionals.
+
+    Has no prox (``has_prox`` is unconditionally ``False``), so only
+    evaluation is benchmarked.
+    """
+
+    params = ([(256, 256)],)
+    param_names = ("shape",)
+
+    def setup(self, shape):
+        self.f = functional.FunctionalSum(functional.L1Norm(), functional.SquaredL2Norm())
+        self.x = random_array(shape)
+        self.warmup(self.f, self.x)
+
+    def time_eval(self, shape):
+        sync(self.f(self.x))
+
+
+class SetDistance(BenchmarkBase):
+    """Distance to a convex set, specified by its projection function.
+
+    :class:`SquaredSetDistance` below is the squared variant. Both are
+    parametrized over the set's projection, here the non-negative
+    orthant, reusing :class:`.NonNegativeIndicator.prox`.
+    """
+
+    params = (["SetDistance", "SquaredSetDistance"], [(256, 256)])
+    param_names = ("functional", "shape")
+
+    def setup(self, name, shape):
+        proj = functional.NonNegativeIndicator().prox
+        self.f = getattr(functional, name)(proj)
+        self.x = random_array(shape)
+        self.warmup(self.f, self.x)
+        self.warmup(self.f.prox, self.x, 0.1)
+
+    def time_eval(self, name, shape):
+        sync(self.f(self.x))
+
+    def time_prox(self, name, shape):
         sync(self.f.prox(self.x, 0.1))
