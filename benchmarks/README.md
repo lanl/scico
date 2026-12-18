@@ -136,20 +136,24 @@ backend-agnostic, so only the environment needs to differ. Drive it with
 ```sh
 asv check --config asv-gpu.conf.json --python=same
 asv run --config asv-gpu.conf.json --python=same --quick --dry-run --bench bench_linop
-asv run --config asv-gpu.conf.json
 asv compare --config asv-gpu.conf.json main HEAD
 ```
 
 `requirements.txt` pins plain `jax`/`jaxlib`, which resolve to CPU
-wheels from PyPI, so a full `asv run` (rather than `--python=same`)
-building its own environment under `.asv/gpu-env` needs a CUDA-enabled
-jax pulled in instead, e.g. by adding `"jax": ["cuda12"]` to
-`asv-gpu.conf.json`'s `matrix.req`, and a host whose CUDA/cuDNN runtime
-matches. That is fragile to set up from nothing; where a GPU host
-already has a working jax-cuda install in some existing Python
-environment, `--python=same` pointed at that interpreter, as in the
-commands above, is the more reliable route, and is also what the
-`--python=same` CPU workflow earlier in this file already depends on.
+wheels from PyPI. `asv-gpu.conf.json`'s `matrix.req` is empty, copied
+from `asv.conf.json`, so as it stands, a bare `asv run --config
+asv-gpu.conf.json` (no `--python=same`) would build an environment from
+that same `requirements.txt` and only then set `JAX_PLATFORMS=cuda` on
+it -- which leaves jax unable to find a GPU, not running on one. Setting
+the environment variable does not change what gets installed. Making a
+full, asv-managed `asv run` actually use a GPU needs a CUDA-enabled jax
+pulled in instead, e.g. by adding `"jax": ["cuda12"]` to that `matrix.req`,
+and a host whose CUDA/cuDNN runtime matches. That is fragile to set up
+from nothing; where a GPU host already has a working jax-cuda install in
+some existing Python environment, `--python=same` pointed at that
+interpreter, as in the commands above, is the more reliable route, and
+is also what the `--python=same` CPU workflow earlier in this file
+already depends on.
 
 Since it is the same physical machine, `asv`'s machine registration
 (`~/.asv-machine.json`, or the `asv machine` command) can optionally be
