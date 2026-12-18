@@ -6,9 +6,9 @@ from prox import prox_test
 from scico import functional, linop
 from scico.random import randn
 
-# prox_test internally casts the functional value to float64 regardless of
-# input dtype, which raises an error unless 64-bit mode is enabled, even
-# though this module's own data is float32.
+# prox_test relies on prox_func, which casts the functional value to
+# float64 regardless of input dtype, raising an error unless 64-bit mode
+# is enabled, even though this module's own data is float32.
 pytestmark = pytest.mark.x64
 
 
