@@ -384,3 +384,200 @@ class ProjectedGradient(BenchmarkBase):
 
     def time_adjoint(self, name):
         sync(self.A.adj(self.y))
+
+
+class Transpose(BenchmarkBase):
+    """Axis transposition, constructed via :func:`.linop_from_function`."""
+
+    params = ([(256, 256), (512, 512)],)
+    param_names = ("shape",)
+
+    def setup(self, shape):
+        self.x = random_array(shape)
+        self.A = linop.Transpose(shape, (1, 0))
+        self.y = sync(self.A(self.x))
+        self.warmup(self.A, self.x)
+        self.warmup(self.A.adj, self.y)
+
+    def time_forward(self, shape):
+        sync(self.A(self.x))
+
+    def time_adjoint(self, shape):
+        sync(self.A.adj(self.y))
+
+
+class Reshape(BenchmarkBase):
+    """Reshape to a flat vector, constructed via :func:`.linop_from_function`."""
+
+    params = ([(256, 256), (512, 512)],)
+    param_names = ("shape",)
+
+    def setup(self, shape):
+        self.x = random_array(shape)
+        self.A = linop.Reshape(shape, (-1,))
+        self.y = sync(self.A(self.x))
+        self.warmup(self.A, self.x)
+        self.warmup(self.A.adj, self.y)
+
+    def time_forward(self, shape):
+        sync(self.A(self.x))
+
+    def time_adjoint(self, shape):
+        sync(self.A.adj(self.y))
+
+
+class Pad(BenchmarkBase):
+    """Zero padding, constructed via :func:`.linop_from_function`.
+
+    :class:`Crop` below is its adjoint.
+    """
+
+    params = ([(256, 256), (512, 512)],)
+    param_names = ("shape",)
+
+    def setup(self, shape):
+        self.x = random_array(shape)
+        self.A = linop.Pad(shape, 4)
+        self.y = sync(self.A(self.x))
+        self.warmup(self.A, self.x)
+        self.warmup(self.A.adj, self.y)
+
+    def time_forward(self, shape):
+        sync(self.A(self.x))
+
+    def time_adjoint(self, shape):
+        sync(self.A.adj(self.y))
+
+
+class Sum(BenchmarkBase):
+    """Reduction along one axis, constructed via :func:`.linop_from_function`."""
+
+    params = ([(256, 256), (512, 512)],)
+    param_names = ("shape",)
+
+    def setup(self, shape):
+        self.x = random_array(shape)
+        self.A = linop.Sum(shape, axis=0)
+        self.y = sync(self.A(self.x))
+        self.warmup(self.A, self.x)
+        self.warmup(self.A.adj, self.y)
+
+    def time_forward(self, shape):
+        sync(self.A(self.x))
+
+    def time_adjoint(self, shape):
+        sync(self.A.adj(self.y))
+
+
+class Crop(BenchmarkBase):
+    """Cropping, the adjoint of :class:`Pad` above, on a pre-padded input."""
+
+    params = ([(256, 256), (512, 512)],)
+    param_names = ("shape",)
+
+    def setup(self, shape):
+        self.crop = 4
+        input_shape = tuple(n + 2 * self.crop for n in shape)
+        self.x = random_array(input_shape)
+        self.A = linop.Crop(self.crop, input_shape)
+        self.y = sync(self.A(self.x))
+        self.warmup(self.A, self.x)
+        self.warmup(self.A.adj, self.y)
+
+    def time_forward(self, shape):
+        sync(self.A(self.x))
+
+    def time_adjoint(self, shape):
+        sync(self.A.adj(self.y))
+
+
+class Slice(BenchmarkBase):
+    """Slicing to a sub-array, on the same padded input as :class:`Crop`."""
+
+    params = ([(256, 256), (512, 512)],)
+    param_names = ("shape",)
+
+    def setup(self, shape):
+        crop = 4
+        input_shape = tuple(n + 2 * crop for n in shape)
+        self.x = random_array(input_shape)
+        idx = tuple(slice(crop, -crop) for _ in shape)
+        self.A = linop.Slice(idx=idx, input_shape=input_shape)
+        self.y = sync(self.A(self.x))
+        self.warmup(self.A, self.x)
+        self.warmup(self.A.adj, self.y)
+
+    def time_forward(self, shape):
+        sync(self.A(self.x))
+
+    def time_adjoint(self, shape):
+        sync(self.A.adj(self.y))
+
+
+class ScaledIdentity(BenchmarkBase):
+    """Scaled identity operator; compare :class:`Identity` above."""
+
+    params = ([(256, 256), (512, 512)],)
+    param_names = ("shape",)
+
+    def setup(self, shape):
+        self.x = random_array(shape)
+        self.A = linop.ScaledIdentity(2.0, input_shape=shape)
+        self.warmup(self.A, self.x)
+        self.warmup(self.A.adj, self.x)
+
+    def time_forward(self, shape):
+        sync(self.A(self.x))
+
+    def time_adjoint(self, shape):
+        sync(self.A.adj(self.x))
+
+
+class DiagonalStack(BenchmarkBase):
+    """Diagonal stack of two :class:`.Diagonal` operators."""
+
+    params = ([(256, 256)],)
+    param_names = ("shape",)
+
+    def setup(self, shape):
+        ops = [
+            linop.Diagonal(random_array(shape, seed=20)),
+            linop.Diagonal(random_array(shape, seed=21)),
+        ]
+        self.A = linop.DiagonalStack(ops)
+        self.x = random_array((2,) + shape, seed=22)
+        self.y = sync(self.A(self.x))
+        self.warmup(self.A, self.x)
+        self.warmup(self.A.adj, self.y)
+
+    def time_forward(self, shape):
+        sync(self.A(self.x))
+
+    def time_adjoint(self, shape):
+        sync(self.A.adj(self.y))
+
+
+class DiagonalReplicated(BenchmarkBase):
+    """A single :class:`.Diagonal` operator replicated over a leading axis.
+
+    Replication is applied with :func:`jax.vmap` or :func:`jax.pmap`,
+    chosen automatically, rather than by broadcasting, so it is not
+    equivalent in cost to a correspondingly larger :class:`.Diagonal`.
+    """
+
+    params = ([(256, 256)],)
+    param_names = ("shape",)
+
+    def setup(self, shape):
+        op = linop.Diagonal(random_array(shape, seed=23))
+        self.A = linop.DiagonalReplicated(op, replicates=4, input_axis=0)
+        self.x = random_array((4,) + shape, seed=24)
+        self.y = sync(self.A(self.x))
+        self.warmup(self.A, self.x)
+        self.warmup(self.A.adj, self.y)
+
+    def time_forward(self, shape):
+        sync(self.A(self.x))
+
+    def time_adjoint(self, shape):
+        sync(self.A.adj(self.y))
