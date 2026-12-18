@@ -137,6 +137,45 @@ class MatrixATADSolver(BenchmarkBase):
         sync(self.slv.solve(self.b))
 
 
+class ConvATADSolver(BenchmarkBase):
+    r"""Direct solver for :math:`(A^H A + D) \mb{x} = \mb{b}` by FFT.
+
+    The convolutional analogue of :class:`MatrixATADSolver`: :math:`A`
+    is a block-row operator with circulant blocks and :math:`D` is a
+    circular convolution, so the problem is diagonalized by the DFT
+    instead of factorized directly. :class:`.G0BlockCircularConvolveSolver`
+    reaches this solver, but only as part of a full ADMM iteration in
+    :class:`.bench_optimize.ConvSparseCodingMaskDecouple`; benchmarking it
+    in isolation here, as :class:`MatrixATADSolver` already is, separates
+    its cost from the rest of that solve.
+    """
+
+    params = ([128, 256], [8])
+    param_names = ("size", "nfilt")
+
+    def setup(self, size, nfilt):
+        h = np.random.default_rng(seed=40).standard_normal((nfilt, 7, 7)).astype(np.float32)
+        h /= np.sqrt(np.sum(h**2, axis=(1, 2), keepdims=True))
+        C = linop.CircularConvolve(snp.array(h), input_shape=(nfilt, size, size), ndims=2)
+        S = linop.Sum(input_shape=C.output_shape, axis=0)
+        self.A = S @ C
+        identity = linop.Identity(input_shape=(nfilt, size, size))
+        self.D = 1e-1 * linop.CircularConvolve.from_operator(identity.gram_op, ndims=2)
+        self.b = random_array((nfilt, size, size), seed=41)
+        self.slv = self._factor()
+        self.warmup(self._factor)
+        self.warmup(self.slv.solve, self.b)
+
+    def _factor(self):
+        return solver.ConvATADSolver(self.A, self.D)
+
+    def time_factorize(self, size, nfilt):
+        sync(self._factor())
+
+    def time_solve(self, size, nfilt):
+        sync(self.slv.solve(self.b))
+
+
 class Minimize(BenchmarkBase):
     """Wrapper around scipy minimization of a jax-differentiable objective.
 

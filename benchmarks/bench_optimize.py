@@ -35,12 +35,19 @@ import functools
 import numpy as np
 
 import scico.numpy as snp
-from scico import functional, linop, loss
-from scico.optimize import PDHG, AcceleratedPGM, LinearizedADMM, ProximalADMM
+from scico import function, functional, linop, loss, operator
+from scico.optimize import (
+    PDHG,
+    AcceleratedPGM,
+    LinearizedADMM,
+    NonLinearPADMM,
+    ProximalADMM,
+)
 from scico.optimize.admm import (
     ADMM,
     CircularConvolveSolver,
     FBlockCircularConvolveSolver,
+    G0BlockCircularConvolveSolver,
     GenericSubproblemSolver,
     LinearSubproblemSolver,
     MatrixSubproblemSolver,
@@ -350,8 +357,9 @@ class ConvSparseCoding(BenchmarkBase):
 
     whose :math:`\mb{x}`-step is solved by
     :class:`.FBlockCircularConvolveSolver`. That solver reaches
-    :class:`.ConvATADSolver`, which applies the Woodbury matrix identity,
-    and is the only benchmark in this suite that exercises it.
+    :class:`.ConvATADSolver`, which applies the Woodbury matrix identity
+    and is also benchmarked in isolation, as
+    :class:`.bench_solver.ConvATADSolver`.
 
     The dictionary and coefficient maps are synthesised here rather than
     via :func:`scico.examples.create_conv_sparse_phantom` so that the
@@ -395,4 +403,122 @@ class ConvSparseCoding(BenchmarkBase):
         )
 
     def time_solve(self, size, nfilt):
+        sync(self._build(MAXITER).solve())
+
+
+class ConvSparseCodingMaskDecouple(BenchmarkBase):
+    r"""ADMM with the mask-decoupling inner solver for conv. sparse coding.
+
+    Solves the boundary-artifact-free convolutional sparse coding problem
+    of the ``sparsecode_conv_md_admm.py`` example,
+
+    .. math::
+        \argmin_{\mb{x}} \; \frac{1}{2} \Big\| \mb{y} - B \sum_k \mb{h}_k
+        \ast \mb{x}_k \Big\|_2^2 + \lambda \sum_k ( \| \mb{x}_k \|_1 -
+        \| \mb{x}_k \|_2 ) \;,
+
+    where :math:`B` crops the circular convolution output back down to
+    the unpadded signal size. Unlike :class:`ConvSparseCoding`, whose
+    :math:`\mb{x}`-step is solved by :class:`.FBlockCircularConvolveSolver`,
+    this splitting requires :class:`.G0BlockCircularConvolveSolver`.
+
+    As in :class:`ConvSparseCoding`, the dictionary and coefficient maps
+    are synthesised directly rather than via
+    :func:`scico.examples.create_conv_sparse_phantom`, so that the
+    benchmark does not depend on :mod:`scico.examples` and its optional
+    dependencies.
+    """
+
+    params = ([64, 128], [8])
+    param_names = ("size", "nfilt")
+
+    def setup(self, size, nfilt):
+        rng = np.random.default_rng(seed=31)
+        # Dictionary of normalized filters.
+        h = rng.standard_normal((nfilt, 7, 7)).astype(np.float32)
+        h /= np.sqrt(np.sum(h**2, axis=(1, 2), keepdims=True))
+        # Sparse coefficient maps: a fixed number of non-zeros per filter.
+        x_gt = np.zeros((nfilt, size, size), dtype=np.float32)
+        for k in range(nfilt):
+            idx = rng.choice(size * size, size=16, replace=False)
+            x_gt[k].reshape(-1)[idx] = rng.standard_normal(16).astype(np.float32)
+
+        # Pad the coefficient maps so that the circular convolution below
+        # has no wrap-around effect on the region that B crops back out.
+        h_center = (h.shape[1] // 2, h.shape[2] // 2)
+        pad_width = ((0, 0), (h_center[0], h_center[0]), (h_center[1], h_center[1]))
+        x0p = snp.pad(snp.array(x_gt), pad_width=pad_width)
+        B = linop.Crop(pad_width[1:], input_shape=x0p.shape[1:])
+
+        C = linop.CircularConvolve(snp.array(h), input_shape=x0p.shape, ndims=2, h_center=h_center)
+        S = linop.Sum(input_shape=C.output_shape, axis=0)
+        self.A = S @ C
+        y = sync(B(self.A(x0p)))
+
+        self.f = functional.ZeroFunctional()
+        self.g0 = loss.SquaredL2Loss(y=y, A=B)
+        self.g1 = 1e0 * functional.L1MinusL2Norm()
+        self.C1 = linop.Identity(input_shape=x0p.shape)
+        self.warmup(lambda: self._build(1).solve())
+
+    def _build(self, maxiter):
+        return ADMM(
+            f=self.f,
+            g_list=[self.g0, self.g1],
+            C_list=[self.A, self.C1],
+            rho_list=[1e0, 3e0],
+            maxiter=maxiter,
+            subproblem_solver=G0BlockCircularConvolveSolver(),
+        )
+
+    def time_solve(self, size, nfilt):
+        sync(self._build(MAXITER).solve())
+
+
+class NonLinearPADMMDenoise(BenchmarkBase):
+    r"""Complex-magnitude TV denoising via :class:`.NonLinearPADMM`.
+
+    Solves the problem of the ``denoise_cplx_tv_nlpadmm.py`` example,
+
+    .. math::
+        \argmin_{\mb{x}} \; \frac{1}{2} \Big\| \mb{y} - \mb{x} \Big\|_2^2
+        + \lambda \| C |\mb{x}| \|_{2,1} \;,
+
+    where :math:`\mb{x}` is complex-valued and :math:`|\cdot|` is applied
+    elementwise. The non-linearity of the magnitude operator makes the
+    regularization term non-linear in :math:`\mb{x}`, which is why this
+    requires :class:`.NonLinearPADMM` rather than one of the other ADMM
+    variants, none of which support a non-linear constraint operator.
+    """
+
+    params = ([(256, 256)],)
+    param_names = ("shape",)
+
+    def setup(self, shape):
+        y = sync(random_array(shape, seed=15).astype(snp.complex64))
+        self.f = loss.SquaredL2Loss(y=y)
+        self.g = 2e-1 * functional.L21Norm()
+        C = linop.FiniteDifference(input_shape=shape, input_dtype=snp.float32, append=0)
+        D = C @ operator.Abs(input_shape=shape, input_dtype=snp.complex64)
+        self.H = function.Function(
+            (C.shape[1], C.shape[0]),
+            output_shape=C.shape[0],
+            eval_fn=lambda x, z: D(x) - z,
+            input_dtypes=(snp.complex64, snp.float32),
+            output_dtype=snp.float32,
+        )
+        self.warmup(lambda: self._build(1).solve())
+
+    def _build(self, maxiter):
+        return NonLinearPADMM(
+            f=self.f,
+            g=self.g,
+            H=self.H,
+            rho=5.0,
+            mu=6.0,
+            nu=1.0,
+            maxiter=maxiter,
+        )
+
+    def time_solve(self, shape):
         sync(self._build(MAXITER).solve())

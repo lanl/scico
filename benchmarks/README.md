@@ -250,7 +250,8 @@ is off by default, and would defeat both approaches.
   all of which need optional dependencies. The native, pure-jax
   `linop.xray.XRayTransform2D`/`XRayTransform3D` have no such dependency
   and are covered in `bench_linop.py`.
-- **`linop.CircularConvolve3D`.** Needs the optional `jaxdecomp` package.
+- **`linop.CircularConvolve3D`** and **`optimize.admm.CircularConvolve3DSolver`.**
+  Both need the optional `jaxdecomp` package.
 - **`linop.ConvolveByX`.** Omitted since it may be deprecated soon.
 - **Memory.** asv's `mem_` benchmarks size an object by pickling it,
   which does not meaningfully apply to a device array, and `peakmem_`
