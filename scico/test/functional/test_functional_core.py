@@ -245,8 +245,11 @@ class TestBlockArrayEval:
         np.testing.assert_allclose(x, y, rtol=1e-6)
 
 
-# only check double precision on projections
-@pytest.fixture(params=[np.float64, np.complex128])
+# single precision is used here (rather than the dtype_range used above) since
+# these tests don't need the full type range, and this keeps the parametrization
+# small; prox_test still requires 64-bit mode to be enabled (see module-level
+# pytestmark above), independent of the dtype of the data under test
+@pytest.fixture(params=[np.float32, np.complex64])
 def test_proj_obj(request):
     return ProxTestObj(request.param)
 
