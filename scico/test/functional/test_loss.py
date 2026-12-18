@@ -8,15 +8,16 @@ from scico import functional, linop, loss
 from scico.numpy.util import complex_dtype
 from scico.random import randn, uniform
 
-# Enable 64-bit mode for output dtype checks, scoped to this module by a
-# fixture in scico/test/conftest.py.
+# prox_test relies on prox_func, which casts the functional value to
+# float64 regardless of input dtype, raising an error unless 64-bit mode
+# is enabled, even though this module's own data is float32.
 pytestmark = pytest.mark.x64
 
 
 class TestLoss:
     def setup_method(self):
         n = 4
-        dtype = np.float64
+        dtype = np.float32
         A, key = randn((n, n), key=None, dtype=dtype, seed=1234)
         D, key = randn((n,), key=key, dtype=dtype)
         W, key = randn((n,), key=key, dtype=dtype)
@@ -134,7 +135,7 @@ class TestAbsLoss:
 
     def setup_method(self):
         n = 4
-        dtype = np.float64
+        dtype = np.float32
         A, key = randn((n, n), key=None, dtype=dtype, seed=1234)
         W, key = randn((n,), key=key, dtype=dtype)
         W = 0.1 * W + 1.0
