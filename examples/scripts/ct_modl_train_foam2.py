@@ -64,7 +64,7 @@ from mpl_toolkits.axes_grid1 import make_axes_locatable
 import komplot as kplt
 from scico import flax as sflax
 from scico import metric
-from scico.flax.examples import load_ct_data
+from scico.flax.examples import load_ct_data, retrain_requested
 from scico.flax.train.traversals import clip_positive, construct_traversal
 from scico.linop.xray import XRayTransform2D
 
@@ -147,6 +147,7 @@ train_conf: sflax.ConfigDict = {
     "log_every_steps": 40,
     "log": True,
     "checkpointing": True,
+    "retrain": retrain_requested(),
 }
 
 
@@ -187,7 +188,7 @@ checkpoint_files = []
 for dirpath, dirnames, filenames in os.walk(workdir2):
     checkpoint_files = [fn for fn in filenames]
 
-if len(checkpoint_files) > 0:
+if len(checkpoint_files) > 0 and not train_conf["retrain"]:
     model = sflax.MoDLNet(
         operator=A,
         depth=model_conf["depth"],
