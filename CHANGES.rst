@@ -6,6 +6,9 @@ Version 0.0.8   (unreleased)
 ----------------------------
 
 • Computational improvement in ``linop.xray.XRayTransform3D``.
+• Computational improvement in ``functional.Functional.grad``, which
+  particularly benefits the ``optimize.PGM`` and
+  ``optimize.AcceleratedPGM`` solvers.
 • Substantially reduced import time of ``functional`` and ``optimize`` by
   deferring the import of the optional ``bm3d`` and ``bm4d`` packages, and
   of ``flax``, until one of ``functional.BM3D``, ``functional.BM4D`` or
