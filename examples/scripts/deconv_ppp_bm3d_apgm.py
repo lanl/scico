@@ -4,14 +4,25 @@
 # and user license can be found in the 'LICENSE.txt' file distributed
 # with the package.
 
-"""
+r"""
 PPP (with BM3D) Image Deconvolution (APGM Solver)
 =================================================
 
-This example demonstrates the solution of an image deconvolution problem
-using the APGM Plug-and-Play Priors (PPP) algorithm
-:cite:`kamilov-2017-plugandplay`, with the BM3D :cite:`dabov-2008-image`
-denoiser.
+This example demonstrates the use of the APGM Plug-and-Play Priors (PPP)
+algorithm :cite:`kamilov-2017-plugandplay` :cite:`kamilov-2023-plugandplay`
+to solve the same image deconvolution problem
+
+  $$\mathrm{argmin}_{\mathbf{x}} \; (1/2) \| \mathbf{y} - A \mathbf{x}
+  \|_2^2 + R(\mathbf{x}) \;$$
+
+as the [ADMM version](deconv_ppp_bm3d_admm.rst) of this example, where
+$A$ is a convolution operator, $\mathbf{y}$ is the blurred image, and
+$R$ is a pseudo-functional having the BM3D denoiser
+:cite:`dabov-2008-image` as its proximal operator. Since
+[optimize.AcceleratedPGM](../_autosummary/scico.optimize.rst#scico.optimize.AcceleratedPGM)
+only requires the gradient of the data fidelity term and the prox of
+the regularization term, no variable splitting or sub-iterations are
+needed, unlike the ADMM version.
 """
 
 import numpy as np
