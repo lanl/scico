@@ -6,6 +6,9 @@ Version 0.0.8   (unreleased)
 ----------------------------
 
 • Computational improvement in ``linop.xray.XRayTransform3D``.
+• Computational improvement in ``functional.Functional.grad``, which
+  particularly benefits the ``optimize.PGM`` and
+  ``optimize.AcceleratedPGM`` solvers.
 • Substantially reduced import time of ``functional`` and ``optimize`` by
   deferring the import of the optional ``bm3d`` and ``bm4d`` packages, and
   of ``flax``, until one of ``functional.BM3D``, ``functional.BM4D`` or
@@ -51,10 +54,15 @@ Version 0.0.8   (unreleased)
   ``flax.examples.generate_blur_data``, and `nimg` of
   ``flax.examples.distributed_data_generation``, to `indices`, specifying
   the indices of the images to generate rather than their number.
-• Add ``retrain`` option to ``flax_nnx.train.BasicFlaxNNXTrainer`` for
-  forcing a full training run even when a completed checkpoint already
-  exists in ``workdir``, matching the equivalent ``flax.BasicFlaxTrainer``
-  option.
+• Add ``retrain`` option to ``flax.BasicFlaxTrainer`` for forcing a full
+  training run even when a completed checkpoint already exists in
+  ``workdir``, together with ``flax.examples.retrain_requested``, which
+  example scripts use to request this via the ``SCICO_ML_RETRAIN``
+  environment variable, so that a notebook regenerated from such a
+  script includes the training run details rather than silently reusing
+  a previous result.
+• Add the equivalent ``retrain`` option to
+  ``flax_nnx.train.BasicFlaxNNXTrainer``.
 • Extensive type annotation additions and corrections, with stricter
   ``mypy`` and ``flake8`` checking in CI, the former now configured in
   ``pyproject.toml``.

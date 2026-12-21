@@ -1,3 +1,4 @@
+import hashlib
 import os
 import tempfile
 
@@ -109,6 +110,120 @@ def test_checkpointing_from_trainer(testobj, model_cls):
             bstats2 = [t[1] for t in sorted(flat_bstats2.items())]
             for i in range(len(bstats1)):
                 np.testing.assert_allclose(bstats1[i], bstats2[i], rtol=1e-5)
+
+
+def _checkpoint_digest(workdir):
+    """Content hash of every file under `workdir`, keyed by relative path.
+
+    Used to confirm that a checkpoint cache is left byte-for-byte
+    unchanged, which comparing directory listings alone would not catch.
+    """
+    digest = {}
+    for root, _, files in os.walk(workdir):
+        for name in files:
+            path = os.path.join(root, name)
+            with open(path, "rb") as f:
+                digest[os.path.relpath(path, workdir)] = hashlib.sha256(f.read()).hexdigest()
+    return digest
+
+
+@pytest.mark.skipif(not have_orbax, reason="orbax.checkpoint package not installed")
+def test_checkpointing_retrain(testobj):
+    """Regression test for #707.
+
+    A completed training run should not be silently skipped when
+    retraining is explicitly requested, and the existing checkpoint in
+    `workdir` should not be disturbed by doing so.
+    """
+    depth = 3
+    model = sflax.DnCNNNet(depth, testobj.chn, testobj.model_conf["num_filters"])
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        workdir = os.path.join(temp_dir, "temp_ckp")
+
+        train_conf = dict(testobj.train_conf)
+        train_conf["checkpointing"] = True
+        train_conf["workdir"] = workdir
+
+        # First run: train to completion and checkpoint.
+        trainer = sflax.BasicFlaxTrainer(train_conf, model, testobj.train_ds, testobj.test_ds)
+        trainer.train()
+        ckpt_entries = sorted(os.listdir(workdir))
+        assert ckpt_entries
+        ckpt_digest = _checkpoint_digest(workdir)
+
+        # Second run, same config: the completed checkpoint is restored,
+        # so no further training steps would be performed.
+        trainer2 = sflax.BasicFlaxTrainer(train_conf, model, testobj.train_ds, testobj.test_ds)
+        assert int(trainer2.state.step) == trainer2.num_steps
+
+        # Third run, with retraining requested: training starts from
+        # scratch, writing to a disposable directory rather than workdir.
+        train_conf["retrain"] = True
+        trainer3 = sflax.BasicFlaxTrainer(train_conf, model, testobj.train_ds, testobj.test_ds)
+        assert int(trainer3.state.step) == 0
+        # The publicly documented workdir attribute keeps reflecting the
+        # configured directory; only the internal checkpoint directory for
+        # this run is redirected to a disposable temporary one.
+        assert trainer3.workdir == workdir
+        tmp_workdir = trainer3.ckpt_workdir
+        assert tmp_workdir != workdir
+        assert os.path.isdir(tmp_workdir)
+
+        trainer3.train()
+
+        # Disposable checkpoint directory is removed once training completes...
+        assert not os.path.exists(tmp_workdir)
+        # ...and the original cache in workdir is untouched, down to the
+        # contents of every checkpoint file, not just its file names.
+        assert sorted(os.listdir(workdir)) == ckpt_entries
+        assert _checkpoint_digest(workdir) == ckpt_digest
+
+
+@pytest.mark.skipif(not have_orbax, reason="orbax.checkpoint package not installed")
+def test_checkpointing_retrain_exception(testobj):
+    """Regression test for #707.
+
+    The disposable checkpoint directory created for a forced retraining
+    run must be cleaned up even when training raises partway through, and
+    the existing checkpoint cache in `workdir` must remain untouched.
+    """
+    depth = 3
+    model = sflax.DnCNNNet(depth, testobj.chn, testobj.model_conf["num_filters"])
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        workdir = os.path.join(temp_dir, "temp_ckp")
+
+        train_conf = dict(testobj.train_conf)
+        train_conf["checkpointing"] = True
+        train_conf["workdir"] = workdir
+
+        # First run: train to completion and checkpoint.
+        trainer = sflax.BasicFlaxTrainer(train_conf, model, testobj.train_ds, testobj.test_ds)
+        trainer.train()
+        ckpt_entries = sorted(os.listdir(workdir))
+        ckpt_digest = _checkpoint_digest(workdir)
+
+        # Second run, with retraining requested, fails partway through the
+        # training loop, after its disposable checkpoint directory has
+        # already been created.
+        train_conf["retrain"] = True
+        trainer2 = sflax.BasicFlaxTrainer(train_conf, model, testobj.train_ds, testobj.test_ds)
+        tmp_workdir = trainer2.ckpt_workdir
+        assert os.path.isdir(tmp_workdir)
+
+        def _raise(*args, **kwargs):
+            raise RuntimeError("Injected failure for testing.")
+
+        trainer2.p_train_step = _raise
+        with pytest.raises(RuntimeError, match="Injected failure"):
+            trainer2.train()
+
+        # Disposable checkpoint directory is removed despite the failure...
+        assert not os.path.exists(tmp_workdir)
+        # ...and the original cache in workdir is untouched.
+        assert sorted(os.listdir(workdir)) == ckpt_entries
+        assert _checkpoint_digest(workdir) == ckpt_digest
 
 
 @pytest.mark.skipif(not have_orbax, reason="orbax.checkpoint package not installed")

@@ -39,7 +39,7 @@ import komplot as kplt
 
 from scico import flax as sflax
 from scico import metric
-from scico.flax.examples import load_ct_data
+from scico.flax.examples import load_ct_data, retrain_requested
 
 platform = get_backend().platform
 print("Platform: ", platform)
@@ -96,6 +96,7 @@ train_conf: sflax.ConfigDict = {
     "log_every_steps": 1000,
     "log": True,
     "checkpointing": True,
+    "retrain": retrain_requested(),
 }
 
 

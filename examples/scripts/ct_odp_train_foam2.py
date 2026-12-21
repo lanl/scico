@@ -71,7 +71,7 @@ import komplot as kplt
 
 from scico import flax as sflax
 from scico import metric
-from scico.flax.examples import load_ct_data
+from scico.flax.examples import load_ct_data, retrain_requested
 from scico.flax.train.traversals import clip_positive, construct_traversal
 from scico.linop.xray import XRayTransform2D
 
@@ -145,6 +145,7 @@ train_conf: sflax.ConfigDict = {
     "log_every_steps": 160,
     "log": True,
     "checkpointing": True,
+    "retrain": retrain_requested(),
 }
 
 
