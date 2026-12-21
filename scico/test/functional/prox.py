@@ -5,7 +5,12 @@ from scico.solver import minimize
 
 
 def prox_func(x, v, f, alpha):
-    """Evaluate functional of which the proximal operator is the argmin."""
+    """Evaluate functional of which the proximal operator is the argmin.
+
+    The value of `f` is cast to float64 regardless of the dtype of `x`
+    and `v`, so 64-bit mode (`jax_enable_x64`) must be enabled by the
+    caller, independent of the dtype of the data under test.
+    """
     return 0.5 * snp.sum(snp.abs(x.reshape(v.shape) - v) ** 2) + alpha * snp.array(
         f(x.reshape(v.shape)), dtype=snp.float64
     )
@@ -27,7 +32,12 @@ def prox_solve(v, v0, f, alpha):
 
 def prox_test(v, nrm, prx, alpha, x0=None, rtol=1e-6):
     """Test the alpha-scaled proximal operator function prx of norm functional nrm
-    at point v."""
+    at point v.
+
+    Relies on `prox_func`, both directly and indirectly via
+    `prox_solve`, so 64-bit mode must be enabled by the caller; see
+    `prox_func`.
+    """
     # Evaluate the proximal operator at v
     px = snp.array(prx(v, alpha, v0=x0))
     # Proximal operator functional value (i.e. Moreau envelope) at v
