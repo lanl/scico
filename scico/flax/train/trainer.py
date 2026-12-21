@@ -16,7 +16,6 @@ import warnings
 warnings.simplefilter(action="ignore", category=FutureWarning)
 
 import functools
-import shutil
 import tempfile
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
@@ -227,6 +226,14 @@ class BasicFlaxTrainer:
         else:
             self.retrain = False
 
+        # Directory actually used for this run's checkpoint reads/writes.
+        # Distinct from self.workdir only when retraining (see
+        # initialize_training_state), so that self.workdir keeps reflecting
+        # the configured directory rather than being silently redirected to
+        # a disposable temporary one.
+        self.ckpt_workdir = self.workdir
+        self._retrain_tmpdir: Optional[tempfile.TemporaryDirectory] = None
+
         # Determine variable to return at end of training
         if "return_state" in config:
             # Returning Flax train state
@@ -413,11 +420,16 @@ class BasicFlaxTrainer:
             # directory instead, removed once training completes (see
             # train()). This also avoids conflicting with the step
             # numbering of any checkpoint already in self.workdir.
-            self.workdir = tempfile.mkdtemp(prefix="scico_flax_retrain_")
+            # tempfile.TemporaryDirectory is used, rather than
+            # tempfile.mkdtemp plus a manual shutil.rmtree, so that the
+            # directory is still cleaned up (via its finalizer) even if
+            # train() is never called.
+            self._retrain_tmpdir = tempfile.TemporaryDirectory(prefix="scico_flax_retrain_")
+            self.ckpt_workdir = self._retrain_tmpdir.name
         elif self.checkpointing and variables0 is None:
             # Only restore if no initialization is provided
             ok_no_ckpt = True  # It is ok if no checkpoint is found
-            state = checkpoint_restore(state, self.workdir, ok_no_ckpt)
+            state = checkpoint_restore(state, self.ckpt_workdir, ok_no_ckpt)
 
         self.log("Network Structure:")
         self.log(get_parameter_overview(state.params) + "\n")
@@ -490,10 +502,10 @@ class BasicFlaxTrainer:
 
             return dvar, self.itstat_object  # type: ignore
         finally:
-            if self.checkpointing and self.retrain:
+            if self._retrain_tmpdir is not None:
                 # Remove the temporary checkpoint directory created in
                 # initialize_training_state for this forced retraining run.
-                shutil.rmtree(self.workdir, ignore_errors=True)
+                self._retrain_tmpdir.cleanup()
 
     def update_metrics(
         self, state: TrainState, step: int, train_metrics: List[MetricsDict], t0: float
@@ -551,7 +563,7 @@ class BasicFlaxTrainer:
             state: Flax train state.
         """
         if self.checkpointing:
-            checkpoint_save(jax_utils.unreplicate(state), self.config, self.workdir)
+            checkpoint_save(jax_utils.unreplicate(state), self.config, self.ckpt_workdir)
 
     def log(self, logstr: str) -> None:
         """Print stats to output terminal if logging is enabled.
