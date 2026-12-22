@@ -5,8 +5,8 @@
 # with the package.
 
 r"""
-Total Variation Denoising with Constraint (APGM)
-================================================
+Total Variation Denoising with Constraint
+=========================================
 
 This example demonstrates the solution of the isotropic total variation
 (TV) denoising problem
