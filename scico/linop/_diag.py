@@ -38,9 +38,20 @@ class Diagonal(LinearOperator):
             diagonal: Diagonal elements of this :class:`LinearOperator`.
             input_shape: Shape of input array. By default, equal to
                `diagonal.shape`, but may also be set to a shape that is
-               broadcast-compatible with `diagonal.shape`.
+               broadcast-compatible with `diagonal.shape`, in which case
+               `diagonal` is broadcast against the input on evaluation.
+               Since a diagonal operator maps an array to an array of the
+               same shape, the result of that broadcast must be equal to
+               `input_shape`; a `diagonal` that would expand the shape of
+               the input is not supported.
             input_dtype: `dtype` of input argument. The default,
                ``None``, means `diagonal.dtype`.
+
+        Raises:
+            ValueError: If `diagonal` and `input_shape` are not of
+               compatible nesting, or if broadcasting `diagonal` against
+               an array of shape `input_shape` would not result in an
+               array of shape `input_shape`.
         """
         self._diagonal = diagonal
 
@@ -59,6 +70,14 @@ class Diagonal(LinearOperator):
         else:
             raise ValueError("Argument 'diagonal' was not a BlockArray but input_shape was nested.")
 
+        if output_shape != tuple(input_shape):
+            raise ValueError(
+                f"Argument 'diagonal' with shape {self._diagonal.shape} and 'input_shape' "
+                f"{tuple(input_shape)} broadcast to shape {output_shape}, which differs from "
+                "'input_shape'; a Diagonal operator must map its input to an array of the "
+                "same shape."
+            )
+
         super().__init__(
             input_shape=input_shape,
             input_dtype=input_dtype,
@@ -75,6 +94,22 @@ class Diagonal(LinearOperator):
         """Return an array representing the diagonal component."""
         return self._diagonal
 
+    def _with_diagonal(self, diagonal: Union[Array, BlockArray]) -> Diagonal:
+        """Construct a :class:`Diagonal` with the input shape of this one.
+
+        Construct a new :class:`Diagonal` with the specified diagonal, and
+        the input shape of this one, which is not in general the shape of
+        either diagonal.
+
+        Args:
+            diagonal: Diagonal elements of the new :class:`Diagonal`.
+        """
+        return Diagonal(
+            diagonal=diagonal,
+            input_shape=self.input_shape,
+            input_dtype=snp.result_type(self.input_dtype, diagonal.dtype),
+        )
+
     @property
     def T(self) -> Diagonal:
         """Transpose of this :class:`Diagonal`."""
@@ -82,7 +117,7 @@ class Diagonal(LinearOperator):
 
     def conj(self) -> Diagonal:
         """Complex conjugate of this :class:`Diagonal`."""
-        return Diagonal(diagonal=self.diagonal.conj())
+        return self._with_diagonal(self.diagonal.conj())
 
     @property
     def H(self) -> Diagonal:
@@ -96,33 +131,33 @@ class Diagonal(LinearOperator):
         Return a new :class:`Diagonal` `G` such that
         :code:`G(x) = A.adj(A(x))`.
         """
-        return Diagonal(diagonal=self.diagonal.conj() * self.diagonal)
+        return self._with_diagonal(self.diagonal.conj() * self.diagonal)
 
     @_wrap_add_sub
     def __add__(self, other):
         if self.shape == other.shape:
-            return Diagonal(diagonal=self.diagonal + other.diagonal)
+            return self._with_diagonal(self.diagonal + other.diagonal)
         raise ValueError(f"Incompatible shapes: {self.shape} != {other.shape}.")
 
     @_wrap_add_sub
     def __sub__(self, other):
         if self.shape == other.shape:
-            return Diagonal(diagonal=self.diagonal - other.diagonal)
+            return self._with_diagonal(self.diagonal - other.diagonal)
         raise ValueError(f"Incompatible shapes: {self.shape} != {other.shape}.")
 
     @_wrap_mul_div_scalar
     def __mul__(self, scalar):
-        return Diagonal(diagonal=self.diagonal * scalar)
+        return self._with_diagonal(self.diagonal * scalar)
 
     @_wrap_mul_div_scalar
     def __truediv__(self, scalar):
-        return Diagonal(diagonal=self.diagonal / scalar)
+        return self._with_diagonal(self.diagonal / scalar)
 
     def __matmul__(self, other):
         # self @ other
         if isinstance(other, Diagonal):
             if self.shape == other.shape:
-                return Diagonal(diagonal=self.diagonal * other.diagonal)
+                return self._with_diagonal(self.diagonal * other.diagonal)
             raise ValueError(f"Shapes {self.shape} and {other.shape} do not match.")
         else:
             return self(other)
@@ -246,7 +281,7 @@ class ScaledIdentity(Diagonal):
                     input_dtype=self.input_dtype,
                 )
             else:
-                return Diagonal(diagonal=self._diagonal * other.diagonal)
+                return self._with_diagonal(self._diagonal * other.diagonal)
         else:
             return self(other)
 
