@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import tempfile
@@ -125,6 +126,21 @@ def test_checkpointing_from_trainer(testobj, model_cls):
         assert train_conf["num_epochs"] == step
 
 
+def _checkpoint_digest(workdir):
+    """Content hash of every file under `workdir`, keyed by relative path.
+
+    Used to confirm that a checkpoint cache is left byte-for-byte
+    unchanged, which comparing directory listings alone would not catch.
+    """
+    digest = {}
+    for root, _, files in os.walk(workdir):
+        for name in files:
+            path = os.path.join(root, name)
+            with open(path, "rb") as f:
+                digest[os.path.relpath(path, workdir)] = hashlib.sha256(f.read()).hexdigest()
+    return digest
+
+
 @pytest.mark.skipif(not have_orbax, reason="orbax.checkpoint package not installed")
 def test_checkpointing_retrain(testobj, monkeypatch):
     """Regression test for the ``flax_nnx`` analogue of #707.
@@ -152,6 +168,7 @@ def test_checkpointing_retrain(testobj, monkeypatch):
     trainer.train()
     ckpt_entries = sorted(os.listdir(workdir))
     assert ckpt_entries
+    ckpt_digest = _checkpoint_digest(workdir)
 
     calls = []
     orig_restore = checkpoint_restore
@@ -178,15 +195,92 @@ def test_checkpointing_retrain(testobj, monkeypatch):
     model3 = DnCNNNet(depth, testobj.chn, testobj.model_conf["num_filters"], rngs=nnx.Rngs(5555))
     train_conf["retrain"] = True
     trainer3 = BasicFlaxNNXTrainer(train_conf, model3, testobj.train_ds, testobj.test_ds)
+
+    # The disposable directory is created by train rather than at
+    # construction, so capture it from within the training loop.
+    tmp_workdirs = []
+    orig_one_train_epoch_fn = trainer3.one_train_epoch_fn
+
+    def recording_one_train_epoch_fn(*args, **kwargs):
+        tmp_workdirs.append(trainer3.ckpt_workdir)
+        return orig_one_train_epoch_fn(*args, **kwargs)
+
+    trainer3.one_train_epoch_fn = recording_one_train_epoch_fn
     trainer3.train()
     assert calls == []
-    tmp_workdir = trainer3.workdir
+
+    tmp_workdir = tmp_workdirs[0]
     assert tmp_workdir != workdir
 
-    # Disposable checkpoint directory is removed once training completes...
+    # The publicly documented workdir attribute keeps reflecting the
+    # configured directory throughout; only the effective checkpoint
+    # directory for this run is redirected to a disposable temporary one.
+    assert trainer3.workdir == workdir
+    # Disposable checkpoint directory is removed once training completes,
+    # and the effective checkpoint directory again names an existing one...
     assert not os.path.exists(tmp_workdir)
+    assert trainer3.ckpt_workdir == workdir
+    # ...and the original cache in workdir is untouched, down to the
+    # contents of every checkpoint file, not just its file names.
+    assert sorted(os.listdir(workdir)) == ckpt_entries
+    assert _checkpoint_digest(workdir) == ckpt_digest
+
+
+@pytest.mark.skipif(not have_orbax, reason="orbax.checkpoint package not installed")
+def test_checkpointing_retrain_exception(testobj):
+    """Regression test for the ``flax_nnx`` analogue of #707.
+
+    The disposable checkpoint directory created for a forced retraining
+    run must be cleaned up even when training raises partway through, and
+    the existing checkpoint cache in `workdir` must remain untouched.
+    """
+    depth = 3
+    model = DnCNNNet(
+        depth, testobj.chn, testobj.model_conf["num_filters"], rngs=nnx.Rngs(np.random.randint(10))
+    )
+
+    temp_dir = tempfile.TemporaryDirectory()
+    workdir = os.path.join(temp_dir.name, "temp_ckp")
+
+    train_conf = dict(testobj.train_conf)
+    train_conf["checkpointing"] = True
+    train_conf["workdir"] = workdir
+
+    # First run: train to completion and checkpoint.
+    trainer = BasicFlaxNNXTrainer(train_conf, model, testobj.train_ds, testobj.test_ds)
+    trainer.train()
+    ckpt_entries = sorted(os.listdir(workdir))
+    assert ckpt_entries
+    ckpt_digest = _checkpoint_digest(workdir)
+
+    # Second run, with retraining requested, fails partway through the
+    # training loop, after its disposable checkpoint directory has already
+    # been created.
+    model2 = DnCNNNet(depth, testobj.chn, testobj.model_conf["num_filters"], rngs=nnx.Rngs(6666))
+    train_conf["retrain"] = True
+    trainer2 = BasicFlaxNNXTrainer(train_conf, model2, testobj.train_ds, testobj.test_ds)
+
+    tmp_workdirs = []
+
+    def _raise(*args, **kwargs):
+        tmp_workdirs.append(trainer2.ckpt_workdir)
+        raise RuntimeError("Injected failure for testing.")
+
+    trainer2.one_train_epoch_fn = _raise
+    with pytest.raises(RuntimeError, match="Injected failure"):
+        trainer2.train()
+
+    tmp_workdir = tmp_workdirs[0]
+    assert tmp_workdir != workdir
+
+    # Disposable checkpoint directory is removed despite the failure, and
+    # both directory attributes are left naming an existing directory...
+    assert not os.path.exists(tmp_workdir)
+    assert trainer2.workdir == workdir
+    assert trainer2.ckpt_workdir == workdir
     # ...and the original cache in workdir is untouched.
     assert sorted(os.listdir(workdir)) == ckpt_entries
+    assert _checkpoint_digest(workdir) == ckpt_digest
 
 
 @pytest.mark.skipif(not have_orbax, reason="orbax.checkpoint package not installed")

@@ -16,7 +16,7 @@ from jax.typing import ArrayLike
 from optax import huber_loss
 
 from scico import flax as sflax
-from scico.flax.examples import load_image_data
+from scico.flax.examples import load_image_data, retrain_requested
 from scico.flax_nnx.diffusion.diagnostics import stats_obj
 from scico.flax_nnx.diffusion.models import ConditionalUNet
 from scico.flax_nnx.diffusion.trainer_score import FlaxNNXScoreTrainer
@@ -61,10 +61,7 @@ train_conf: sflax.ConfigDict = {
     "log_every_epochs": 5,
     "log": True,
     "checkpointing": True,
-    # Force retraining from scratch, ignoring any existing checkpoint in
-    # `workdir`, when SCICO_ML_RETRAIN is set (mirrors
-    # scico.flax.examples.retrain_requested).
-    "retrain": os.environ.get("SCICO_ML_RETRAIN", "").lower() in ("1", "true", "yes"),
+    "retrain": retrain_requested(),
 }
 
 
