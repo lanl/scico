@@ -18,7 +18,9 @@ to solve the same image deconvolution problem
 as the [ADMM version](deconv_ppp_bm3d_admm.rst) of this example, where
 $A$ is a convolution operator, $\mathbf{y}$ is the blurred image, and
 $R$ is a pseudo-functional having the BM3D denoiser
-:cite:`dabov-2008-image` as its proximal operator. Since
+:cite:`dabov-2008-image`
+([functional.BM3D](../_autosummary/scico.functional.rst#scico.functional.BM3D))
+as its proximal operator. Since
 [optimize.AcceleratedPGM](../_autosummary/scico.optimize.rst#scico.optimize.AcceleratedPGM)
 only requires the gradient of the data fidelity term and the prox of
 the regularization term, no variable splitting or sub-iterations are

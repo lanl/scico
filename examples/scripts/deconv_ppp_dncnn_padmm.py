@@ -20,7 +20,9 @@ problem
 as the [standard ADMM version](deconv_ppp_dncnn_admm.rst) of this
 example, where $A$ is a convolution operator, $\mathbf{y}$ is the
 blurred image, and $R$ is a pseudo-functional having the DnCNN denoiser
-:cite:`zhang-2017-dncnn` as its proximal operator.
+:cite:`zhang-2017-dncnn`
+([functional.DnCNN](../_autosummary/scico.functional.rst#scico.functional.DnCNN))
+as its proximal operator.
 [optimize.ProximalADMM](../_autosummary/scico.optimize.rst#scico.optimize.ProximalADMM)
 is used with an unusual splitting, setting $R$ as its $f$ and the data
 fidelity as its $g$, which avoids the conjugate gradient sub-iterations
