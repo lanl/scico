@@ -2,15 +2,6 @@
 Notes
 *****
 
-No GPU/TPU Warning
-==================
-
-JAX currently issues a warning when used on a platform without a
-GPU. To disable this warning, set the environment variable
-``JAX_PLATFORM_NAME=cpu`` before running Python. This warning is
-suppressed by SCICO for JAX versions after 0.3.23, making use of
-the environment variable unnecessary.
-
 
 Debugging
 =========
@@ -43,6 +34,45 @@ can be enabled in one of two ways:
 
 
 For more information, see the `JAX notes on double precision <https://jax.readthedocs.io/en/latest/notebooks/Common_Gotchas_in_JAX.html#double-64bit-precision>`_.
+
+Device Control
+==============
+
+Use of the CPU device can be forced even when GPUs are present by setting the
+environment variable ``JAX_PLATFORM_NAME=cpu`` before running Python. This also
+serves to disable the warning that older versions of JAX issued when running
+on a platform without a GPU, but this should no longer be necessary for any
+JAX versions supported by SCICO.
+
+By default, JAX views a multi-core CPU as a single device. Primarily for testing
+purposes, it may be useful to instruct JAX to emulate multiple CPU devices, by
+setting the environment variable ``XLA_FLAGS='--xla_force_host_platform_device_count=<n>'``,
+where ``<n>`` is an integer number of devices. For more detail see the relevant
+`section of the JAX docs <https://jax.readthedocs.io/en/latest/jax-101/06-parallelism.html#aside-hosts-and-devices-in-jax>`__.
+
+By default, JAX will preallocate a large chunk of GPU memory on startup. This
+behavior can be controlled using environment variables ``XLA_PYTHON_CLIENT_PREALLOCATE``,
+``XLA_PYTHON_CLIENT_MEM_FRACTION``, and ``XLA_PYTHON_CLIENT_ALLOCATOR``, as described in
+the relevant `section of the JAX docs <https://jax.readthedocs.io/en/latest/gpu_memory_allocation.html>`__.
+
+
+Example Script Training Cache
+=============================
+
+Example scripts that train a model (e.g. those with names ending in
+``_train_foam1.py``, ``_train_foam2.py``, or ``_train_bsds.py``) cache
+the trained model in a directory under ``~/.cache/scico``, and reuse it
+on a subsequent run rather than retraining, including when the script
+is re-executed to regenerate its corresponding notebook via
+``examples/makenotebooks.py``. Setting the environment variable
+``SCICO_ML_RETRAIN=1`` (also accepting ``true`` or ``yes``, case
+insensitive) before running such a script forces a full training run
+regardless of any existing cached model, without affecting that cache,
+e.g.
+
+::
+
+   SCICO_ML_RETRAIN=1 python denoise_dncnn_train_bsds.py
 
 
 Random Number Generation
@@ -111,13 +141,26 @@ via interfaces to the `bm3d <https://pypi.org/project/bm3d/>`__ and
 when the full benefits of JAX-based code are required.
 
 
-Tomographic Projectors
-----------------------
+Tomographic Projectors/Radon Transforms
+---------------------------------------
 
-The :class:`.radon_svmbir.TomographicProjector` class is implemented
+Note that the tomographic projections that are frequently referred
+to as Radon transforms are referred to as X-ray transforms in SCICO.
+While the Radon transform is far more well-known than the X-ray
+transform, which is the same as the Radon transform for projections
+in two dimensions, these two transform differ in higher numbers of
+dimensions, and it is the X-ray transform that is the appropriate
+mathematical model for beam attenuation based imaging in three or
+more dimensions.
+
+SCICO includes three different implementations of X-ray transforms.
+Of these, :class:`.linop.XRayTransform` is an integral component of
+SCICO, while the other two depend on external packages.
+The :class:`.xray.svmbir.XRayTransform` class is implemented
 via an interface to the `svmbir
 <https://svmbir.readthedocs.io/en/latest/>`__ package. The
-:class:`.radon_astra.TomographicProjector` class is implemented via an
+:class:`.xray.astra.XRayTransform2D` and
+:class:`.xray.astra.XRayTransform3D` classes are implemented via an
 interface to the `ASTRA toolbox
 <https://www.astra-toolbox.com/>`__. This toolbox does provide some
 GPU acceleration support, but efficiency is expected to be lower than
@@ -174,17 +217,17 @@ Non-differentiable Functionals
 :func:`scico.grad` can be applied to any function, but has undefined
 behavior for non-differentiable functions. For non-differerentiable
 functions, :func:`scico.grad` may or may not return a valid
-subgradient. As an example, ``scico.grad(snp.abs)(0.) = 0``, which is
-a valid subgradient. However, ``scico.grad(snp.linalg.norm)([0., 0.])
-= [nan, nan]``.
+subgradient. As an example, :code:`scico.grad(snp.abs)(0.)` returns ``0``,
+which is a valid subgradient. However, :code:`scico.grad(snp.linalg.norm)([0., 0.])`
+returns :code:`[nan, nan]`.
 
 Differentiable functions that are written as the composition of a
 differentiable and non-differentiable function should be avoided. As
-an example, :math:`f(x) = \norm{x}_2^2` can be implemented in as ``f =
-lambda x: snp.linalg.norm(x)**2``. This involves first calculating the
+an example, :math:`f(x) = \norm{x}_2^2` can be implemented in as :code:`f =
+lambda x: snp.linalg.norm(x)**2`. This involves first calculating the
 non-squared :math:`\ell_2` norm, then squaring it. The un-squared
 :math:`\ell_2` norm is not differentiable at zero. When evaluating
-the gradient of ``f`` at 0, :func:`scico.grad` returns :data:`~numpy.NaN`:
+the gradient of `f` at 0, :func:`scico.grad` returns :data:`~numpy.NaN`:
 
 ::
 
@@ -195,7 +238,7 @@ the gradient of ``f`` at 0, :func:`scico.grad` returns :data:`~numpy.NaN`:
    Array([nan, nan], dtype=float32)
 
 This can be fixed (assuming real-valued arrays only) by defining the
-squared :math:`\ell_2` norm directly as ``g = lambda x: snp.sum(x**2)``.
+squared :math:`\ell_2` norm directly as :code:`g = lambda x: snp.sum(x**2)`.
 The gradient will work as expected:
 
 ::
@@ -246,7 +289,7 @@ to GPU. Consider this toy example on a system with a GPU present:
    z = y + x                 # x must be transfered to GPU again
 
 
-The unnecessary transfer can be avoided by first converting ``A`` and ``x`` to
+The unnecessary transfer can be avoided by first converting `A` and `x` to
 JAX arrays:
 
 ::

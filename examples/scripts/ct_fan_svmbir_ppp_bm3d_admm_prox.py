@@ -26,20 +26,19 @@ We solve the problem in two different ways:
 
 import numpy as np
 
-import jax
-
+import komplot as kplt
 import matplotlib.pyplot as plt
 import svmbir
 from matplotlib.ticker import MaxNLocator
-from xdesign import Foam, discrete_phantom
 
 import scico.numpy as snp
-from scico import metric, plot
+from scico import metric
 from scico.functional import BM3D
 from scico.linop import Diagonal, Identity
-from scico.linop.radon_svmbir import SVMBIRExtendedLoss, TomographicProjector
+from scico.linop.xray.svmbir import SVMBIRExtendedLoss, XRayTransform
 from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
+from scico.xdesign import Foam, discrete_phantom
 
 """
 Generate a ground truth image.
@@ -48,7 +47,9 @@ N = 256  # image size
 density = 0.025  # attenuation density of the image
 np.random.seed(1234)
 pad_len = 5
-x_gt = discrete_phantom(Foam(size_range=[0.05, 0.02], gap=0.02, porosity=0.3), size=N - 2 * pad_len)
+x_gt = discrete_phantom(
+    Foam(size_range=[0.075, 0.005], gap=2e-3, porosity=1.0), size=N - 2 * pad_len
+)
 x_gt = x_gt / np.max(x_gt) * density
 x_gt = np.pad(x_gt, pad_len)
 x_gt[x_gt < 0] = 0
@@ -67,7 +68,7 @@ angles = snp.linspace(0, 2 * snp.pi, num_angles, endpoint=False, dtype=snp.float
 
 dist_source_detector = 1500.0
 magnification = 1.2
-A_fan = TomographicProjector(
+A_fan = XRayTransform(
     x_gt.shape,
     angles,
     num_channels,
@@ -75,7 +76,7 @@ A_fan = TomographicProjector(
     dist_source_detector=dist_source_detector,
     magnification=magnification,
 )
-A_parallel = TomographicProjector(
+A_parallel = XRayTransform(
     x_gt.shape,
     angles,
     num_channels,
@@ -137,10 +138,12 @@ x_mrf_parallel = svmbir.recon(
 
 
 """
-Push arrays to device.
+Convert numpy arrays to jax arrays.
 """
-y_fan, x0_fan, weights_fan = jax.device_put([y_fan, x_mrf_fan, weights_fan])
-x0_parallel = jax.device_put(x_mrf_parallel)
+y_fan = snp.array(y_fan)
+x0_fan = snp.array(x_mrf_fan)
+weights_fan = snp.array(weights_fan)
+x0_parallel = snp.array(x_mrf_parallel)
 
 
 """
@@ -179,7 +182,7 @@ solver_extloss_fan = MultiBlockADMM(
     x0=x0_fan,
     maxiter=20,
     subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 100}),
-    itstat_options={"display": True},
+    itstat_options={"display": True, "period": 5},
 )
 solver_extloss_parallel = MultiBlockADMM(
     f=None,
@@ -189,7 +192,7 @@ solver_extloss_parallel = MultiBlockADMM(
     x0=x0_parallel,
     maxiter=20,
     subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 100}),
-    itstat_options={"display": True},
+    itstat_options={"display": True, "period": 5},
 )
 
 
@@ -210,47 +213,49 @@ Show the recovered images. The parallel beam reconstruction is poor because
 the parallel beam is a poor approximation of the specific fan beam geometry
 used here.
 """
-norm = plot.matplotlib.colors.Normalize(vmin=-0.1 * density, vmax=1.2 * density)
+norm = kplt.colors.Normalize(vmin=-0.1 * density, vmax=1.2 * density)
 
-fig, ax = plt.subplots(1, 3, figsize=(20, 7))
-plot.imview(img=x_gt, title="Ground Truth Image", cbar=True, fig=fig, ax=ax[0], norm=norm)
-plot.imview(
-    img=x_mrf_parallel,
+fig, ax = plt.subplots(1, 3, sharex=True, sharey=True, figsize=(20, 7))
+kplt.imview(x_gt, title="Ground Truth Image", cmap="Blues", show_cbar=True, ax=ax[0], norm=norm)
+kplt.imview(
+    x_mrf_parallel,
     title=f"Parallel-beam MRF (PSNR: {metric.psnr(x_gt, x_mrf_parallel):.2f} dB)",
-    cbar=True,
-    fig=fig,
+    cmap="Blues",
+    show_cbar=True,
     ax=ax[1],
     norm=norm,
 )
-plot.imview(
-    img=x_extloss_parallel,
+kplt.imview(
+    x_extloss_parallel,
     title=f"Parallel-beam Extended Loss (PSNR: {metric.psnr(x_gt, x_extloss_parallel):.2f} dB)",
-    cbar=True,
-    fig=fig,
+    cmap="Blues",
+    show_cbar=True,
     ax=ax[2],
     norm=norm,
 )
+fig.tight_layout()
 fig.show()
 
 
-fig, ax = plt.subplots(1, 3, figsize=(20, 7))
-plot.imview(img=x_gt, title="Ground Truth Image", cbar=True, fig=fig, ax=ax[0], norm=norm)
-plot.imview(
-    img=x_mrf_fan,
+fig, ax = plt.subplots(1, 3, sharex=True, sharey=True, figsize=(20, 7))
+kplt.imview(x_gt, title="Ground Truth Image", cmap="Blues", show_cbar=True, ax=ax[0], norm=norm)
+kplt.imview(
+    x_mrf_fan,
     title=f"Fan-beam MRF (PSNR: {metric.psnr(x_gt, x_mrf_fan):.2f} dB)",
-    cbar=True,
-    fig=fig,
+    cmap="Blues",
+    show_cbar=True,
     ax=ax[1],
     norm=norm,
 )
-plot.imview(
-    img=x_extloss_fan,
+kplt.imview(
+    x_extloss_fan,
     title=f"Fan-beam Extended Loss (PSNR: {metric.psnr(x_gt, x_extloss_fan):.2f} dB)",
-    cbar=True,
-    fig=fig,
+    cmap="Blues",
+    show_cbar=True,
     ax=ax[2],
     norm=norm,
 )
+fig.tight_layout()
 fig.show()
 
 
@@ -258,27 +263,25 @@ fig.show()
 Plot convergence statistics.
 """
 fig, ax = plt.subplots(1, 2, figsize=(15, 6))
-plot.plot(
-    snp.vstack((hist_extloss_parallel.Prml_Rsdl, hist_extloss_parallel.Dual_Rsdl)).T,
-    ptyp="semilogy",
+kplt.plot(
+    snp.array((hist_extloss_parallel.Prml_Rsdl, hist_extloss_parallel.Dual_Rsdl)).T,
+    ylog=True,
     title="Residuals for parallel-beam reconstruction",
-    xlbl="Iteration",
-    lgnd=("Primal", "Dual"),
-    fig=fig,
+    xlabel="Iteration",
+    legend=("Primal", "Dual"),
     ax=ax[0],
 )
-ax[0].set_ylim([5e-3, 1e0])
+ax[0].set_ylim([1e-1, 1e1])
 ax[0].xaxis.set_major_locator(MaxNLocator(integer=True))
-plot.plot(
-    snp.vstack((hist_extloss_fan.Prml_Rsdl, hist_extloss_fan.Dual_Rsdl)).T,
-    ptyp="semilogy",
+kplt.plot(
+    snp.array((hist_extloss_fan.Prml_Rsdl, hist_extloss_fan.Dual_Rsdl)).T,
+    ylog=True,
     title="Residuals for fan-beam reconstruction",
-    xlbl="Iteration",
-    lgnd=("Primal", "Dual"),
-    fig=fig,
+    xlabel="Iteration",
+    legend=("Primal", "Dual"),
     ax=ax[1],
 )
-ax[1].set_ylim([5e-3, 1e0])
+ax[1].set_ylim([1e-1, 1e1])
 ax[1].xaxis.set_major_locator(MaxNLocator(integer=True))
 fig.show()
 

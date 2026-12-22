@@ -23,13 +23,13 @@ layers.
 
 import numpy as np
 
-import jax
+import komplot as kplt
 
-from xdesign import Foam, discrete_phantom
-
+import scico.numpy as snp
 import scico.random
-from scico import metric, plot
+from scico import metric
 from scico.denoiser import DnCNN
+from scico.xdesign import Foam, discrete_phantom
 
 """
 Create a ground truth image.
@@ -37,7 +37,7 @@ Create a ground truth image.
 np.random.seed(1234)
 N = 512  # image size
 x_gt = discrete_phantom(Foam(size_range=[0.075, 0.0025], gap=1e-3, porosity=1), size=N)
-x_gt = jax.device_put(x_gt)  # convert to jax array, push to GPU
+x_gt = snp.array(x_gt)  # convert to jax array
 
 
 """
@@ -47,7 +47,6 @@ print("  σ   | variant | noisy image PSNR (dB)   | denoised image PSNR (dB)")
 for σ in [0.06, 0.10, 0.20]:
     print("------+---------+-------------------------+-------------------------")
     for variant in ["17L", "17M", "17H", "17N", "6L", "6M", "6H", "6N"]:
-
         # Instantiate a DnCNN.
         denoiser = DnCNN(variant=variant)
 
@@ -74,10 +73,12 @@ for σ in [0.06, 0.10, 0.20]:
 """
 Show reference and denoised images for σ=0.2 and variant=6N.
 """
-fig, ax = plot.subplots(nrows=1, ncols=3, sharex=True, sharey=True, figsize=(21, 7))
-plot.imview(x_gt, title="Reference", fig=fig, ax=ax[0])
-plot.imview(y, title="Noisy image: %.2f (dB)" % metric.psnr(x_gt, y), fig=fig, ax=ax[1])
-plot.imview(x_hat, title="Denoised image: %.2f (dB)" % metric.psnr(x_gt, x_hat), fig=fig, ax=ax[2])
+fig, ax = kplt.subplots(nrows=1, ncols=3, sharex=True, sharey=True, figsize=(21, 7))
+kplt.imview(x_gt, cmap="Blues", title="Reference", ax=ax[0])
+kplt.imview(y, cmap="Blues", title="Noisy image: %.2f (dB)" % metric.psnr(x_gt, y), ax=ax[1])
+kplt.imview(
+    x_hat, cmap="Blues", title="Denoised image: %.2f (dB)" % metric.psnr(x_gt, x_hat), ax=ax[2]
+)
 fig.show()
 
 

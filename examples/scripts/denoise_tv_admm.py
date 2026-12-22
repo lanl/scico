@@ -16,7 +16,7 @@ variation (TV) regularization :cite:`rudin-1992-nonlinear`
   \|_2^2 + \lambda R(\mathbf{x}) \;,$$
 
 where $R$ is either the isotropic or anisotropic TV regularizer.
-In SCICO, switching between these two regularizers is a one-line
+In SCICO, switching between these two regularizers involves a one-line
 change: replacing an
 [L1Norm](../_autosummary/scico.functional.rst#scico.functional.L1Norm)
 with a
@@ -25,15 +25,14 @@ Note that the isotropic version exhibits fewer block-like artifacts on
 edges that are not vertical or horizontal.
 """
 
-import jax
-
-from xdesign import SiemensStar, discrete_phantom
+import komplot as kplt
 
 import scico.numpy as snp
 import scico.random
-from scico import functional, linop, loss, plot
+from scico import functional, linop, loss
 from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
+from scico.xdesign import SiemensStar, discrete_phantom
 
 """
 Create a ground truth image.
@@ -41,7 +40,6 @@ Create a ground truth image.
 N = 256  # image size
 phantom = SiemensStar(16)
 x_gt = snp.pad(discrete_phantom(phantom, N - 16), 8)
-x_gt = jax.device_put(x_gt)  # convert to jax type, push to GPU
 x_gt = x_gt / x_gt.max()
 
 
@@ -82,7 +80,7 @@ print()
 """
 Denoise with anisotropic total variation for comparison.
 """
-# Tune the weight to give the same data fidelty as the isotropic case.
+# Tune the weight to give the same data fidelity as the isotropic case.
 λ_aniso = 1.2e0
 g_aniso = λ_aniso * functional.L1Norm()
 
@@ -113,12 +111,12 @@ for x, name in zip((x_iso, x_aniso), ("Isotropic", "Anisotropic")):
 """
 Plot results.
 """
-plt_args = dict(norm=plot.matplotlib.colors.Normalize(vmin=0, vmax=1.5))
-fig, ax = plot.subplots(nrows=2, ncols=2, sharex=True, sharey=True, figsize=(11, 10))
-plot.imview(x_gt, title="Ground truth", fig=fig, ax=ax[0, 0], **plt_args)
-plot.imview(y, title="Noisy version", fig=fig, ax=ax[0, 1], **plt_args)
-plot.imview(x_iso, title="Isotropic TV denoising", fig=fig, ax=ax[1, 0], **plt_args)
-plot.imview(x_aniso, title="Anisotropic TV denoising", fig=fig, ax=ax[1, 1], **plt_args)
+plt_args = dict(norm=kplt.colors.Normalize(vmin=0, vmax=1.5))
+fig, ax = kplt.subplots(nrows=2, ncols=2, sharex=True, sharey=True, figsize=(11, 10))
+kplt.imview(x_gt, title="Ground truth", ax=ax[0, 0], **plt_args)
+kplt.imview(y, title="Noisy version", ax=ax[0, 1], **plt_args)
+kplt.imview(x_iso, title="Isotropic TV denoising", ax=ax[1, 0], **plt_args)
+kplt.imview(x_aniso, title="Anisotropic TV denoising", ax=ax[1, 1], **plt_args)
 fig.subplots_adjust(left=0.1, right=0.99, top=0.95, bottom=0.05, wspace=0.2, hspace=0.01)
 fig.colorbar(
     ax[0, 0].get_images()[0], ax=ax, location="right", shrink=0.9, pad=0.05, label="Arbitrary Units"
@@ -127,11 +125,11 @@ fig.suptitle("Denoising comparison")
 fig.show()
 
 # zoomed version
-fig, ax = plot.subplots(nrows=2, ncols=2, sharex=True, sharey=True, figsize=(11, 10))
-plot.imview(x_gt, title="Ground truth", fig=fig, ax=ax[0, 0], **plt_args)
-plot.imview(y, title="Noisy version", fig=fig, ax=ax[0, 1], **plt_args)
-plot.imview(x_iso, title="Isotropic TV denoising", fig=fig, ax=ax[1, 0], **plt_args)
-plot.imview(x_aniso, title="Anisotropic TV denoising", fig=fig, ax=ax[1, 1], **plt_args)
+fig, ax = kplt.subplots(nrows=2, ncols=2, sharex=True, sharey=True, figsize=(11, 10))
+kplt.imview(x_gt, title="Ground truth", ax=ax[0, 0], **plt_args)
+kplt.imview(y, title="Noisy version", ax=ax[0, 1], **plt_args)
+kplt.imview(x_iso, title="Isotropic TV denoising", ax=ax[1, 0], **plt_args)
+kplt.imview(x_aniso, title="Anisotropic TV denoising", ax=ax[1, 1], **plt_args)
 ax[0, 0].set_xlim(N // 4, N // 4 + N // 2)
 ax[0, 0].set_ylim(N // 4, N // 4 + N // 2)
 fig.subplots_adjust(left=0.1, right=0.99, top=0.95, bottom=0.05, wspace=0.2, hspace=0.01)

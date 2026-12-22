@@ -62,7 +62,7 @@ trap cleanupexit SIGINT
 
 # Define regex strings.
 re1="s/'maxiter' ?: ?[0-9]+/'maxiter': 2/g; "
-re2="s/^maxiter ?= ?[0-9]+/maxiter = 2/g; "
+re2="s/maxiter ?= ?[0-9]+/maxiter = 2/g; "
 re3="s/^N ?= ?[0-9]+/N = 32/g; "
 re4="s/num_samples= ?[0-9]+/num_samples = 2/g; "
 re5='s/\"cpu\": ?[0-9]+/\"cpu\": 1/g; '
@@ -90,6 +90,10 @@ for f in $SCRIPTPATH/scripts/*.py; do
         printf "%s\n" skipped
         continue
     fi
+    if [ $SKIP_GPU -eq 1 ] && grep -q 'ct_projector_comparison_3d' <<< $f; then
+        printf "%s\n" skipped
+        continue
+    fi
 
     # Create temporary copy of script with all algorithm maxiter values set
     # to small number and final input statements commented out.
@@ -97,7 +101,7 @@ for f in $SCRIPTPATH/scripts/*.py; do
     sed -E -e "$re1$re2$re3$re4$re5$re6$re7$re8" $f > $g
 
     # Run temporary script and print status message.
-    if output=$(timeout 60s python $g 2>&1); then
+    if output=$(timeout 180s python $g 2>&1); then
         printf "%s\n" succeeded
     else
         printf "%s\n" FAILED

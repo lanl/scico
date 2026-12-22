@@ -21,7 +21,7 @@ functionals, :math:`\acute{A}` and :math:`\acute{B}` are linear operators,
 and :math:`\mb{c}` is a constant vector. (For a thorough introduction and
 overview, see :cite:`boyd-2010-distributed`.)
 
-The SCICO ADMM solver, :class:`.ADMM`, solves problems of the form
+The SCICO ADMM solver, :class:`.MultiBlockADMM`, solves problems of the form
 
 .. math::
    \argmin_{\mb{x}} \; f(\mb{x}) + \sum_{i=1}^N g_i(C_i \mb{x}) \;,
@@ -48,7 +48,7 @@ in :eq:`eq:admm_prob`, corresponding to defining
   \mb{c} = \left( \begin{array}{c} 0 \\ 0 \\ 0 \\
               \vdots \end{array} \right) \;.
 
-In :class:`.ADMM`, :math:`f` is a :class:`.Functional`, typically a
+In :class:`.MultiBlockADMM`, :math:`f` is a :class:`.Functional`, typically a
 :class:`.Loss`, corresponding to the forward model of an imaging
 problem, and the :math:`g_i` are :class:`.Functional`, typically
 corresponding to a regularization term or constraint. Each of the

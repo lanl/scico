@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2020-2023 by SCICO Developers
+# Copyright (C) 2020-2025 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -11,14 +11,14 @@
 import warnings
 from copy import copy
 from functools import wraps
-from typing import Callable, Optional, Union
+from typing import Any, Callable, Optional, Union
 
 import jax
 
 import scico.numpy as snp
 from scico import functional, linop, operator
 from scico.numpy import Array, BlockArray
-from scico.numpy.util import ensure_on_device, no_nan_divide
+from scico.numpy.util import no_nan_divide
 from scico.scipy.special import gammaln  # type: ignore
 from scico.solver import cg
 
@@ -67,10 +67,10 @@ class Loss(functional.Functional):
                be defined in a derived class.
             scale: Scaling parameter. Default: 1.0.
         """
-        self.y = ensure_on_device(y)
+        self.y = y
         if A is None:
             # y and x must have same shape
-            A = linop.Identity(input_shape=self.y.shape, input_dtype=self.y.dtype)  # type: ignore
+            A = linop.Identity(input_shape=self.y.shape, input_dtype=self.y.dtype)
         self.A = A
         self.f = f
         self.scale = scale
@@ -88,6 +88,9 @@ class Loss(functional.Functional):
 
         Args:
             x: Point at which to evaluate loss.
+
+        Returns:
+            Result of evaluating the loss at `x`.
         """
         if self.f is None:
             raise NotImplementedError(
@@ -96,7 +99,7 @@ class Loss(functional.Functional):
         return self.scale * self.f(self.A(x) - self.y)
 
     def prox(
-        self, v: Union[Array, BlockArray], lam: float = 1, **kwargs
+        self, v: Union[Array, BlockArray], lam: float = 1, **kwargs: Any
     ) -> Union[Array, BlockArray]:
         r"""Scaled proximal operator of loss function.
 
@@ -110,9 +113,12 @@ class Loss(functional.Functional):
         Args:
             v: Point at which to evaluate prox function.
             lam: Proximal parameter :math:`\lambda`.
-            kwargs: Additional arguments that may be used by derived
+            **kwargs: Additional arguments that may be used by derived
                classes. These include `x0`, an initial guess for the
                minimizer in the defintion of :math:`\mathrm{prox}`.
+
+        Returns:
+            Result of evaluating the scaled proximal operator at `v`.
         """
         if not self.has_prox:
             raise NotImplementedError(
@@ -125,6 +131,11 @@ class Loss(functional.Functional):
     @_loss_mul_div_wrapper
     def __mul__(self, other):
         new_loss = copy(self)
+        # copy(self) copies _grad, which is bound to self, so rebuild it to
+        # bind it to the copy. The set_scale call below also rebuilds it, but
+        # binding it here keeps __mul__ correct independently of whether
+        # set_scale does so.
+        new_loss._set_grad()
         new_loss.set_scale(self.scale * other)
         return new_loss
 
@@ -134,12 +145,19 @@ class Loss(functional.Functional):
     @_loss_mul_div_wrapper
     def __truediv__(self, other):
         new_loss = copy(self)
+        # See the comment in __mul__.
+        new_loss._set_grad()
         new_loss.set_scale(self.scale / other)
         return new_loss
 
-    def set_scale(self, new_scale: float):
-        r"""Update the scale attribute."""
+    def set_scale(self, new_scale: float) -> None:
+        r"""Update the scale attribute.
+
+        The gradient is reconstructed, since it is compiled and would
+        otherwise continue to use the previous scale.
+        """
         self.scale = new_scale
+        self._set_grad()
 
 
 class SquaredL2Loss(Loss):
@@ -166,7 +184,6 @@ class SquaredL2Loss(Loss):
         W: Optional[linop.Diagonal] = None,
         prox_kwargs: Optional[dict] = None,
     ):
-
         r"""
         Args:
             y: Measurement.
@@ -175,17 +192,15 @@ class SquaredL2Loss(Loss):
             W: Weighting diagonal operator. Must be non-negative.
                 If ``None``, defaults to :class:`.Identity`.
         """
-        y = ensure_on_device(y)
-
         self.W: linop.Diagonal
 
         if W is None:
-            self.W = linop.Identity(y.shape)  # type: ignore
+            self.W = linop.Identity(y.shape)
         elif isinstance(W, linop.Diagonal):
-            if snp.all(W.diagonal >= 0):  # type: ignore
+            if snp.all(W.diagonal >= 0):
                 self.W = W
             else:
-                raise ValueError(f"The weights, W.diagonal, must be non-negative.")
+                raise ValueError("The weights, W.diagonal, must be non-negative.")
         else:
             raise TypeError(f"Parameter W must be None or a linop.Diagonal, got {type(W)}.")
 
@@ -203,7 +218,7 @@ class SquaredL2Loss(Loss):
         return self.scale * snp.sum(self.W.diagonal * snp.abs(self.y - self.A(x)) ** 2)
 
     def prox(
-        self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs
+        self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs: Any
     ) -> Union[Array, BlockArray]:
         if not isinstance(self.A, linop.LinearOperator):
             raise NotImplementedError(
@@ -213,18 +228,17 @@ class SquaredL2Loss(Loss):
 
         if isinstance(self.A, linop.Diagonal):
             c = 2.0 * self.scale * lam
-            A = self.A.diagonal
-            W = self.W.diagonal
-            lhs = c * A.conj() * W * self.y + v  # type: ignore
-            ATWA = c * A.conj() * W * A  # type: ignore
+            # The diagonals, not the operators: bound to separate names so that A
+            # and W below retain the operator types they are given there.
+            Ad = self.A.diagonal
+            Wd = self.W.diagonal
+            lhs = c * Ad.conj() * Wd * self.y + v
+            ATWA = c * Ad.conj() * Wd * Ad
             return lhs / (ATWA + 1.0)
 
-        #   prox_{f}(v) = arg min  1/2 || v - x ||_2^2 + λ 𝛼 || A x - y ||^2_W
-        #                    x
-        # solution at:
-        #
-        #   (I + λ 2𝛼 A^T W A) x = v + λ 2𝛼 A^T W y
-        #
+        #   prox_f(v) = arg min  1/2 || v - x ||_2^2 + λ 𝛼 || A x - y ||^2_W
+        #                  x
+        #   with solution: (I + λ 2𝛼 A^T W A) x = v + λ 2𝛼 A^T W y
         W = self.W
         A = self.A
         𝛼 = self.scale
@@ -253,8 +267,8 @@ class SquaredL2Loss(Loss):
             return linop.LinearOperator(
                 input_shape=A.input_shape,
                 output_shape=A.input_shape,
-                eval_fn=lambda x: 2 * self.scale * A.adj(W(A(x))),  # type: ignore
-                adj_fn=lambda x: 2 * self.scale * A.adj(W(A(x))),  # type: ignore
+                eval_fn=lambda x: 2 * self.scale * A.adj(W(A(x))),
+                adj_fn=lambda x: 2 * self.scale * A.adj(W(A(x))),
                 input_dtype=A.input_dtype,
             )
 
@@ -289,7 +303,6 @@ class PoissonLoss(Loss):
                 `self.A` is a :class:`.Identity`.
             scale: Scaling parameter. Default: 0.5.
         """
-        y = ensure_on_device(y)
         super().__init__(y=y, A=A, scale=scale)
 
         #: Constant term, :math:`\ln(y!)`, in Poisson log likehood.
@@ -314,7 +327,7 @@ class SquaredL2AbsLoss(Loss):
     instance of :class:`scico.linop.Diagonal`.
 
     Proximal operator :meth:`prox` is implemented when :math:`A` is an
-    instance of :class:`scico.linop.Identity`. This is not proximal
+    instance of :class:`scico.linop.Identity`. This is not a proximal
     operator according to the strict definition since the loss function
     is non-convex (Sec. 3) :cite:`soulez-2016-proximity`.
     """
@@ -326,7 +339,6 @@ class SquaredL2AbsLoss(Loss):
         scale: float = 0.5,
         W: Optional[linop.Diagonal] = None,
     ):
-
         r"""
         Args:
             y: Measurement.
@@ -335,8 +347,6 @@ class SquaredL2AbsLoss(Loss):
             W: Weighting diagonal operator. Must be non-negative.
                 If ``None``, defaults to :class:`.Identity`.
         """
-        y = ensure_on_device(y)
-
         if W is None:
             self.W: Union[linop.Diagonal, linop.Identity] = linop.Identity(y.shape)
         elif isinstance(W, linop.Diagonal):
@@ -356,10 +366,10 @@ class SquaredL2AbsLoss(Loss):
         return self.scale * snp.sum(self.W.diagonal * snp.abs(self.y - snp.abs(self.A(x))) ** 2)
 
     def prox(
-        self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs
+        self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs: Any
     ) -> Union[Array, BlockArray]:
         if not self.has_prox:
-            raise NotImplementedError(f"Method prox is not implemented.")
+            raise NotImplementedError("Method prox is not implemented.")
 
         𝛼 = lam * 2.0 * self.scale * self.W.diagonal
         y = self.y
@@ -373,7 +383,7 @@ def _cbrt(x: Union[Array, BlockArray]) -> Union[Array, BlockArray]:
     """Compute the cube root of the argument.
 
     The two standard options for computing the cube root of an array are
-    :func:`numpy.cbrt`, or raising to the power of (1/3), i.e. `x ** (1/3)`.
+    :func:`numpy.cbrt`, or raising to the power of (1/3), i.e. :code:`x ** (1/3)`.
     The former cannot be used for complex values, and the latter returns
     a complex root of a negative real value. This functions can be used
     for both real and complex values, and returns the real root of
@@ -394,7 +404,7 @@ def _check_root(
     p: Union[Array, BlockArray],
     q: Union[Array, BlockArray],
     tol: float = 1e-4,
-):
+) -> None:
     """Check the precision of a cubic equation solution.
 
     Check the precision of an array of depressed cubic equation solutions,
@@ -521,7 +531,7 @@ class SquaredL2SquaredAbsLoss(Loss):
     instance of :class:`scico.linop.Diagonal`.
 
     Proximal operator :meth:`prox` is implemented when :math:`A` is an
-    instance of :class:`scico.linop.Identity`. This is not proximal
+    instance of :class:`scico.linop.Identity`. This is not a proximal
     operator according to the strict definition since the loss function
     is non-convex (Sec. 3) :cite:`soulez-2016-proximity`.
     """
@@ -533,7 +543,6 @@ class SquaredL2SquaredAbsLoss(Loss):
         scale: float = 0.5,
         W: Optional[linop.Diagonal] = None,
     ):
-
         r"""
         Args:
             y: Measurement.
@@ -542,8 +551,6 @@ class SquaredL2SquaredAbsLoss(Loss):
             W: Weighting diagonal operator. Must be non-negative.
                 If ``None``, defaults to :class:`.Identity`.
         """
-        y = ensure_on_device(y)
-
         if W is None:
             self.W: Union[linop.Diagonal, linop.Identity] = linop.Identity(y.shape)
         elif isinstance(W, linop.Diagonal):
@@ -565,10 +572,10 @@ class SquaredL2SquaredAbsLoss(Loss):
         )
 
     def prox(
-        self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs
+        self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs: Any
     ) -> Union[Array, BlockArray]:
         if not self.has_prox:
-            raise NotImplementedError(f"Method prox is not implemented.")
+            raise NotImplementedError("Method prox is not implemented.")
 
         𝛼 = lam * 4.0 * self.scale * self.W.diagonal
         𝛽 = snp.abs(v)

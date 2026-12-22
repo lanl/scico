@@ -8,8 +8,8 @@ r"""
 TV-Regularized Abel Inversion
 =============================
 
-This example demonstrates a TV-regularized Abel inversion by solving the
-problem
+This example demonstrates a total variation (TV) regularized Abel
+inversion by solving the problem
 
   $$\mathrm{argmin}_{\mathbf{x}} \; (1/2) \| \mathbf{y} - A \mathbf{x}
   \|_2^2 + \lambda \| C \mathbf{x} \|_1 \;,$$
@@ -17,16 +17,17 @@ problem
 where $A$ is the Abel projector (with an implementation based on a
 projector from PyAbel :cite:`pyabel-2022`), $\mathbf{y}$ is the measured
 data, $C$ is a 2D finite difference operator, and $\mathbf{x}$ is the
-desired image.
+solution.
 """
-
 
 import numpy as np
 
+import komplot as kplt
+
 import scico.numpy as snp
-from scico import functional, linop, loss, metric, plot
+from scico import functional, linop, loss, metric
 from scico.examples import create_circular_phantom
-from scico.linop.abel import AbelProjector
+from scico.linop.xray.abel import AbelTransform
 from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 
@@ -40,7 +41,7 @@ x_gt = create_circular_phantom((N, N), [0.4 * N, 0.2 * N, 0.1 * N], [1, 0, 0.5])
 """
 Set up the forward operator and create a test measurement.
 """
-A = AbelProjector(x_gt.shape)
+A = AbelTransform(x_gt.shape)
 y = A @ x_gt
 np.random.seed(12345)
 y = y + np.random.normal(size=y.shape).astype(np.float32)
@@ -57,7 +58,7 @@ Set up the problem to be solved. Anisotropic TV, which gives slightly
 better performance than isotropic TV for this problem, is used here.
 """
 f = loss.SquaredL2Loss(y=y, A=A)
-λ = 2.35e1  # L1 norm regularization parameter
+λ = 2.35e1  # ℓ1 norm regularization parameter
 g = λ * functional.L1Norm()  # Note the use of anisotropic TV
 C = linop.FiniteDifference(input_shape=x_gt.shape)
 
@@ -87,30 +88,27 @@ Run the solver.
 """
 print(f"Solving on {device_info()}\n")
 solver.solve()
-hist = solver.itstat_object.history(transpose=True)
 x_tv = snp.clip(solver.x, 0.0, 1.0)
 
 
 """
 Show results.
 """
-norm = plot.matplotlib.colors.Normalize(vmin=-0.1, vmax=1.2)
-fig, ax = plot.subplots(nrows=2, ncols=2, figsize=(12, 12))
-plot.imview(x_gt, title="Ground Truth", cmap=plot.cm.Blues, fig=fig, ax=ax[0, 0], norm=norm)
-plot.imview(y, title="Measurement", cmap=plot.cm.Blues, fig=fig, ax=ax[0, 1])
-plot.imview(
+norm = kplt.colors.Normalize(vmin=-0.1, vmax=1.2)
+fig, ax = kplt.subplots(nrows=2, ncols=2, figsize=(12, 12))
+kplt.imview(x_gt, title="Ground Truth", cmap=kplt.cm.Blues, ax=ax[0, 0], norm=norm)
+kplt.imview(y, title="Measurement", cmap=kplt.cm.Blues, ax=ax[0, 1])
+kplt.imview(
     x_inv,
     title="Inverse Abel: %.2f (dB)" % metric.psnr(x_gt, x_inv),
-    cmap=plot.cm.Blues,
-    fig=fig,
+    cmap=kplt.cm.Blues,
     ax=ax[1, 0],
     norm=norm,
 )
-plot.imview(
+kplt.imview(
     x_tv,
     title="TV-Regularized Inversion: %.2f (dB)" % metric.psnr(x_gt, x_tv),
-    cmap=plot.cm.Blues,
-    fig=fig,
+    cmap=kplt.cm.Blues,
     ax=ax[1, 1],
     norm=norm,
 )

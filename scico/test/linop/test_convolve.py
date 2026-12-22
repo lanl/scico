@@ -1,22 +1,20 @@
 import operator as op
-import warnings
 
 import numpy as np
 
 import jax
-import jax.numpy as jnp
 import jax.scipy.signal as signal
 
 import pytest
 
 from scico.linop import Convolve, ConvolveByX, LinearOperator
 from scico.random import randn
-from scico.test.linop.test_linop import AbsMatOp, adjoint_test
+from scico.test.helpers import AbsMatOp, adjoint_test
 
 
 class TestConvolve:
     def setup_method(self, method):
-        self.key = jax.random.PRNGKey(12345)
+        self.key = jax.random.key(12345)
 
     @pytest.mark.parametrize("input_dtype", [np.float32, np.complex64])
     @pytest.mark.parametrize("input_shape", [(16,), (16, 24)])
@@ -39,7 +37,6 @@ class TestConvolve:
     @pytest.mark.parametrize("mode", ["full", "valid", "same"])
     @pytest.mark.parametrize("jit", [False, True])
     def test_adjoint(self, input_shape, mode, jit, input_dtype):
-
         ndim = len(input_shape)
         filter_shape = (3, 4)[:ndim]
         x, key = randn(input_shape, dtype=input_dtype, key=self.key)
@@ -53,7 +50,7 @@ class TestConvolve:
 class ConvolveTestObj:
     def __init__(self):
         dtype = np.float32
-        key = jax.random.PRNGKey(12345)
+        key = jax.random.key(12345)
 
         self.psf_A, key = randn((3,), dtype=dtype, key=key)
         self.psf_B, key = randn((3,), dtype=dtype, key=key)
@@ -79,8 +76,17 @@ def testobj(request):
     yield ConvolveTestObj()
 
 
+def test_init(testobj):
+    with pytest.raises(ValueError):
+        A = Convolve(input_shape=(16, 16), h=testobj.psf_A)
+    with pytest.raises(ValueError):
+        A = Convolve(input_shape=(16,), h=testobj.psf_A, mode="invalid")
+    A = Convolve(input_shape=(16,), input_dtype=None, h=testobj.psf_A)
+    assert A.input_dtype == testobj.psf_A.dtype
+
+
 @pytest.mark.parametrize("operator", [op.mul, op.truediv])
-def test_scalar_left(testobj, operator):
+def test_scalar_second(testobj, operator):
     A = operator(testobj.A, testobj.scalar)
     x = testobj.x
     B = Convolve(input_shape=(16,), h=operator(testobj.psf_A, testobj.scalar))
@@ -88,7 +94,7 @@ def test_scalar_left(testobj, operator):
 
 
 @pytest.mark.parametrize("operator", [op.mul, op.truediv])
-def test_scalar_right(testobj, operator):
+def test_scalar_first(testobj, operator):
     if operator == op.truediv:
         pytest.xfail("scalar / LinearOperator is not supported")
     A = operator(testobj.scalar, testobj.A)
@@ -167,20 +173,9 @@ def test_dimension_mismatch(testobj):
         Convolve(input_shape=(16, 16), h=testobj.psf_A)
 
 
-def test_ndarray_h():
-    # Used to restore the warnings after the context is used
-    with warnings.catch_warnings():
-        # Ignores warning raised by ensure_on_device
-        warnings.filterwarnings(action="ignore", category=UserWarning)
-
-        h = np.random.randn(3, 3).astype(np.float32)
-        A = Convolve(input_shape=(16, 16), h=h)
-        assert isinstance(A.h, jnp.ndarray)
-
-
 class TestConvolveByX:
     def setup_method(self, method):
-        self.key = jax.random.PRNGKey(12345)
+        self.key = jax.random.key(12345)
 
     @pytest.mark.parametrize("input_dtype", [np.float32, np.complex64])
     @pytest.mark.parametrize("input_shape", [(16,), (16, 24)])
@@ -204,7 +199,6 @@ class TestConvolveByX:
     @pytest.mark.parametrize("mode", ["full", "valid", "same"])
     @pytest.mark.parametrize("jit", [False, True])
     def test_adjoint(self, input_shape, mode, jit, input_dtype):
-
         ndim = len(input_shape)
         x_shape = (3, 4)[:ndim]
         x, key = randn(input_shape, dtype=input_dtype, key=self.key)
@@ -218,7 +212,7 @@ class TestConvolveByX:
 class ConvolveByXTestObj:
     def __init__(self):
         dtype = np.float32
-        key = jax.random.PRNGKey(12345)
+        key = jax.random.key(12345)
 
         self.x_A, key = randn((3,), dtype=dtype, key=key)
         self.x_B, key = randn((3,), dtype=dtype, key=key)
@@ -330,14 +324,3 @@ def test_dimension_mismatch(cbx_testobj):
     with pytest.raises(ValueError):
         # 2-dim input shape, 1-dim xer
         ConvolveByX(input_shape=(16, 16), x=cbx_testobj.x_A)
-
-
-def test_ndarray_x():
-    # Used to restore the warnings after the context is used
-    with warnings.catch_warnings():
-        # Ignores warning raised by ensure_on_device
-        warnings.filterwarnings(action="ignore", category=UserWarning)
-
-        x = np.random.randn(3, 3).astype(np.float32)
-        A = ConvolveByX(input_shape=(16, 16), x=x)
-        assert isinstance(A.x, jnp.ndarray)

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2020-2023 by SCICO Developers
+# Copyright (C) 2020-2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -11,15 +11,12 @@
 # see https://www.python.org/dev/peps/pep-0563/
 from __future__ import annotations
 
-from typing import Optional, Union
-
-import jax
+from typing import Any, Dict, List, Optional, Tuple, Union, cast
 
 import scico.numpy as snp
 from scico.functional import Functional
 from scico.loss import Loss
 from scico.numpy import Array, BlockArray
-from scico.numpy.util import ensure_on_device
 
 from ._common import Optimizer
 from ._pgmaux import (
@@ -31,14 +28,35 @@ from ._pgmaux import (
 
 
 class PGM(Optimizer):
-    r"""Proximal Gradient Method (PGM) base class.
+    r"""Proximal gradient method (PGM) algorithm.
 
-    Minimize a function of the form :math:`f(\mb{x}) + g(\mb{x})`, where
-    :math:`f` and the :math:`g` are instances of :class:`.Functional`.
+    Minimize a functional of the form :math:`f(\mb{x}) + g(\mb{x})`,
+    where :math:`f` and the :math:`g` are instances of
+    :class:`.Functional`. Functional :math:`f` should be differentiable
+    and have a Lipschitz continuous derivative, and functional :math:`g`
+    should have a proximal operator defined.
 
-    Uses helper :class:`StepSize` to provide an estimate of the Lipschitz
-    constant :math:`L` of :math:`f`. The step size :math:`\alpha` is the
-    reciprocal of :math:`L`, i.e.: :math:`\alpha = 1 / L`.
+    The step size :math:`\alpha` of the algorithm is defined in terms of
+    its reciprocal :math:`L`, i.e. :math:`\alpha = 1 / L`. The initial
+    value for this parameter, `L0`, is required to satisfy
+
+    .. math::
+       L_0 \geq K(\nabla f) \;,
+
+    where :math:`K(\nabla f)` denotes the Lipschitz constant of the
+    gradient of :math:`f`. When `f` is an instance of
+    :class:`.SquaredL2Loss` with a :class:`.LinearOperator` `A`,
+
+    .. math::
+       K(\nabla f) = \lambda_{ \mathrm{max} }( A^H A ) = \| A \|_2^2 \;,
+
+    where :math:`\lambda_{\mathrm{max}}(B)` denotes the largest
+    eigenvalue of :math:`B`.
+
+    The evolution of the step size is controlled by auxiliary class
+    :class:`.PGMStepSize` and derived classes. The default
+    :class:`.PGMStepSize` simply sets :math:`L = L_0`, while the derived
+    classes implement a variety of adaptive strategies.
     """
 
     def __init__(
@@ -48,17 +66,19 @@ class PGM(Optimizer):
         L0: float,
         x0: Union[Array, BlockArray],
         step_size: Optional[PGMStepSize] = None,
-        **kwargs,
+        **kwargs: Any,
     ):
         r"""
 
         Args:
-            f: Loss or Functional object with `grad` defined.
-            g: Instance of Functional with defined prox method.
-            L0: Initial estimate of Lipschitz constant of f.
+            f: Instance of :class:`.Loss` or :class:`.Functional` with
+               defined `grad` method.
+            g: Instance of :class:`.Functional` with defined prox method.
+            L0: Initial estimate of Lipschitz constant of gradient of `f`.
             x0: Starting point for :math:`\mb{x}`.
-            step_size: helper :class:`StepSize` to estimate the Lipschitz
-                constant of f.
+            step_size: Instance of an auxiliary class of type
+                :class:`.PGMStepSize` determining the evolution of the
+                algorithm step size.
             **kwargs: Additional optional parameters handled by
                 initializer of base class :class:`.Optimizer`.
         """
@@ -67,7 +87,7 @@ class PGM(Optimizer):
         self.f: Union[Loss, Functional] = f
 
         if g.has_prox is not True:
-            raise ValueError(f"The functional g ({type(g)}) must have a prox method.")
+            raise ValueError(f"Functional 'g' ({type(g)}) must have a prox method.")
 
         #: Functional to minimize; must have prox defined
         self.g: Functional = g
@@ -76,17 +96,25 @@ class PGM(Optimizer):
             step_size = PGMStepSize()
         self.step_size: PGMStepSize = step_size
         self.step_size.internal_init(self)
-        self.L: float = L0  # reciprocal of step size (estimate of Lipschitz constant of f)
+        self.L: float = L0  # reciprocal of step size (estimate of Lipschitz constant of ∇f)
         self.fixed_point_residual = snp.inf
 
-        def x_step(v: Union[Array, BlockArray], L: float) -> Union[Array, BlockArray]:
-            return self.g.prox(v - 1.0 / L * self.f.grad(v), 1.0 / L)
-
-        self.x_step = jax.jit(x_step)
-
-        self.x: Union[Array, BlockArray] = ensure_on_device(x0)  # current estimate of solution
+        self.x: Union[Array, BlockArray] = x0  # current estimate of solution
 
         super().__init__(**kwargs)
+
+    def x_step(self, v: Union[Array, BlockArray], L: float) -> Union[Array, BlockArray]:
+        """Compute update for variable `x`."""
+        return PGM._x_step(self.f, self.g, v, L)
+
+    @staticmethod
+    # Jit temporarily disabled due to issues with sharded arrays
+    # @partial(jax.jit, static_argnums=(0, 1))
+    def _x_step(
+        f: Functional, g: Functional, v: Union[Array, BlockArray], L: float
+    ) -> Union[Array, BlockArray]:
+        """Jit-able static method for computing update for variable `x`."""
+        return g.prox(v - 1.0 / L * f.grad(v), 1.0 / L)
 
     def _working_vars_finite(self) -> bool:
         """Determine where ``NaN`` of ``Inf`` encountered in solve.
@@ -96,18 +124,24 @@ class PGM(Optimizer):
         """
         return snp.all(snp.isfinite(self.x))
 
-    def _objective_evaluatable(self):
+    def _objective_evaluatable(self) -> bool:
         """Determine whether the objective function can be evaluated."""
-        return self.f.has_eval and self.g.has_eval
+        # bool(): Functional.has_eval is declared Optional[bool], being None until a
+        # subclass sets it, so the conjunction below is Optional[bool] while the base
+        # class declares this method as returning bool. The value is only ever used in
+        # a boolean test, so None and False are already equivalent to every caller.
+        return bool(self.f.has_eval and self.g.has_eval)
 
-    def _itstat_extra_fields(self):
+    def _itstat_extra_fields(self) -> Tuple[Dict[str, str], List[str]]:
         """Define linearized ADMM-specific iteration statistics fields."""
         itstat_fields = {"L": "%9.3e", "Residual": "%9.3e"}
         itstat_attrib = ["L", "norm_residual()"]
         return itstat_fields, itstat_attrib
 
-    def minimizer(self):
-        """Return current estimate of the functional mimimizer."""
+    def _state_variable_names(self) -> List[str]:
+        return ["x", "L"]
+
+    def minimizer(self) -> Union[Array, BlockArray]:
         return self.x
 
     def objective(self, x: Optional[Union[Array, BlockArray]] = None) -> float:
@@ -141,7 +175,7 @@ class PGM(Optimizer):
         """
         return self.fixed_point_residual
 
-    def step(self):
+    def step(self) -> None:
         """Take a single PGM step."""
         # Update reciprocal of step size using current solution.
         self.L = self.step_size.update(self.x)
@@ -151,16 +185,14 @@ class PGM(Optimizer):
 
 
 class AcceleratedPGM(PGM):
-    r"""Accelerated Proximal Gradient Method (AcceleratedPGM) base class.
-
-    Minimize a function of the form :math:`f(\mb{x}) + g(\mb{x})`.
+    r"""Accelerated proximal gradient method (APGM) algorithm.
 
     Minimize a function of the form :math:`f(\mb{x}) + g(\mb{x})`, where
     :math:`f` and the :math:`g` are instances of :class:`.Functional`.
     The accelerated form of PGM is also known as FISTA
     :cite:`beck-2009-fast`.
 
-    For documentation on inherited attributes, see :class:`.PGM`.
+    See :class:`.PGM` for more detailed documentation.
     """
 
     def __init__(
@@ -170,26 +202,27 @@ class AcceleratedPGM(PGM):
         L0: float,
         x0: Union[Array, BlockArray],
         step_size: Optional[PGMStepSize] = None,
-        **kwargs,
+        **kwargs: Any,
     ):
         r"""
         Args:
-            f: Loss or Functional object with `grad` defined.
-            g: Instance of Functional with defined prox method.
-            L0: Initial estimate of Lipschitz constant of f.
+            f: Instance of :class:`.Loss` or :class:`.Functional` with
+               defined `grad` method.
+            g: Instance of :class:`.Functional` with defined prox method.
+            L0: Initial estimate of Lipschitz constant of gradient of `f`.
             x0: Starting point for :math:`\mb{x}`.
-            step_size: helper :class:`StepSize` to estimate the Lipschitz
-                constant of f.
+            step_size: Instance of an auxiliary class of type
+                :class:`.PGMStepSize` determining the evolution of the
+                algorithm step size.
             **kwargs: Additional optional parameters handled by
                 initializer of base class :class:`.Optimizer`.
         """
-        x0 = ensure_on_device(x0)
         super().__init__(f=f, g=g, L0=L0, x0=x0, step_size=step_size, **kwargs)
 
         self.v = x0
         self.t = 1.0
 
-    def step(self):
+    def step(self) -> None:
         """Take a single AcceleratedPGM step."""
         x_old = self.x
         # Update reciprocal of step size using current extrapolation.
@@ -200,7 +233,10 @@ class AcceleratedPGM(PGM):
         if isinstance(self.step_size, RobustLineSearchStepSize):
             # Robust line search step size uses a different extrapolation sequence.
             # Update in solution is computed while updating the reciprocal of step size.
-            self.x = self.step_size.Z
+            # RobustLineSearchStepSize.update, called just above, ends by
+            # assigning Z unconditionally, so it is set by here; the attribute is
+            # declared Optional because it is None before the first update.
+            self.x = cast(Union[Array, BlockArray], self.step_size.Z)
             self.fixed_point_residual = snp.linalg.norm(self.x - x_old)
         else:
             self.x = self.x_step(self.v, self.L)
@@ -217,3 +253,7 @@ class AcceleratedPGM(PGM):
         a solver working variable.
         """
         return snp.all(snp.isfinite(self.x)) and snp.all(snp.isfinite(self.v))
+
+    def _state_variable_names(self) -> List[str]:
+        """Get optimizer state variable names."""
+        return ["x", "v", "t", "L"]

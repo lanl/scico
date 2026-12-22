@@ -1,5 +1,9 @@
 /* furo theme customization */
 
+body[data-theme="dark"] figure img {
+  filter: invert(100%);
+}
+
 .sidebar-drawer {
   width: fit-content !important;
 }
@@ -11,7 +15,7 @@
 }
 
 .highlight {
-  background: #f0ffe8;
+  background: #e9efff;
 }
 
 .sidebar-brand-text {
@@ -102,4 +106,16 @@ div.doctest.highlight-default {
 
 [data-theme=light] dl.py.property > dt {
   border-radius: 4px;
+}
+
+
+/* Style for figure captions */
+
+div.figure p.caption span.caption-text,
+figcaption span.caption-text {
+  font-size: var(--font-size--small);
+  margin-left: 5%;
+  margin-right: 5%;
+  display: inline-block;
+  text-align: justify;
 }

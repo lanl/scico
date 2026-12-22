@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2020-2023 by SCICO Developers
+# Copyright (C) 2020-2024 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
 # package.
 
 """Matrix linear operator classes."""
-
 
 # Needed to annotate a class method that returns the encapsulating class;
 # see https://www.python.org/dev/peps/pep-0563/
@@ -18,10 +17,10 @@ from functools import partial, wraps
 import numpy as np
 
 import jax.numpy as jnp
-from jax.dtypes import result_type
-from jax.typing import ArrayLike
 
 import scico.numpy as snp
+from scico.operator._operator import Operator
+from scico.typing import NumpyOrJaxArray
 
 from ._diag import Identity
 from ._linop import LinearOperator
@@ -45,17 +44,17 @@ def _wrap_add_sub_matrix(func, op):
 
             raise ValueError(f"Shapes {a.matrix_shape} and {b.shape} do not match.")
 
-        if isinstance(b, LinearOperator):
-            if a.shape == b.shape:
-                return LinearOperator(
-                    input_shape=a.input_shape,
-                    output_shape=a.output_shape,
-                    eval_fn=lambda x: op(a(x), b(x)),
-                    input_dtype=a.input_dtype,
-                    output_dtype=result_type(a.output_dtype, b.output_dtype),
-                )
+        if isinstance(b, Operator):
+            if a.shape != b.shape:
+                raise ValueError(f"Shapes {a.shape} and {b.shape} do not match.")
 
-            raise ValueError(f"Shapes {a.shape} and {b.shape} do not match.")
+        if isinstance(b, LinearOperator):
+            uwfunc = getattr(LinearOperator, func.__name__)._unwrapped
+            return uwfunc(a, b)
+
+        if isinstance(b, Operator):
+            uwfunc = getattr(Operator, func.__name__)
+            return uwfunc(a, b)
 
         raise TypeError(f"Operation {func.__name__} not defined between {type(a)} and {type(b)}.")
 
@@ -65,7 +64,7 @@ def _wrap_add_sub_matrix(func, op):
 class MatrixOperator(LinearOperator):
     """Linear operator implementing matrix multiplication."""
 
-    def __init__(self, A: ArrayLike, input_cols: int = 0):
+    def __init__(self, A: NumpyOrJaxArray, input_cols: int = 0):
         """
         Args:
             A: Dense array. The action of the created
@@ -77,12 +76,12 @@ class MatrixOperator(LinearOperator):
                 (two-dimensional array), this parameter should specify
                 number of columns in the matrix.
         """
-        self.A: snp.Array  #: Dense array implementing this matrix
+        self.A: NumpyOrJaxArray  #: Dense array implementing this matrix
 
-        # if A is an ndarray, make sure it gets converted to a jax array
+        # Ensure that A is a numpy or jax array.
         if not snp.util.is_arraylike(A):
             raise TypeError(f"Expected numpy or jax array, got {type(A)}.")
-        self.A = jnp.array(A)
+        self.A = A
 
         # Can only do rank-2 arrays
         if A.ndim != 2:
@@ -146,7 +145,7 @@ class MatrixOperator(LinearOperator):
     def __rsub__(self, other):
         return -self + other
 
-    def __neg__(self):
+    def __neg__(self) -> MatrixOperator:
         return MatrixOperator(-self.A)
 
     # Could write another wrapper for mul, truediv, and rtuediv, but there is
@@ -211,7 +210,7 @@ class MatrixOperator(LinearOperator):
         return self.A[key]
 
     @property
-    def T(self):
+    def T(self) -> MatrixOperator:
         """Transpose of this :class:`.MatrixOperator`.
 
         Return a :class:`.MatrixOperator` corresponding to the transpose
@@ -220,7 +219,7 @@ class MatrixOperator(LinearOperator):
         return MatrixOperator(self.A.T)
 
     @property
-    def H(self):
+    def H(self) -> MatrixOperator:
         """Hermitian (conjugate) transpose of this :class:`.MatrixOperator`.
 
         Return a :class:`.MatrixOperator` corresponding to the Hermitian
@@ -228,7 +227,7 @@ class MatrixOperator(LinearOperator):
         """
         return MatrixOperator(self.A.conj().T)
 
-    def conj(self):
+    def conj(self) -> MatrixOperator:
         """Complex conjugate of this :class:`.MatrixOperator`.
 
         Return a :class:`.MatrixOperator` with complex conjugated
@@ -239,16 +238,16 @@ class MatrixOperator(LinearOperator):
     def adj(self, y):
         return self.A.conj().T @ y
 
-    def to_array(self):
+    def to_array(self) -> np.ndarray:
         """Return a :class:`numpy.ndarray` containing `self.A`."""
         return np.array(self.A)
 
     @property
-    def gram_op(self):
+    def gram_op(self) -> MatrixOperator:
         """Gram operator of this :class:`.MatrixOperator`.
 
         Return a new :class:`.LinearOperator` `G` such that
-        `G(x) = A.adj(A(x)))`."""
+        :code:`G(x) = A.adj(A(x))`."""
         return MatrixOperator(A=self.A.conj().T @ self.A)
 
     def norm(self, ord=None, axis=None, keepdims=False):  # pylint: disable=W0622

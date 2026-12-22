@@ -19,7 +19,7 @@ from scico.numpy import Array
 from .state import TrainState
 from .typed_dict import DataSetDict, MetricsDict
 
-KeyArray = Union[Array, jax.random.PRNGKeyArray]
+KeyArray = Union[Array, jax.Array]
 PyTree = Any
 
 
@@ -54,7 +54,7 @@ def train_step(
         Updated parameters and diagnostic statistics.
     """
 
-    def loss_fn(params: PyTree):
+    def loss_fn(params: PyTree) -> Tuple[Array, Tuple[Any, Array]]:
         """Loss function used for training."""
         output, new_model_state = state.apply_fn(
             {

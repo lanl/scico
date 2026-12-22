@@ -8,12 +8,24 @@
 """Data utility functions used by Flax example scripts."""
 
 from .data_preprocessing import PaddedCircularConvolve, build_blur_kernel
-from .examples import load_ct_data, load_foam1_blur_data, load_image_data
+from .examples import (
+    clear_data_cache,
+    data_cache_key,
+    list_data_cache,
+    load_blur_data,
+    load_ct_data,
+    load_image_data,
+    retrain_requested,
+)
 
 __all__ = [
     "load_ct_data",
-    "load_foam1_blur_data",
+    "load_blur_data",
     "load_image_data",
+    "data_cache_key",
+    "list_data_cache",
+    "clear_data_cache",
+    "retrain_requested",
     "PaddedCircularConvolve",
     "build_blur_kernel",
 ]

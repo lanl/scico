@@ -24,19 +24,25 @@ Computed Tomography
 
    examples/ct_abel_tv_admm
    examples/ct_abel_tv_admm_tune
+   examples/ct_symcone_tv_padmm
    examples/ct_astra_noreg_pcg
+   examples/ct_astra_3d_approx_tv_box_apgm
    examples/ct_astra_3d_tv_admm
+   examples/ct_astra_3d_tv_padmm
+   examples/ct_3d_tv_padmm
+   examples/cl_tv_apgm
+   examples/ct_tv_admm
    examples/ct_astra_tv_admm
+   examples/ct_multi_tv_admm
    examples/ct_astra_weighted_tv_admm
    examples/ct_svmbir_tv_multi
    examples/ct_svmbir_ppp_bm3d_admm_cg
    examples/ct_svmbir_ppp_bm3d_admm_prox
-   examples/ct_fan_svmbir_ppp_bm3d_admm_prox
-   examples/ct_astra_modl_train_foam2
-   examples/ct_astra_odp_train_foam2
-   examples/ct_astra_unet_train_foam2
-   examples/ct_projector_comparison
-
+   examples/ct_modl_train_foam2
+   examples/ct_odp_train_foam2
+   examples/ct_unet_train_foam2
+   examples/ct_projector_comparison_2d
+   examples/ct_projector_comparison_3d
 
 Deconvolution
 ^^^^^^^^^^^^^
@@ -49,14 +55,32 @@ Deconvolution
    examples/deconv_tv_padmm
    examples/deconv_tv_admm_tune
    examples/deconv_microscopy_tv_admm
+   examples/deconv_microscopy_tv_admm_shard
    examples/deconv_microscopy_allchn_tv_admm
    examples/deconv_ppp_bm3d_admm
-   examples/deconv_ppp_bm3d_pgm
+   examples/deconv_ppp_bm3d_apgm
    examples/deconv_ppp_dncnn_admm
    examples/deconv_ppp_dncnn_padmm
    examples/deconv_ppp_bm4d_admm
    examples/deconv_modl_train_foam1
    examples/deconv_odp_train_foam1
+
+
+Denoising
+^^^^^^^^^
+
+.. toctree::
+   :maxdepth: 1
+
+   examples/denoise_l1tv_admm
+   examples/denoise_ptv_pdhg
+   examples/denoise_tv_admm
+   examples/denoise_tv_apgm
+   examples/denoise_tv_multi
+   examples/denoise_approx_tv_multi
+   examples/denoise_cplx_tv_nlpadmm
+   examples/denoise_cplx_tv_pdhg
+   examples/denoise_dncnn_universal
 
 
 Sparse Coding
@@ -65,11 +89,12 @@ Sparse Coding
 .. toctree::
    :maxdepth: 1
 
-   examples/sparsecode_admm
+   examples/sparsecode_nn_admm
+   examples/sparsecode_nn_apgm
    examples/sparsecode_conv_admm
    examples/sparsecode_conv_md_admm
-   examples/sparsecode_pgm
-   examples/sparsecode_poisson_pgm
+   examples/sparsecode_apgm
+   examples/sparsecode_poisson_apgm
 
 
 Miscellaneous
@@ -80,16 +105,9 @@ Miscellaneous
 
    examples/demosaic_ppp_bm3d_admm
    examples/superres_ppp_dncnn_admm
-   examples/denoise_l1tv_admm
-   examples/denoise_tv_admm
-   examples/denoise_tv_pgm
-   examples/denoise_tv_multi
-   examples/denoise_cplx_tv_nlpadmm
-   examples/denoise_cplx_tv_pdhg
-   examples/denoise_dncnn_universal
    examples/diffusercam_tv_admm
    examples/video_rpca_admm
-   examples/ct_astra_datagen_foam2
+   examples/ct_datagen_foam2
    examples/deconv_datagen_bsds
    examples/deconv_datagen_foam1
    examples/denoise_datagen_bsds
@@ -109,9 +127,8 @@ Plug and Play Priors
 
    examples/ct_svmbir_ppp_bm3d_admm_cg
    examples/ct_svmbir_ppp_bm3d_admm_prox
-   examples/ct_fan_svmbir_ppp_bm3d_admm_prox
    examples/deconv_ppp_bm3d_admm
-   examples/deconv_ppp_bm3d_pgm
+   examples/deconv_ppp_bm3d_apgm
    examples/deconv_ppp_dncnn_admm
    examples/deconv_ppp_dncnn_padmm
    examples/deconv_ppp_bm4d_admm
@@ -127,8 +144,15 @@ Total Variation
 
    examples/ct_abel_tv_admm
    examples/ct_abel_tv_admm_tune
+   examples/ct_symcone_tv_padmm
+   examples/ct_tv_admm
+   examples/ct_multi_tv_admm
    examples/ct_astra_tv_admm
    examples/ct_astra_3d_tv_admm
+   examples/ct_astra_3d_approx_tv_box_apgm
+   examples/ct_astra_3d_tv_padmm
+   examples/ct_3d_tv_padmm
+   examples/cl_tv_apgm
    examples/ct_astra_weighted_tv_admm
    examples/ct_svmbir_tv_multi
    examples/deconv_circ_tv_admm
@@ -136,11 +160,14 @@ Total Variation
    examples/deconv_tv_admm_tune
    examples/deconv_tv_padmm
    examples/deconv_microscopy_tv_admm
+   examples/deconv_microscopy_tv_admm_shard
    examples/deconv_microscopy_allchn_tv_admm
    examples/denoise_l1tv_admm
+   examples/denoise_ptv_pdhg
    examples/denoise_tv_admm
-   examples/denoise_tv_pgm
+   examples/denoise_tv_apgm
    examples/denoise_tv_multi
+   examples/denoise_approx_tv_multi
    examples/denoise_cplx_tv_nlpadmm
    examples/denoise_cplx_tv_pdhg
    examples/diffusercam_tv_admm
@@ -154,11 +181,12 @@ Sparsity
    :maxdepth: 1
 
    examples/diffusercam_tv_admm
-   examples/sparsecode_admm
+   examples/sparsecode_nn_admm
+   examples/sparsecode_nn_apgm
    examples/sparsecode_conv_admm
    examples/sparsecode_conv_md_admm
-   examples/sparsecode_pgm
-   examples/sparsecode_poisson_pgm
+   examples/sparsecode_apgm
+   examples/sparsecode_poisson_apgm
    examples/video_rpca_admm
 
 
@@ -168,10 +196,10 @@ Machine Learning
 .. toctree::
    :maxdepth: 1
 
-   examples/ct_astra_datagen_foam2
-   examples/ct_astra_modl_train_foam2
-   examples/ct_astra_odp_train_foam2
-   examples/ct_astra_unet_train_foam2
+   examples/ct_datagen_foam2
+   examples/ct_modl_train_foam2
+   examples/ct_odp_train_foam2
+   examples/ct_unet_train_foam2
    examples/deconv_datagen_bsds
    examples/deconv_datagen_foam1
    examples/deconv_modl_train_foam1
@@ -195,23 +223,26 @@ ADMM
 
    examples/ct_abel_tv_admm
    examples/ct_abel_tv_admm_tune
+   examples/ct_symcone_tv_padmm
    examples/ct_astra_tv_admm
+   examples/ct_tv_admm
    examples/ct_astra_3d_tv_admm
    examples/ct_astra_weighted_tv_admm
+   examples/ct_multi_tv_admm
    examples/ct_svmbir_tv_multi
    examples/ct_svmbir_ppp_bm3d_admm_cg
    examples/ct_svmbir_ppp_bm3d_admm_prox
-   examples/ct_fan_svmbir_ppp_bm3d_admm_prox
    examples/deconv_circ_tv_admm
    examples/deconv_tv_admm
    examples/deconv_tv_admm_tune
    examples/deconv_microscopy_tv_admm
+   examples/deconv_microscopy_tv_admm_shard
    examples/deconv_microscopy_allchn_tv_admm
    examples/deconv_ppp_bm3d_admm
    examples/deconv_ppp_dncnn_admm
    examples/deconv_ppp_bm4d_admm
    examples/diffusercam_tv_admm
-   examples/sparsecode_admm
+   examples/sparsecode_nn_admm
    examples/sparsecode_conv_admm
    examples/sparsecode_conv_md_admm
    examples/demosaic_ppp_bm3d_admm
@@ -219,6 +250,7 @@ ADMM
    examples/denoise_l1tv_admm
    examples/denoise_tv_admm
    examples/denoise_tv_multi
+   examples/denoise_approx_tv_multi
    examples/video_rpca_admm
 
 
@@ -238,9 +270,10 @@ Proximal ADMM
 .. toctree::
    :maxdepth: 1
 
+   examples/ct_astra_3d_tv_padmm
+   examples/ct_3d_tv_padmm
    examples/deconv_tv_padmm
    examples/denoise_tv_multi
-   examples/denoise_cplx_tv_nlpadmm
    examples/deconv_ppp_dncnn_padmm
 
 
@@ -260,6 +293,7 @@ PDHG
    :maxdepth: 1
 
    examples/ct_svmbir_tv_multi
+   examples/denoise_ptv_pdhg
    examples/denoise_tv_multi
    examples/denoise_cplx_tv_pdhg
 
@@ -270,10 +304,14 @@ PGM
 .. toctree::
    :maxdepth: 1
 
-   examples/deconv_ppp_bm3d_pgm
-   examples/sparsecode_pgm
-   examples/sparsecode_poisson_pgm
-   examples/denoise_tv_pgm
+   examples/ct_astra_3d_approx_tv_box_apgm
+   examples/cl_tv_apgm
+   examples/deconv_ppp_bm3d_apgm
+   examples/sparsecode_apgm
+   examples/sparsecode_nn_apgm
+   examples/sparsecode_poisson_apgm
+   examples/denoise_tv_apgm
+   examples/denoise_approx_tv_multi
 
 
 PCG

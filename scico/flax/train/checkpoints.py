@@ -1,52 +1,86 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2022 by SCICO Developers
+# Copyright (C) 2022-2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
 # package.
 
 """Utilities for checkpointing Flax models."""
-import os
+
+import logging
+from pathlib import Path
 from typing import Union
 
-import jax
-
 try:
-    from tensorflow.io import gfile  # noqa: F401
-except ImportError:
-    have_tf = False
-else:
-    have_tf = True
+    import orbax.checkpoint as ocp
 
-if have_tf:  # Flax checkpoints require tensorflow
-    from flax.training import checkpoints
+    have_orbax = True
+    if not hasattr(ocp, "CheckpointManager") or not hasattr(ocp, "checkpoint_managers"):
+        have_orbax = False
+except ImportError:
+    have_orbax = False
+
+if have_orbax:
+    from orbax.checkpoint.checkpoint_managers import LatestN
+
+    logging.getLogger("absl").addFilter(logging.Filter("could not be identified as a temporary"))
+
+# remove the handler that orbax.checkpoint adds to the root logger.
+# see https://github.com/google/orbax/issues/1951
+for h in logging.root.handlers.copy():
+    h.close()
+    logging.root.removeHandler(h)
 
 from .state import TrainState
+from .typed_dict import ConfigDict
 
 
-# Flax checkpoints
-def checkpoint_restore(state: TrainState, workdir: Union[str, os.PathLike]) -> TrainState:
+def checkpoint_restore(
+    state: TrainState, workdir: Union[str, Path], ok_no_ckpt: bool = False
+) -> TrainState:
     """Load model and optimiser state.
 
-    Note that naming is slightly different to distinguish from Flax
-    functions.
-
     Args:
         state: Flax train state which includes model and optimiser
             parameters.
-        workdir: checkpoint file or directory of checkpoints to restore
+        workdir: Checkpoint file or directory of checkpoints to restore
             from.
+        ok_no_ckpt: Flag to indicate if a checkpoint is expected. If
+            ``False``, an error is generated if a checkpoint is not
+            found.
 
     Returns:
-        Restored `state` updated from checkpoint file, or if no
-        checkpoint files present, returns the passed-in `state`
-        unchanged.
+        A restored Flax train state updated from checkpoint file is
+        returned. If no checkpoint files are present and checkpoints are
+        not strictly expected it returns the passed-in `state` unchanged.
+
+    Raises:
+        FileNotFoundError: If a checkpoint is expected and is not found.
     """
-    return checkpoints.restore_checkpoint(workdir, state)
+    if not have_orbax:
+        raise RuntimeError("Package orbax.checkpoint is required for use of this function.")
+    # Check if workdir is Path or convert to Path
+    workdir_ = workdir
+    if isinstance(workdir_, str):
+        workdir_ = Path(workdir_)
+    if workdir_.exists():
+        with ocp.CheckpointManager(
+            workdir_,
+        ) as mngr:
+            step = mngr.latest_step()
+            if step is not None:
+                restored = mngr.restore(
+                    step, args=ocp.args.Composite(state=ocp.args.StandardRestore(state))
+                )
+                state = restored.state
+    elif not ok_no_ckpt:
+        raise FileNotFoundError("Could not read from checkpoint: " + str(workdir) + ".")
+
+    return state
 
 
-def checkpoint_save(state: TrainState, workdir: Union[str, os.PathLike]):
-    """Store model and optimiser state.
+def checkpoint_save(state: TrainState, config: ConfigDict, workdir: Union[str, Path]) -> None:
+    """Store model, model configuration, and optimiser state.
 
     Note that naming is slightly different to distinguish from Flax
     functions.
@@ -54,10 +88,29 @@ def checkpoint_save(state: TrainState, workdir: Union[str, os.PathLike]):
     Args:
         state: Flax train state which includes model and optimiser
             parameters.
-        workdir: str or pathlib-like path to store checkpoint files in.
+        config: Python dictionary including model train configuration.
+        workdir: Path in which to store checkpoint files.
     """
-    if jax.process_index() == 0:
-        # get train state from first replica
-        state = jax.device_get(jax.tree_util.tree_map(lambda x: x[0], state))
+    if not have_orbax:
+        raise RuntimeError("Package orbax.checkpoint is required for use of this function.")
+    # Check if workdir is Path or convert to Path
+    workdir_ = workdir
+    if isinstance(workdir_, str):
+        workdir_ = Path(workdir_)
+    options = ocp.CheckpointManagerOptions(preservation_policy=LatestN(3), create=True)
+    with ocp.CheckpointManager(
+        workdir_,
+        options=options,
+    ) as mngr:
         step = int(state.step)
-        checkpoints.save_checkpoint(workdir, state, step, keep=3)
+        # Remove non-serializable partial functools in post_lst if it exists
+        config_ = config.copy()
+        if "post_lst" in config_:
+            config_.pop("post_lst", None)  # type: ignore
+        mngr.save(
+            step,
+            args=ocp.args.Composite(
+                state=ocp.args.StandardSave(state),
+                config=ocp.args.JsonSave(config_),
+            ),
+        )

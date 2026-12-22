@@ -14,16 +14,16 @@ parameters for the companion [example script](ct_abel_tv_admm.rst). The
 `ray.tune` class API is used in this example.
 
 This script is hard-coded to run on CPU only to avoid the large number of
-warnings that are emitted when GPU resources are requested but not available,
-and due to the difficulty of supressing these warnings in a way that does
-not force use of the CPU only. To enable GPU usage, comment out the
-`os.environ` statements near the beginning of the script, and change the
-value of the "gpu" entry in the `resources` dict from 0 to 1. Note that
-two environment variables are set to suppress the warnings because
-`JAX_PLATFORMS` was intended to replace `JAX_PLATFORM_NAME` but this change
-has yet to be correctly implemented
+warnings that are emitted when GPU resources are requested but not
+available, and due to the difficulty of suppressing these warnings in a
+way that does not force use of the CPU only. To enable GPU usage, comment
+out the `os.environ` statements near the beginning of the script, and
+change the value of the "gpu" entry in the `resources` dict from 0 to 1.
+Note that two environment variables are set to suppress the warnings
+because `JAX_PLATFORMS` was intended to replace `JAX_PLATFORM_NAME` but
+this change has yet to be correctly implemented
 (see [google/jax#6805](https://github.com/google/jax/issues/6805) and
-[google/jax#10272](https://github.com/google/jax/pull/10272).
+[google/jax#10272](https://github.com/google/jax/pull/10272)).
 """
 
 # isort: off
@@ -34,12 +34,16 @@ os.environ["JAX_PLATFORMS"] = "cpu"
 
 import numpy as np
 
-import jax
+import logging
+import ray
 
+ray.init(logging_level=logging.ERROR)  # need to call init before jax import: ray-project/ray#44087
+
+import komplot as kplt
 import scico.numpy as snp
-from scico import functional, linop, loss, metric, plot
+from scico import functional, linop, loss, metric
 from scico.examples import create_circular_phantom
-from scico.linop.abel import AbelProjector
+from scico.linop.xray.abel import AbelTransform
 from scico.optimize.admm import MultiBlockADMM, LinearSubproblemSolver
 from scico.ray import tune
 
@@ -53,7 +57,7 @@ x_gt = create_circular_phantom((N, N), [0.4 * N, 0.2 * N, 0.1 * N], [1, 0, 0.5])
 """
 Set up the forward operator and create a test measurement.
 """
-A = AbelProjector(x_gt.shape)
+A = AbelTransform(x_gt.shape)
 y = A @ x_gt
 np.random.seed(12345)
 y = y + np.random.normal(size=y.shape).astype(np.float32)
@@ -82,10 +86,10 @@ class Trainable(tune.Trainable):
         this case). The remaining parameters are objects that are passed
         to the evaluation function via the ray object store.
         """
-        # Put main arrays on jax device.
-        self.x_gt, self.x0, self.y = jax.device_put([x_gt, x0, y])
+        # Get arrays passed by tune call.
+        self.x_gt, self.x0, self.y = snp.array(x_gt), snp.array(x0), snp.array(y)
         # Set up problem to be solved.
-        self.A = AbelProjector(self.x_gt.shape)
+        self.A = AbelTransform(self.x_gt.shape)
         self.f = loss.SquaredL2Loss(y=self.y, A=self.A)
         self.C = linop.FiniteDifference(input_shape=self.x_gt.shape)
         self.reset_config(config)
@@ -152,6 +156,7 @@ tuner = tune.Tuner(
     num_iterations=10,  # perform at most 10 steps for each parameter evaluation
 )
 results = tuner.fit()
+ray.shutdown()
 
 
 """
@@ -168,36 +173,37 @@ Plot parameter values visited during parameter search. Marker sizes are
 proportional to number of iterations run at each parameter pair. The best
 point in the parameter space is indicated in red.
 """
-fig = plot.figure(figsize=(8, 8))
+fig, ax = kplt.subplots(figsize=(8, 8))
 trials = results.get_dataframe()
 for t in trials.iloc:
     n = t["training_iteration"]
-    plot.plot(
-        t["config/lambda"],
+    kplt.plot(
         t["config/rho"],
-        ptyp="loglog",
+        t["config/lambda"],
+        xlog=True,
+        ylog=True,
         lw=0,
         ms=(0.5 + 1.5 * n),
         marker="o",
         mfc="blue",
         mec="blue",
-        fig=fig,
+        ax=ax,
     )
-plot.plot(
-    best_config["lambda"],
+kplt.plot(
     best_config["rho"],
-    ptyp="loglog",
+    best_config["lambda"],
+    xlog=True,
+    ylog=True,
     title="Parameter search sampling locations\n(marker size proportional to number of iterations)",
-    xlbl=r"$\rho$",
-    ylbl=r"$\lambda$",
+    xlabel=r"$\rho$",
+    ylabel=r"$\lambda$",
     lw=0,
     ms=5.0,
     marker="o",
     mfc="red",
     mec="red",
-    fig=fig,
+    ax=ax,
 )
-ax = fig.axes[0]
 ax.set_xlim([config["rho"].lower, config["rho"].upper])
 ax.set_ylim([config["lambda"].lower, config["lambda"].upper])
 fig.show()
@@ -213,19 +219,19 @@ in red.
 psnr = [t["psnr"] for t in trials.iloc]
 minpsnr = min(max(psnr), 20.0)
 𝜌, 𝜆, psnr = zip(*filter(lambda x: x[2] >= minpsnr, zip(𝜌, 𝜆, psnr)))
-fig, ax = plot.subplots(figsize=(10, 8))
-sc = ax.scatter(𝜌, 𝜆, c=psnr, cmap=plot.cm.plasma_r)
+fig, ax = kplt.subplots(figsize=(10, 8))
+sc = ax.scatter(𝜌, 𝜆, c=psnr, cmap=kplt.cm.plasma_r)
 fig.colorbar(sc)
-plot.plot(
-    best_config["lambda"],
+kplt.plot(
     best_config["rho"],
-    ptyp="loglog",
+    best_config["lambda"],
+    xlog=True,
+    ylog=True,
     lw=0,
     ms=12.0,
     marker="2",
     mfc="red",
     mec="red",
-    fig=fig,
     ax=ax,
 )
 ax.set_xscale("log")

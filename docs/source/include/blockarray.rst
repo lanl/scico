@@ -5,11 +5,12 @@ BlockArray
 
 .. testsetup::
 
+   >>> import numpy as np
    >>> import scico
+   >>> import scico.random
+   >>> import scico.linop
    >>> import scico.numpy as snp
    >>> from scico.numpy import BlockArray
-   >>> import numpy as np
-   >>> import jax.numpy
 
 The class :class:`.BlockArray` provides a way to combine arrays of
 different shapes into a single object for use with other SCICO classes.
@@ -95,15 +96,15 @@ For lists of the remaining wrapped functions, see
 
 Note that:
 
-* Both :func:`scico.numpy.ravel` and :meth:`.BlockArray.ravel` return a
-  :class:`.BlockArray` with ravelled blocks rather than the concatenation
-  of these blocks as a single array.
 * The functional and method versions of the "same" function differ in their
   behavior, with the method version only applying the reduction within each
   block, and the function version applying the reduction across all blocks.
   For example, :func:`scico.numpy.sum` applied to a :class:`.BlockArray` with
   two blocks returns a scalar value, while :meth:`.BlockArray.sum` returns a
   :class:`.BlockArray` two scalar blocks.
+* For example, :func:`scico.numpy.ravel` returns a fully flattened, single
+  :class:`jax.Array`, while :meth:`.BlockArray.ravel` returns a
+  :class:`.BlockArray` with ravelled blocks.
 
 
 Motivating Example
@@ -181,7 +182,7 @@ Indexing
 :class:`.BlockArray` indexing works just like indexing a list.
 
 
-Multiplication Between BlockArray and LinearOperator
+Multiplication between BlockArray and LinearOperator
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 The :class:`.Operator` and :class:`.LinearOperator` classes are designed

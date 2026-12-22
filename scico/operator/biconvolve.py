@@ -7,7 +7,6 @@
 
 """Biconvolution operator."""
 
-
 # Needed to annotate a class method that returns the encapsulating class;
 # see https://www.python.org/dev/peps/pep-0563/
 from __future__ import annotations
@@ -34,7 +33,7 @@ class BiConvolve(Operator):
     the second.
 
     If `A` is a :class:`.BiConvolve` operator, then
-    `A(snp.blockarray([x, h]))` equals `jax.scipy.signal.convolve(x, h)`.
+    :code:`A(snp.blockarray([x, h]))` equals :code:`jax.scipy.signal.convolve(x, h)`.
 
     """
 
@@ -48,7 +47,7 @@ class BiConvolve(Operator):
         r"""
         Args:
             input_shape: Shape of input :class:`.BlockArray`. Must
-                correspond to a :class:`.`BlockArray` with two blocks of
+                correspond to a :class:`.BlockArray` with two blocks of
                 equal ndims.
             input_dtype: `dtype` for input argument. Defaults to
                 :attr:`~numpy.float32`.
@@ -63,7 +62,9 @@ class BiConvolve(Operator):
         if not is_nested(input_shape):
             raise ValueError("A BlockShape is expected; got {input_shape}.")
         if len(input_shape) != 2:
-            raise ValueError(f"input_shape must have two blocks; got {len(input_shape)}.")
+            raise ValueError(
+                f"Argument 'input_shape' must have two blocks; got {len(input_shape)}."
+            )
         if len(input_shape[0]) != len(input_shape[1]):
             raise ValueError(
                 f"Both input blocks must have same number of dimensions; got "
@@ -80,14 +81,19 @@ class BiConvolve(Operator):
     def _eval(self, x: BlockArray) -> Array:
         return convolve(x[0], x[1], mode=self.mode)
 
-    def freeze(self, argnum: int, val: Array) -> scico.linop.LinearOperator:
+    # A BiConvolve operates on a BlockArray of two arrays, so the value a frozen
+    # block is fixed to is necessarily an Array, narrowing the Union[Array,
+    # BlockArray] declared by Operator.freeze.
+    def freeze(  # type: ignore[override]
+        self, argnum: int, val: Array
+    ) -> scico.linop.LinearOperator:
         """Freeze the `argnum` parameter.
 
         Return a new :class:`.LinearOperator` with block argument
         `argnum` fixed to value `val`.
 
-        If `argnum == 0`, a :class:`.ConvolveByX` object is returned.
-        If `argnum == 1`, a :class:`.Convolve` object is returned.
+        If :code:`argnum == 0`, a :class:`.ConvolveByX` object is returned.
+        If :code:`argnum == 1`, a :class:`.Convolve` object is returned.
 
         Args:
             argnum: Index of block to freeze. Must be 0 or 1.
@@ -110,4 +116,4 @@ class BiConvolve(Operator):
                 output_shape=self.output_shape,
                 mode=self.mode,
             )
-        raise ValueError(f"Parameter argnum must be 0 or 1; got {argnum}.")
+        raise ValueError(f"Argument 'argnum' must be 0 or 1; got {argnum}.")

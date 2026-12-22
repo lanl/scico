@@ -6,18 +6,12 @@ import numpy as np
 import jax.numpy as jnp
 from jax import lax
 
-import pytest
-
 from scico import flax as sflax
 from scico import random
 from scico.flax.examples import PaddedCircularConvolve, build_blur_kernel
-from scico.flax.examples.data_generation import have_astra
 from scico.flax.train.traversals import clip_positive, clip_range, construct_traversal
 from scico.linop import CircularConvolve, Identity
-
-if have_astra:
-    from scico.linop.radon_astra import TomographicProjector
-
+from scico.linop.xray import XRayTransform2D
 
 os.environ["XLA_FLAGS"] = "--xla_force_host_platform_device_count=8"
 
@@ -96,8 +90,63 @@ class TestSet:
         assert y.dtype == mny.dtype
         assert y.shape == mny.shape
 
+    def test_train_odpdcnv_default(self):
+        xt, key = random.randn((10, self.N, self.N, self.chn), seed=4444)
 
-@pytest.mark.skipif(not have_astra, reason="astra package not installed")
+        blur_shape = (7, 7)
+        blur_sigma = 3.3
+        kernel = build_blur_kernel(blur_shape, blur_sigma)
+
+        ishape = (self.N, self.N)
+        opBlur = CircularConvolve(h=kernel, input_shape=ishape)
+
+        model = sflax.ODPNet(
+            operator=opBlur,
+            depth=self.depth,
+            channels=self.chn,
+            num_filters=self.num_filters,
+            block_depth=self.block_depth,
+            odp_block=sflax.inverse.ODPProxDcnvBlock,
+        )
+
+        train_conf: sflax.ConfigDict = {
+            "seed": 0,
+            "opt_type": "ADAM",
+            "batch_size": 8,
+            "num_epochs": 2,
+            "base_learning_rate": 1e-3,
+            "warmup_epochs": 0,
+            "num_train_steps": -1,
+            "steps_per_eval": -1,
+            "steps_per_epoch": 1,
+            "log_every_steps": 1000,
+        }
+
+        a_f = lambda v: jnp.atleast_3d(opBlur(v.reshape(opBlur.input_shape)))
+        y = lax.map(a_f, xt)
+
+        train_ds = {"image": y, "label": xt}
+        test_ds = {"image": y, "label": xt}
+
+        try:
+            alphatrav = construct_traversal("alpha")
+            alphapos = partial(clip_positive, traversal=alphatrav, minval=1e-3)
+            train_conf["post_lst"] = [alphapos]
+            trainer = sflax.BasicFlaxTrainer(
+                train_conf,
+                model,
+                train_ds,
+                test_ds,
+            )
+            modvar, _ = trainer.train()
+        except Exception as e:
+            print(e)
+            assert 0
+        else:
+            alphaval = np.array([alpha for alpha in alphatrav.iterate(modvar["params"])])
+            np.testing.assert_array_less(1e-2 * np.ones(alphaval.shape), alphaval)
+
+
 class TestCT:
     def setup_method(self, method):
         self.N = 32  # signal size
@@ -106,12 +155,9 @@ class TestCT:
         xt, key = random.randn((2 * self.bsize, self.N, self.N, self.chn), seed=4321)
 
         self.nproj = 60  # number of projections
-        angles = np.linspace(0, np.pi, self.nproj)  # evenly spaced projection angles
-        self.opCT = TomographicProjector(
-            input_shape=(self.N, self.N),
-            detector_spacing=1,
-            det_count=self.N,
-            angles=angles,
+        angles = np.linspace(0, np.pi, self.nproj, endpoint=False, dtype=np.float32)
+        self.opCT = XRayTransform2D(
+            input_shape=(self.N, self.N), det_count=self.N, angles=angles, dx=0.9999 / np.sqrt(2.0)
         )  # Radon transform operator
         a_f = lambda v: jnp.atleast_3d(self.opCT(v.squeeze()))
         y = lax.map(a_f, xt)

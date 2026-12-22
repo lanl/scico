@@ -1,6 +1,5 @@
 import numpy as np
 
-import jax
 from jax.scipy.linalg import block_diag
 
 import pytest
@@ -15,8 +14,8 @@ class TestSet:
 
     def test_wrap_func_and_grad(self):
         N = 8
-        A = jax.device_put(np.random.randn(N, N))
-        x = jax.device_put(np.random.randn(N))
+        A = snp.array(np.random.randn(N, N))
+        x = snp.array(np.random.randn(N))
 
         f = lambda x: 0.5 * snp.linalg.norm(A @ x) ** 2
 
@@ -117,10 +116,10 @@ class TestSet:
     def test_lstsq_func(self):
         N = 24
         M = 32
-        Ac = jax.device_put(np.random.randn(N, M).astype(np.float32))
+        Ac = snp.array(np.random.randn(N, M).astype(np.float32))
         Am = Ac.dot(Ac.T)
         A = Am.dot
-        x = jax.device_put(np.random.randn(N).astype(np.float32))
+        x = snp.array(np.random.randn(N).astype(np.float32))
         b = Am.dot(x)
         x0 = snp.zeros((N,), dtype=np.float32)
         tol = 1e-6
@@ -134,9 +133,9 @@ class TestSet:
     def test_lstsq_op(self):
         N = 32
         M = 24
-        Ac = jax.device_put(np.random.randn(N, M).astype(np.float32))
+        Ac = snp.array(np.random.randn(N, M).astype(np.float32))
         A = linop.MatrixOperator(Ac)
-        x = jax.device_put(np.random.randn(M).astype(np.float32))
+        x = snp.array(np.random.randn(M).astype(np.float32))
         b = Ac.dot(x)
         tol = 1e-7
         try:
@@ -208,7 +207,7 @@ class TestOptimizeScalar:
 def test_minimize_vector(dtype, method):
     B, M, N = (4, 3, 2)
 
-    # Models a 12x8 block-diagonal matrix with 4x3 blocks
+    # model a 12x8 block-diagonal matrix with 3x2 blocks
     A, key = random.randn((B, M, N), dtype=dtype)
     x, key = random.randn((B, N), dtype=dtype, key=key)
     y = snp.sum(A * x[:, None], axis=2)  # contract along the N axis
@@ -225,23 +224,26 @@ def test_minimize_vector(dtype, method):
     assert out.x.shape == x.shape
     np.testing.assert_allclose(out.x.ravel(), expected, rtol=5e-4)
 
-    # Check if minimize returns the object to the proper device
-    devices = jax.devices()
 
-    # For default device:
-    x0 = jax.device_put(snp.zeros_like(x), devices[0])
-    out = solver.minimize(f, x0=x0, method=method)
-    assert out.x.device() == devices[0]
-    assert out.x.shape == x0.shape
-    np.testing.assert_allclose(out.x.ravel(), expected, rtol=5e-4)
+@pytest.mark.parametrize("dtype", [snp.float32])
+@pytest.mark.parametrize("method", ["CG"])
+def test_minimize_blockarray(dtype, method):
+    # model a 6x8 block-diagonal matrix with 3x4 blocks
+    A, key = random.randn(((3, 4), (3, 4)), dtype=dtype)
+    x, key = random.randn(((4,), (4,)), dtype=dtype, key=key)
+    y = A @ x
 
-    # If more than one device is present:
-    if len(devices) > 1:
-        x0 = jax.device_put(snp.zeros_like(x), devices[1])
-        out = solver.minimize(f, x0=x0, method=method)
-        assert out.x.device() == devices[1]
-        assert out.x.shape == x0.shape
-        np.testing.assert_allclose(out.x.ravel(), expected, rtol=5e-4)
+    # result by directly inverting the dense matrix
+    A_mat = block_diag(*A)
+    expected = snp.linalg.pinv(A_mat) @ y.stack(axis=0).ravel()
+
+    def f(x):
+        return 0.5 * snp.linalg.norm(y - A @ x) ** 2
+
+    out = solver.minimize(f, x0=snp.zeros_like(x), method=method)
+
+    assert out.x.shape == x.shape
+    np.testing.assert_allclose(solver._ravel(out.x), expected, rtol=5e-4)
 
 
 def test_split_join_array():

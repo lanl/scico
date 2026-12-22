@@ -16,14 +16,13 @@ using the ADMM Plug-and-Play Priors (PPP) algorithm
 
 import numpy as np
 
-import jax
-
-from xdesign import Foam, discrete_phantom
+import komplot as kplt
 
 import scico.numpy as snp
-from scico import functional, linop, loss, metric, plot, random
+from scico import functional, linop, loss, metric, random
 from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
+from scico.xdesign import Foam, discrete_phantom
 
 """
 Create a ground truth image.
@@ -31,7 +30,7 @@ Create a ground truth image.
 np.random.seed(1234)
 N = 512  # image size
 x_gt = discrete_phantom(Foam(size_range=[0.075, 0.0025], gap=1e-3, porosity=1), size=N)
-x_gt = jax.device_put(x_gt)  # convert to jax array, push to GPU
+x_gt = snp.array(x_gt)  # convert to jax array
 
 
 """
@@ -85,24 +84,26 @@ hist = solver.itstat_object.history(transpose=True)
 """
 Show the recovered image.
 """
-fig, ax = plot.subplots(nrows=1, ncols=3, figsize=(15, 5))
-plot.imview(x_gt, title="Ground truth", fig=fig, ax=ax[0])
+fig, ax = kplt.subplots(nrows=1, ncols=3, sharex=True, sharey=True, figsize=(15, 5))
+kplt.imview(x_gt, cmap="Blues", title="Ground truth", ax=ax[0])
 nc = n // 2
 yc = snp.clip(y[nc:-nc, nc:-nc], 0, 1)
-plot.imview(y, title="Blurred, noisy image: %.2f (dB)" % metric.psnr(x_gt, yc), fig=fig, ax=ax[1])
-plot.imview(x, title="Deconvolved image: %.2f (dB)" % metric.psnr(x_gt, x), fig=fig, ax=ax[2])
+kplt.imview(
+    y, cmap="Blues", title="Blurred, noisy image: %.2f (dB)" % metric.psnr(x_gt, yc), ax=ax[1]
+)
+kplt.imview(x, cmap="Blues", title="Deconvolved image: %.2f (dB)" % metric.psnr(x_gt, x), ax=ax[2])
 fig.show()
 
 
 """
 Plot convergence statistics.
 """
-plot.plot(
-    snp.vstack((hist.Prml_Rsdl, hist.Dual_Rsdl)).T,
-    ptyp="semilogy",
+kplt.plot(
+    snp.array((hist.Prml_Rsdl, hist.Dual_Rsdl)).T,
+    ylog=True,
     title="Residuals",
-    xlbl="Iteration",
-    lgnd=("Primal", "Dual"),
+    xlabel="Iteration",
+    legend=("Primal", "Dual"),
 )
 
 

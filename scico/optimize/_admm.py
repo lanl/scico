@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2020-2023 by SCICO Developers
+# Copyright (C) 2020-2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
@@ -11,22 +11,23 @@
 # see https://www.python.org/dev/peps/pep-0563/
 from __future__ import annotations
 
-from typing import List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import scico.numpy as snp
 from scico.functional import Functional
 from scico.linop import LinearOperator
 from scico.numpy import Array, BlockArray
 from scico.numpy.linalg import norm
-from scico.numpy.util import ensure_on_device
 
 from ._admmaux import (
-    FBlockCircularConvolveSolver,
-    G0BlockCircularConvolveSolver,
     GenericSubproblemSolver,
     LinearSubproblemSolver,
     MatrixSubproblemSolver,
     SubproblemSolver,
+)
+from ._admmauxconv import (
+    FBlockCircularConvolveSolver,
+    G0BlockCircularConvolveSolver,
 )
 from ._common import Optimizer
 
@@ -73,13 +74,13 @@ class MultiBlockADMM(Optimizer):
         f (:class:`.Functional`): Functional :math:`f` (usually a
             :class:`.Loss`)
         g_list (list of :class:`.Functional`): List of :math:`g_i`
-            functionals. Must be same length as :code:`C_list` and
-            :code:`rho_list`.
+            functionals. Must be same length as `C_list` and
+            `rho_list`.
         C_list (list of :class:`.LinearOperator`): List of :math:`C_i`
             operators.
         rho_list (list of scalars): List of :math:`\rho_i` penalty
-            parameters. Must be same length as :code:`C_list` and
-            :code:`g_list`.
+            parameters. Must be same length as `C_list` and
+            `g_list`.
         alpha (float): Relaxation parameter.
         u_list (list of array-like): List of scaled Lagrange multipliers
             :math:`\mb{u}_i` at current iteration.
@@ -101,17 +102,17 @@ class MultiBlockADMM(Optimizer):
         alpha: float = 1.0,
         x0: Optional[Union[Array, BlockArray]] = None,
         subproblem_solver: Optional[SubproblemSolver] = None,
-        **kwargs,
+        **kwargs: Any,
     ):
         r"""Initialize a :class:`MultiBlockADMM` object.
 
         Args:
             f: Functional :math:`f` (usually a loss function).
             g_list: List of :math:`g_i` functionals. Must be same length
-                 as :code:`C_list` and :code:`rho_list`.
+                 as `C_list` and `rho_list`.
             C_list: List of :math:`C_i` operators.
             rho_list: List of :math:`\rho_i` penalty parameters.
-                Must be same length as :code:`C_list` and :code:`g_list`.
+                Must be same length as `C_list` and `g_list`.
             alpha: Relaxation parameter. No relaxation for default 1.0.
             x0: Initial value for :math:`\mb{x}`. If ``None``, defaults
                 to an array of zeros.
@@ -139,10 +140,8 @@ class MultiBlockADMM(Optimizer):
         self.subproblem_solver.internal_init(self)
 
         if x0 is None:
-            input_shape = C_list[0].input_shape
-            dtype = C_list[0].input_dtype
-            x0 = snp.zeros(input_shape, dtype=dtype)
-        self.x = ensure_on_device(x0)
+            x0 = snp.zeros(C_list[0].input_shape, dtype=C_list[0].input_dtype)
+        self.x = x0
         self.z_list, self.z_list_old = self.z_init(self.x)
         self.u_list = self.u_init(self.x)
 
@@ -165,11 +164,15 @@ class MultiBlockADMM(Optimizer):
                 return False
         return True
 
-    def _objective_evaluatable(self):
+    def _objective_evaluatable(self) -> bool:
         """Determine whether the objective function can be evaluated."""
-        return (not self.f or self.f.has_eval) and all([_.has_eval for _ in self.g_list])
+        # bool(): Functional.has_eval is declared Optional[bool], being None until a
+        # subclass sets it, so the conjunction below is Optional[bool] while the base
+        # class declares this method as returning bool. The value is only ever used in
+        # a boolean test, so None and False are already equivalent to every caller.
+        return bool((not self.f or self.f.has_eval) and all([_.has_eval for _ in self.g_list]))
 
-    def _itstat_extra_fields(self):
+    def _itstat_extra_fields(self) -> Tuple[Dict[str, str], List[str]]:
         """Define ADMM-specific iteration statistics fields."""
         itstat_fields = {"Prml Rsdl": "%9.3e", "Dual Rsdl": "%9.3e"}
         itstat_attrib = ["norm_primal_residual()", "norm_dual_residual()"]
@@ -181,7 +184,7 @@ class MultiBlockADMM(Optimizer):
                 ["subproblem_solver.info['nfev']", "subproblem_solver.info['nit']"]
             )
         elif (
-            type(self.subproblem_solver) == LinearSubproblemSolver
+            type(self.subproblem_solver) is LinearSubproblemSolver
             and self.subproblem_solver.cg_function == "scico"
         ):
             itstat_fields.update({"CG It": "%5d", "CG Res": "%9.3e"})
@@ -198,8 +201,14 @@ class MultiBlockADMM(Optimizer):
 
         return itstat_fields, itstat_attrib
 
-    def minimizer(self):
-        """Return current estimate of the functional mimimizer."""
+    def _state_variable_names(self) -> List[str]:
+        # While x is in the most abstract sense not part of the algorithm
+        # state, it does form part of the state in pratice due to its use
+        # as an initializer for iterative solvers for the x step of the
+        # ADMM algorithm.
+        return ["x", "z_list", "z_list_old", "u_list"]
+
+    def minimizer(self) -> Union[Array, BlockArray]:
         return self.x
 
     def objective(
@@ -225,16 +234,16 @@ class MultiBlockADMM(Optimizer):
         Args:
             x: Point at which to evaluate objective function. If ``None``,
                 the objective is  evaluated at the current iterate
-                :code:`self.x`.
+                `self.x`.
             z_list: Point at which to evaluate objective function. If
                 ``None``, the objective is evaluated at the current iterate
-                :code:`self.z_list`.
+                `self.z_list`.
 
         Returns:
             Value of the objective function.
         """
         if (x is None) != (z_list is None):
-            raise ValueError("Both or neither of x and z_list must be supplied.")
+            raise ValueError("Both or neither of arguments 'x' and 'z_list' must be supplied.")
         if x is None:
             x = self.x
             z_list = self.z_list
@@ -258,7 +267,7 @@ class MultiBlockADMM(Optimizer):
         Args:
             x: Point at which to evaluate primal residual. If ``None``,
                 the primal residual is evaluated at the current iterate
-                :code:`self.x`.
+                `self.x`.
 
         Returns:
             Norm of primal residual.
@@ -299,7 +308,7 @@ class MultiBlockADMM(Optimizer):
         .. math::
             \mb{z}_i = C_i \mb{x}^{(0)} \;.
 
-        :code:`z_list` and :code:`z_list_old` are initialized to the same
+        `z_list` and `z_list_old` are initialized to the same
         value.
 
         Args:
@@ -323,10 +332,10 @@ class MultiBlockADMM(Optimizer):
         Args:
             x0: Initial value of :math:`\mb{x}`.
         """
-        u_list = [snp.zeros(Ci.output_shape, dtype=Ci.output_dtype) for Ci in self.C_list]
+        u_list = [snp.zeros(zi.shape, dtype=zi.dtype, device=zi.sharding) for zi in self.z_list]
         return u_list
 
-    def step(self):
+    def step(self) -> None:
         r"""Perform a single ADMM iteration.
 
         The primary variable :math:`\mb{x}` is updated by solving the the

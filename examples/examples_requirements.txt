@@ -1,7 +1,15 @@
-astra-toolbox
+-r ../requirements.txt
+matplotlib
+komplot>=0.0.3
+colorama
 colour_demosaicing
+svmbir>=0.4.0
+astra-toolbox
 xdesign>=0.5.5
-ray[tune]>=2.0.0
+ray[tune,train]>=2.44
 hyperopt
+pydantic
+orbax-checkpoint>=0.5.0
 bm3d>=4.0.0
 bm4d>=4.2.2
+jaxdecomp

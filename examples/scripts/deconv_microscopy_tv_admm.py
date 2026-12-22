@@ -14,7 +14,7 @@ using the [microscopy data](http://bigwww.epfl.ch/deconvolution/bio/)
 provided by the EPFL Biomedical Imaging Group.
 
 The deconvolution problem is solved using class
-[admm.ADMM](../_autosummary/scico.optimize.rst#scico.optimize.ADMM) to
+[admm.MultiBlockADMM](../_autosummary/scico.optimize.rst#scico.optimize.MultiBlockADMM) to
 solve an image deconvolution problem with isotropic total variation (TV)
 regularization
 
@@ -25,23 +25,26 @@ regularization
 where $M$ is a mask operator, $A$ is circular convolution,
 $\mathbf{y}$ is the blurred image, $C$ is a convolutional gradient
 operator, $\iota_{\mathrm{NN}}$ is the indicator function of the
-non-negativity constraint, and $\mathbf{x}$ is the desired image.
+non-negativity constraint, and $\mathbf{x}$ is the deconvolved image.
 """
 
+import komplot as kplt
+
 import scico.numpy as snp
-from scico import functional, linop, loss, plot, util
-from scico.examples import downsample_volume, epfl_deconv_data, tile_volume_slices
+from scico import functional, linop, loss, util
+from scico.data import epfl_deconv_data
+from scico.examples import downsample_volume, tile_volume_slices
 from scico.optimize.admm import CircularConvolveSolver, MultiBlockADMM
 
 """
-Get and preprocess data. We downsample the data for the for purposes of
-the example. Reducing the downsampling rate will make the example slower
-and more memory-intensive. To run this example on a GPU it may be
-necessary to set environment variables
+Get and preprocess data. The data is downsampled to limit the memory
+requirements and run time of the example. Reducing the downsampling rate
+will make the example slower and more memory-intensive. To run this
+example on a GPU it may be necessary to set environment variables
 `XLA_PYTHON_CLIENT_ALLOCATOR=platform` and
 `XLA_PYTHON_CLIENT_PREALLOCATE=false`. If your GPU does not have enough
-memory, you can try setting the environment variable
-`JAX_PLATFORM_NAME=cpu` to run on CPU.
+memory, try setting the environment variable `JAX_PLATFORM_NAME=cpu` to
+run on CPU.
 """
 channel = 0
 downsampling_rate = 2
@@ -52,7 +55,6 @@ psf = downsample_volume(psf, downsampling_rate)
 
 y -= y.min()
 y /= y.max()
-
 psf /= psf.sum()
 
 
@@ -115,31 +117,29 @@ x = x_pad[: y.shape[0], : y.shape[1], : y.shape[2]]
 """
 Show the recovered image.
 """
-fig, ax = plot.subplots(nrows=1, ncols=2, figsize=(14, 7))
-plot.imview(tile_volume_slices(y), title="Blurred measurements", fig=fig, ax=ax[0])
-plot.imview(tile_volume_slices(x), title="Deconvolved image", fig=fig, ax=ax[1])
+fig, ax = kplt.subplots(nrows=1, ncols=2, sharex=True, sharey=True, figsize=(14, 7))
+kplt.imview(tile_volume_slices(y), title="Blurred measurements", ax=ax[0])
+kplt.imview(tile_volume_slices(x), title="Deconvolved image", ax=ax[1])
 fig.show()
 
 
 """
 Plot convergence statistics.
 """
-fig, ax = plot.subplots(nrows=1, ncols=2, figsize=(12, 5))
-plot.plot(
+fig, ax = kplt.subplots(nrows=1, ncols=2, figsize=(12, 5))
+kplt.plot(
     solve_stats.Objective,
     title="Objective function",
-    xlbl="Iteration",
-    ylbl="Functional value",
-    fig=fig,
+    xlabel="Iteration",
+    ylabel="Functional value",
     ax=ax[0],
 )
-plot.plot(
-    snp.vstack((solve_stats.Prml_Rsdl, solve_stats.Dual_Rsdl)).T,
-    ptyp="semilogy",
+kplt.plot(
+    snp.array((solve_stats.Prml_Rsdl, solve_stats.Dual_Rsdl)).T,
+    ylog=True,
     title="Residuals",
-    xlbl="Iteration",
-    lgnd=("Primal", "Dual"),
-    fig=fig,
+    xlabel="Iteration",
+    legend=("Primal", "Dual"),
     ax=ax[1],
 )
 fig.show()
