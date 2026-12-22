@@ -19,6 +19,7 @@ Version 0.0.8   (unreleased)
 • New functional ``functional.BoxIndicator``.
 • New functions supporting computed laminography reconstructions.
 • Module ``scico.plot`` deprecated.
+• Require ``komplot`` version 0.0.5 or later, and update usage examples.
 • New module ``scico.xdesign`` providing access to the phantom generators
   of the ``xdesign`` package, which cannot otherwise be imported with
   ``setuptools`` 82.0.0 or later. The usage examples and

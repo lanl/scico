@@ -26,7 +26,6 @@ This example uses the native scico 3d X-Ray projector, while the
 import numpy as np
 
 import komplot as kplt
-from mpl_toolkits.axes_grid1 import make_axes_locatable
 
 import scico.numpy as snp
 from scico import functional, linop, loss, metric
@@ -134,34 +133,32 @@ print(
 """
 Show the recovered volume.
 """
-fig, ax = kplt.subplots(nrows=1, ncols=2, sharex=True, sharey=True, figsize=(7, 6))
+fig, ax = kplt.subplots(
+    nrows=1, ncols=2, cbar=[False, True], sharex=True, sharey=True, figsize=(7, 6)
+)
 kplt.imview(
     tangle[32],
     title="Ground truth",
     cmap=kplt.cm.viridis,
-    show_cbar=None,
     ax=ax[0],
 )
-kplt.imview(
+imv = kplt.imview(
     tangle_recon[32],
     title="TV Reconstruction\nSNR: %.2f (dB), MAE: %.3f"
     % (metric.snr(tangle, tangle_recon), metric.mae(tangle, tangle_recon)),
     cmap=kplt.cm.viridis,
     ax=ax[1],
 )
-divider = make_axes_locatable(ax[1])
-cax = divider.append_axes("right", size="5%", pad=0.2)
-fig.colorbar(ax[1].get_images()[0], cax=cax, label="arbitrary units")
+imv.cbar_axes.set_ylabel("arbitrary units")
 fig.suptitle("Central slice on $z$ axis (axis 0)")
-fig.tight_layout()
 fig.show()
 
 fig, ax = kplt.subplots(
     nrows=1,
     ncols=2,
+    cbar=[False, True],
     sharex=True,
     sharey=True,
-    gridspec_kw={"width_ratios": [1, 1.08]},
     figsize=(13, 4),
 )
 kplt.imview(
@@ -170,18 +167,15 @@ kplt.imview(
     cmap=kplt.cm.viridis,
     ax=ax[0],
 )
-kplt.imview(
+imv = kplt.imview(
     tangle_recon[:, 128],
     title="TV Reconstruction\nSNR: %.2f (dB), MAE: %.3f"
     % (metric.snr(tangle, tangle_recon), metric.mae(tangle, tangle_recon)),
     cmap=kplt.cm.viridis,
     ax=ax[1],
 )
-divider = make_axes_locatable(ax[1])
-cax = divider.append_axes("right", size="5%", pad=0.2)
-fig.colorbar(ax[1].get_images()[0], ax=ax[1], cax=cax, label="arbitrary units")
+imv.cbar_axes.set_ylabel("arbitrary units")
 fig.suptitle("Central slice on $y$ axis (axis 1)")
-fig.tight_layout()
 fig.show()
 
 input("\nWaiting for input to close figures and exit")
