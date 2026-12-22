@@ -359,8 +359,12 @@ class ConvEncoder(Encoder):
             conv_final=False,
             rngs=rngs,
         )
-        d0 = shape_in[0] // (strides[0] ** len(filters_encoder))
-        d1 = shape_in[1] // (strides[1] ** len(filters_encoder))
+        # Repeated ceiling division, since each circular-padded convolution
+        # rounds each spatial axis up.
+        d0, d1 = shape_in
+        for _ in filters_encoder:
+            d0 = (d0 + strides[0] - 1) // strides[0]
+            d1 = (d1 + strides[1] - 1) // strides[1]
         self.shape_latent = (d0, d1, filters_encoder[-1])
         self.flat_latent = flat_latent
         if flat_latent and dim_latent > 0:
