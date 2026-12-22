@@ -61,6 +61,8 @@ Version 0.0.8   (unreleased)
   environment variable, so that a notebook regenerated from such a
   script includes the training run details rather than silently reusing
   a previous result.
+• Add the equivalent ``retrain`` option to
+  ``flax_nnx.train.BasicFlaxNNXTrainer``.
 • Extensive type annotation additions and corrections, with stricter
   ``mypy`` and ``flake8`` checking in CI, the former now configured in
   ``pyproject.toml``.

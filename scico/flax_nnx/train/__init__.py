@@ -23,6 +23,11 @@ runs the training loop, updating the model in place, and, if logging is
 enabled, returns an :class:`~scico.diagnostics.IterationStats` object
 recording training and evaluation metrics.
 
+When checkpointing is enabled, training resumes from any existing
+checkpoint in the checkpoint directory. Setting the `retrain` entry of
+the hyperparameter dictionary forces training from scratch instead,
+leaving that checkpoint untouched.
+
 Training is data-parallel: each batch is sharded across the local
 devices, and the model and optimizer state are replicated across them.
 The remaining modules in this submodule are implementation details

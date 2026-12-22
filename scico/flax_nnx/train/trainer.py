@@ -17,6 +17,7 @@ import warnings
 warnings.simplefilter(action="ignore", category=FutureWarning)
 
 
+import tempfile
 import time
 from collections.abc import Callable
 from functools import partial
@@ -85,9 +86,16 @@ class BasicFlaxNNXTrainer:
         train_time: Wall-clock duration of the last call to
             :meth:`train`, in seconds.
         checkpointing: Flag indicating whether checkpoints are written.
+        retrain: Flag indicating whether training is forced to start from
+            scratch, ignoring any existing checkpoint in `workdir`.
         checkpoint_every_epochs: Interval, in epochs, at which
             checkpoints are written.
-        workdir: Directory in which checkpoints are stored.
+        workdir: Directory in which checkpoints are stored, as
+            configured.
+        ckpt_workdir: Directory actually used for this run's checkpoint
+            reads and writes. The same as `workdir` except during a
+            forced retraining run, when it is a disposable temporary
+            directory.
         model_sharding: Sharding applied to the model state.
         data_sharding: Sharding applied to each batch.
         dt_iterator_fn: Data iterator used to produce batches.
@@ -209,6 +217,12 @@ class BasicFlaxNNXTrainer:
               directory.
         - **checkpointing**: A flag for checkpointing model state.
               Default: ``False``.
+        - **retrain**: A flag to force training from scratch, ignoring
+              any existing checkpoint in `workdir`. If `checkpointing`
+              is also ``True``, checkpoints are written to a temporary
+              directory instead of `workdir`, which is left untouched,
+              and the temporary directory is removed once training
+              completes. Default: ``False``.
 
         Args:
             config: Hyperparameter configuration.
@@ -235,6 +249,19 @@ class BasicFlaxNNXTrainer:
             self.checkpointing: bool = config["checkpointing"]
         else:
             self.checkpointing = False
+
+        if "retrain" in config:
+            self.retrain: bool = config["retrain"]
+        else:
+            self.retrain = False
+
+        # Directory actually used for this run's checkpoint reads/writes.
+        # Distinct from self.workdir only during a forced retraining run
+        # (see train), so that self.workdir keeps reflecting the configured
+        # directory rather than being silently redirected to a disposable
+        # temporary one.
+        self.ckpt_workdir: str = self.workdir
+        self._retrain_tmpdir: tempfile.TemporaryDirectory | None = None
 
     def configure_training_functions(self, config: ConfigDict) -> None:
         """Construct training functions.
@@ -421,54 +448,78 @@ class BasicFlaxNNXTrainer:
         epochs_offset = 0
         # Handle distributed training using nnx state
         state = nnx.state((self.model, self.optimizer))
-        # Before distributing, try to restore if checkpointing is enabled
-        if self.checkpointing:
+        if self.checkpointing and self.retrain:
+            # Train from scratch without disturbing any existing checkpoint
+            # in self.workdir: write this run's checkpoints to a temporary
+            # directory instead, removed once training completes (see
+            # finally clause below). This also avoids conflicting with the
+            # step numbering of any checkpoint already in self.workdir.
+            # tempfile.TemporaryDirectory is used, rather than
+            # tempfile.mkdtemp plus a manual shutil.rmtree, so that cleanup
+            # removes the directory created here rather than whatever
+            # self.ckpt_workdir happens to refer to at the end of the run,
+            # and so that a failure to do so is not silently ignored.
+            self._retrain_tmpdir = tempfile.TemporaryDirectory(prefix="scico_flax_nnx_retrain_")
+            self.ckpt_workdir = self._retrain_tmpdir.name
+        elif self.checkpointing:
+            # Before distributing, try to restore if checkpointing is enabled
             ok_no_ckpt = True  # It is ok if no checkpoint is found
-            state, step = checkpoint_restore(state, self.workdir, ok_no_ckpt)
+            state, step = checkpoint_restore(state, self.ckpt_workdir, ok_no_ckpt)
             if step is not None:
                 epochs_offset = step - 1  # > 0 if restarting from checkpoint
         epoch = epochs_offset
-        # Distribute state according to model sharding
-        state = jax.device_put(state, self.model_sharding)
-        nnx.update((self.model, self.optimizer), state)
+        try:
+            # Distribute state according to model sharding
+            state = jax.device_put(state, self.model_sharding)
+            nnx.update((self.model, self.optimizer), state)
 
-        # A functional training loop is implemented to reduce Python overhead
-        # Split before training loop
-        graphdef, state = nnx.split((self.model, self.optimizer, self.metrics))
+            # A functional training loop is implemented to reduce Python overhead
+            # Split before training loop
+            graphdef, state = nnx.split((self.model, self.optimizer, self.metrics))
 
-        # Execute training loop and register stats
-        if key is None:
-            key = jax.random.key(self.config["seed"])
-        t0 = time.time()
-        for epoch in range(epochs_offset, self.train_epochs):
-            loss, state, key = self.one_train_epoch_fn(graphdef, state, key)
-            # Update objects after training step
-            nnx.update((self.model, self.optimizer, self.metrics), state)
-            if (epoch + 1) % self.log_every_epochs == 0:
-                key, eval_key = jax.random.split(key)
-                self.metrics = self.update_metrics(epoch + 1, self.metrics, t0, eval_key)
-            if (epoch + 1) % self.checkpoint_every_epochs == 0:
-                self.checkpoint(nnx.state((self.model, self.optimizer)), epoch + 1)
+            # Execute training loop and register stats
+            if key is None:
+                key = jax.random.key(self.config["seed"])
+            t0 = time.time()
+            for epoch in range(epochs_offset, self.train_epochs):
+                loss, state, key = self.one_train_epoch_fn(graphdef, state, key)
+                # Update objects after training step
+                nnx.update((self.model, self.optimizer, self.metrics), state)
+                if (epoch + 1) % self.log_every_epochs == 0:
+                    key, eval_key = jax.random.split(key)
+                    self.metrics = self.update_metrics(epoch + 1, self.metrics, t0, eval_key)
+                if (epoch + 1) % self.checkpoint_every_epochs == 0:
+                    self.checkpoint(nnx.state((self.model, self.optimizer)), epoch + 1)
 
-        # Wait for finishing asynchronous execution --> check if this is needed
-        jax.random.normal(jax.random.key(0), ()).block_until_ready()
+            # Wait for finishing asynchronous execution --> check if this is needed
+            jax.random.normal(jax.random.key(0), ()).block_until_ready()
 
-        self.train_time = time.time() - t0
+            self.train_time = time.time() - t0
 
-        # Close object for iteration stats if logging
-        if self.logflag:
-            assert self.itstat_object is not None
-            self.itstat_object.end()
+            # Close object for iteration stats if logging
+            if self.logflag:
+                assert self.itstat_object is not None
+                self.itstat_object.end()
 
-        # Extract state from distributed process and update model attribute
-        state = nnx.state((self.model, self.optimizer))
-        state = jax.device_get(state)
-        nnx.update((self.model, self.optimizer), state)
+            # Extract state from distributed process and update model attribute
+            state = nnx.state((self.model, self.optimizer))
+            state = jax.device_get(state)
+            nnx.update((self.model, self.optimizer), state)
 
-        # Final checkpointing
-        self.checkpoint(state, epoch + 1)
+            # Final checkpointing
+            self.checkpoint(state, epoch + 1)
 
-        return self.itstat_object  # type: ignore
+            return self.itstat_object  # type: ignore
+        finally:
+            if self._retrain_tmpdir is not None:
+                # Remove the temporary checkpoint directory created above
+                # for this forced retraining run, and restore the effective
+                # checkpoint directory, so that both attributes name an
+                # existing directory once train has returned and a repeated
+                # call starts from a clean state.
+                self._retrain_tmpdir.cleanup()
+                self._retrain_tmpdir = None
+                self.ckpt_workdir = self.workdir
 
     def update_metrics(
         self,
@@ -534,7 +585,7 @@ class BasicFlaxNNXTrainer:
             epoch: Current training epoch.
         """
         if self.checkpointing:
-            checkpoint_save(state, epoch, self.config, self.workdir)
+            checkpoint_save(state, epoch, self.config, self.ckpt_workdir)
 
     def log(self, logstr: str) -> None:
         """Print stats to output terminal if logging is enabled.
