@@ -4,30 +4,42 @@
 # and user license can be found in the 'LICENSE.txt' file distributed
 # with the package.
 
-"""
+r"""
 PPP (with BM3D) CT Reconstruction (ADMM with Fast SVMBIR Prox)
 ==============================================================
 
-This example demonstrates solution of a tomographic reconstruction
-problem using the Plug-and-Play Priors framework
-:cite:`venkatakrishnan-2013-plugandplay2`, using BM3D
-:cite:`dabov-2008-image` as a denoiser and SVMBIR :cite:`svmbir-2020` for
-tomographic projection.
+This example demonstrates the use of the ADMM Plug-and-Play Priors (PPP)
+algorithm :cite:`venkatakrishnan-2013-plugandplay2`
+:cite:`kamilov-2023-plugandplay` to solve the same tomographic
+reconstruction problem
 
-There are two versions of this example, solving the same problem in two
-different ways. This version uses the data fidelity term as one of the
-ADMM $g$ functionals so that the optimization with respect to the data
-fidelity is able to exploit the internal prox of the `SVMBIRExtendedLoss`
-and `SVMBIRSquaredL2Loss` functionals. The
-[other version](ct_svmbir_ppp_bm3d_admm_cg.rst) solves the ADMM subproblem
-corresponding to the data fidelity term via CG.
+  $$\mathrm{argmin}_{\mathbf{x}} \; (1/2) \| \mathbf{y} - A \mathbf{x}
+  \|_W^2 + R(\mathbf{x}) + \iota_{\mathrm{NN}}(\mathbf{x}) \;,$$
+
+as the [CG version](ct_svmbir_ppp_bm3d_admm_cg.rst) of this example,
+where $A$ is the SVMBIR :cite:`svmbir-2020` tomographic projector,
+$\mathbf{y}$ is the sinogram, $W$ is a diagonal weighting operator
+derived from the statistical noise model, $R$ is a pseudo-functional
+having the BM3D denoiser :cite:`dabov-2008-image` as its proximal
+operator, and $\iota_{\mathrm{NN}}$ is the indicator function of the
+non-negativity constraint. Here, the data fidelity term is instead
+included as one of the ADMM $g$ functionals, so that the optimization
+with respect to the data fidelity is able to exploit the internal prox
+of
+[svmbir.SVMBIRSquaredL2Loss](../_autosummary/scico.linop.xray.svmbir.rst#scico.linop.xray.svmbir.SVMBIRSquaredL2Loss)
+and
+[svmbir.SVMBIRExtendedLoss](../_autosummary/scico.linop.xray.svmbir.rst#scico.linop.xray.svmbir.SVMBIRExtendedLoss),
+avoiding the need for CG sub-iterations.
 
 Two ways of exploiting the SVMBIR internal prox are explored in this
 example:
-1. Using the `SVMBIRSquaredL2Loss` together with the BM3D pseudo-functional
-   and a non-negative indicator function, and
-2. Using the `SVMBIRExtendedLoss`, which includes a non-negativity
-   constraint, together with the BM3D pseudo-functional.
+1. Using `SVMBIRSquaredL2Loss` together with the BM3D pseudo-functional
+   and a separate
+   [functional.NonNegativeIndicator](../_autosummary/scico.functional.rst#scico.functional.NonNegativeIndicator),
+   and
+2. Using `SVMBIRExtendedLoss`, which builds the non-negativity
+   constraint into its own prox, together with the BM3D
+   pseudo-functional.
 """
 
 import numpy as np

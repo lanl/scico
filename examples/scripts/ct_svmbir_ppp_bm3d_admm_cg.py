@@ -4,21 +4,31 @@
 # and user license can be found in the 'LICENSE.txt' file distributed
 # with the package.
 
-"""
+r"""
 PPP (with BM3D) CT Reconstruction (ADMM with CG Subproblem Solver)
 ==================================================================
 
-This example demonstrates solution of a tomographic reconstruction problem
-using the Plug-and-Play Priors framework
-:cite:`venkatakrishnan-2013-plugandplay2`, using BM3D
-:cite:`dabov-2008-image` as a denoiser and SVMBIR :cite:`svmbir-2020` for
-tomographic projection.
+This example demonstrates the use of the ADMM Plug-and-Play Priors (PPP)
+algorithm :cite:`venkatakrishnan-2013-plugandplay2`
+:cite:`kamilov-2023-plugandplay` to solve a tomographic reconstruction
+problem
+
+  $$\mathrm{argmin}_{\mathbf{x}} \; (1/2) \| \mathbf{y} - A \mathbf{x}
+  \|_W^2 + R(\mathbf{x}) + \iota_{\mathrm{NN}}(\mathbf{x}) \;,$$
+
+where $A$ is the SVMBIR :cite:`svmbir-2020` tomographic projector,
+$\mathbf{y}$ is the sinogram, $W$ is a diagonal weighting operator
+derived from the statistical noise model, $R$ is a pseudo-functional
+having the BM3D denoiser :cite:`dabov-2008-image` as its proximal
+operator, and $\iota_{\mathrm{NN}}$ is the indicator function of the
+non-negativity constraint.
 
 There are two versions of this example, solving the same problem in two
 different ways. This version uses the data fidelity term as the ADMM $f$,
-and thus the optimization with respect to the data fidelity uses CG rather
-than the prox of the `SVMBIRSquaredL2Loss` functional, as in the
-[other version](ct_svmbir_ppp_bm3d_admm_prox.rst).
+and thus the optimization with respect to the data fidelity uses CG
+rather than the prox of
+[svmbir.SVMBIRSquaredL2Loss](../_autosummary/scico.linop.xray.svmbir.rst#scico.linop.xray.svmbir.SVMBIRSquaredL2Loss),
+as in the [other version](ct_svmbir_ppp_bm3d_admm_prox.rst).
 """
 
 import numpy as np
