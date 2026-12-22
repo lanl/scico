@@ -65,6 +65,12 @@ class ConfigDict(TypedDict):
     #: Flag to indicate if model parameters and optimizer state are to
     #: be stored while training.
     checkpointing: bool
+    #: Flag to force training from scratch, ignoring any existing
+    #: checkpoint in `workdir`. If ``checkpointing`` is also ``True``,
+    #: checkpoints are written to a temporary directory instead of
+    #: `workdir`, which is left untouched, and the temporary directory is
+    #: removed once training completes. Default: ``False``.
+    retrain: bool
     #: Flag to indicate if state (params and batch_stats) are to
     #: be returned at the end of training.
     return_state: bool

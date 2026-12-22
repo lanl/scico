@@ -6,15 +6,30 @@ Version 0.0.8   (unreleased)
 ----------------------------
 
 • Computational improvement in ``linop.xray.XRayTransform3D``.
+• Computational improvement in ``functional.Functional.grad``, which
+  particularly benefits the ``optimize.PGM`` and
+  ``optimize.AcceleratedPGM`` solvers.
+• Substantially reduced import time of ``functional`` and ``optimize`` by
+  deferring the import of the optional ``bm3d`` and ``bm4d`` packages, and
+  of ``flax``, until one of ``functional.BM3D``, ``functional.BM4D`` or
+  ``functional.DnCNN`` is first used.
 • Enable certain parameters of array creation functions to trigger
   ``BlockArray`` creation when they receive lists (currently ``device``).
 • New interface to ASTRA Toolbox cone beam X-ray projectors.
 • New functional ``functional.BoxIndicator``.
 • New functions supporting computed laminography reconstructions.
 • Module ``scico.plot`` deprecated.
+• New module ``scico.xdesign`` providing access to the phantom generators
+  of the ``xdesign`` package, which cannot otherwise be imported with
+  ``setuptools`` 82.0.0 or later. The usage examples and
+  ``flax.examples`` now obtain those components from this module.
 • Support ``jaxlib`` and ``jax`` versions 0.8.0 to 0.12.1.
 • Support ``flax`` versions 0.8.0 to 0.12.10.
 • Add limited support for sharded arrays.
+• Data acquisition functions ``volume_read``, ``epfl_deconv_data``,
+  ``get_epfl_deconv_data``, ``ucb_diffusercam_data`` and
+  ``get_ucb_diffusercam_data`` moved from module ``scico.examples`` to
+  module ``scico.data``.
 • Cache example script training data in a directory determined by the
   parameters with which it was generated, so that a change of any of
   those parameters results in generation of new data rather than an
@@ -39,6 +54,13 @@ Version 0.0.8   (unreleased)
   ``flax.examples.generate_blur_data``, and `nimg` of
   ``flax.examples.distributed_data_generation``, to `indices`, specifying
   the indices of the images to generate rather than their number.
+• Add ``retrain`` option to ``flax.BasicFlaxTrainer`` for forcing a full
+  training run even when a completed checkpoint already exists in
+  ``workdir``, together with ``flax.examples.retrain_requested``, which
+  example scripts use to request this via the ``SCICO_ML_RETRAIN``
+  environment variable, so that a notebook regenerated from such a
+  script includes the training run details rather than silently reusing
+  a previous result.
 • Extensive type annotation additions and corrections, with stricter
   ``mypy`` and ``flake8`` checking in CI, the former now configured in
   ``pyproject.toml``.

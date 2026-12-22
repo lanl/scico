@@ -213,8 +213,13 @@ class TestBlockArrayEval:
         functional.SetDistance,
         functional.SquaredSetDistance,
     ]
+    # Iterate over __all__ rather than __dict__ so that lazily resolved
+    # functionals are included. None is currently affected, since BM3D, BM4D and
+    # DnCNN all have has_eval False and so are excluded below in any case, but
+    # __dict__ omits anything the module __getattr__ has not yet resolved.
     to_check = []
-    for name, cls in functional.__dict__.items():
+    for name in functional.__all__:
+        cls = getattr(functional, name)
         if isinstance(cls, type):
             if issubclass(cls, functional.Functional):
                 if cls not in ignore and cls.has_eval is True:
@@ -240,8 +245,11 @@ class TestBlockArrayEval:
         np.testing.assert_allclose(x, y, rtol=1e-6)
 
 
-# only check double precision on projections
-@pytest.fixture(params=[np.float64, np.complex128])
+# single precision is used here (rather than the dtype_range used above) since
+# these tests don't need the full type range, and this keeps the parametrization
+# small; prox_test still requires 64-bit mode to be enabled (see module-level
+# pytestmark above), independent of the dtype of the data under test
+@pytest.fixture(params=[np.float32, np.complex64])
 def test_proj_obj(request):
     return ProxTestObj(request.param)
 

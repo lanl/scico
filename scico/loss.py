@@ -15,7 +15,6 @@ from typing import Any, Callable, Optional, Union
 
 import jax
 
-import scico
 import scico.numpy as snp
 from scico import functional, linop, operator
 from scico.numpy import Array, BlockArray
@@ -132,7 +131,11 @@ class Loss(functional.Functional):
     @_loss_mul_div_wrapper
     def __mul__(self, other):
         new_loss = copy(self)
-        new_loss._grad = scico.grad(new_loss.__call__)
+        # copy(self) copies _grad, which is bound to self, so rebuild it to
+        # bind it to the copy. The set_scale call below also rebuilds it, but
+        # binding it here keeps __mul__ correct independently of whether
+        # set_scale does so.
+        new_loss._set_grad()
         new_loss.set_scale(self.scale * other)
         return new_loss
 
@@ -142,13 +145,19 @@ class Loss(functional.Functional):
     @_loss_mul_div_wrapper
     def __truediv__(self, other):
         new_loss = copy(self)
-        new_loss._grad = scico.grad(new_loss.__call__)
+        # See the comment in __mul__.
+        new_loss._set_grad()
         new_loss.set_scale(self.scale / other)
         return new_loss
 
     def set_scale(self, new_scale: float) -> None:
-        r"""Update the scale attribute."""
+        r"""Update the scale attribute.
+
+        The gradient is reconstructed, since it is compiled and would
+        otherwise continue to use the previous scale.
+        """
         self.scale = new_scale
+        self._set_grad()
 
 
 class SquaredL2Loss(Loss):
@@ -388,7 +397,7 @@ class SquaredL2AbsLoss(Loss):
     instance of :class:`scico.linop.Diagonal`.
 
     Proximal operator :meth:`prox` is implemented when :math:`A` is an
-    instance of :class:`scico.linop.Identity`. This is not proximal
+    instance of :class:`scico.linop.Identity`. This is not a proximal
     operator according to the strict definition since the loss function
     is non-convex (Sec. 3) :cite:`soulez-2016-proximity`.
     """
@@ -592,7 +601,7 @@ class SquaredL2SquaredAbsLoss(Loss):
     instance of :class:`scico.linop.Diagonal`.
 
     Proximal operator :meth:`prox` is implemented when :math:`A` is an
-    instance of :class:`scico.linop.Identity`. This is not proximal
+    instance of :class:`scico.linop.Identity`. This is not a proximal
     operator according to the strict definition since the loss function
     is non-convex (Sec. 3) :cite:`soulez-2016-proximity`.
     """
