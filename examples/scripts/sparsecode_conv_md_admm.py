@@ -5,8 +5,8 @@
 # with the package.
 
 r"""
-Convolutional Sparse Coding with Mask Decoupling (ADMM)
-=======================================================
+Convolutional Sparse Coding with Mask Decoupling
+================================================
 
 This example demonstrates the solution of a convolutional sparse coding
 problem

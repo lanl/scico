@@ -5,8 +5,8 @@
 # with the package.
 
 r"""
-Convolutional Sparse Coding (ADMM)
-==================================
+Convolutional Sparse Coding
+===========================
 
 This example demonstrates the solution of a simple convolutional sparse
 coding problem
