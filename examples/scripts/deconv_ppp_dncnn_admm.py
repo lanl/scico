@@ -4,14 +4,27 @@
 # and user license can be found in the 'LICENSE.txt' file distributed
 # with the package.
 
-"""
+r"""
 PPP (with DnCNN) Image Deconvolution (ADMM Solver)
 ==================================================
 
-This example demonstrates the solution of an image deconvolution problem
-using the ADMM Plug-and-Play Priors (PPP) algorithm
-:cite:`venkatakrishnan-2013-plugandplay2` with the DnCNN
-:cite:`zhang-2017-dncnn` denoiser.
+This example demonstrates the use of the ADMM Plug-and-Play Priors (PPP)
+algorithm :cite:`venkatakrishnan-2013-plugandplay2`
+:cite:`kamilov-2023-plugandplay` to solve an image deconvolution problem
+
+  $$\mathrm{argmin}_{\mathbf{x}} \; (1/2) \| \mathbf{y} - A \mathbf{x}
+  \|_2^2 + R(\mathbf{x}) \;,$$
+
+where $A$ is a convolution operator, $\mathbf{y}$ is the blurred image,
+and $R$ is a pseudo-functional having the DnCNN denoiser
+:cite:`zhang-2017-dncnn` as its proximal operator. As in the
+[BM3D ADMM version](deconv_ppp_bm3d_admm.rst), the data fidelity term is
+solved via conjugate gradient sub-iterations within
+[admm.ADMM](../_autosummary/scico.optimize.rst#scico.optimize.ADMM),
+using
+[loss.SquaredL2Loss](../_autosummary/scico.loss.rst#scico.loss.SquaredL2Loss)
+and
+[functional.DnCNN](../_autosummary/scico.functional.rst#scico.functional.DnCNN).
 """
 
 import numpy as np

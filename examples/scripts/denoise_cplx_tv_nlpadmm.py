@@ -34,7 +34,8 @@ This problem is represented in the form above by taking $H(\mb{x},
 \mb{z}) = C(\mb{x}) - \mb{z}$. The standard TV solution, which is
 also computed for comparison purposes, gives very poor results since
 the difference is applied independently to real and imaginary
-components of the complex image.
+components of the complex image. The same problem is also solved via
+non-linear PDHG in a [companion example](denoise_cplx_tv_pdhg.rst).
 """
 
 import komplot as kplt

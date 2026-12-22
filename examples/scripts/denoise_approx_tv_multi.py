@@ -8,10 +8,22 @@ r"""
 Denoising with Approximate Total Variation Proximal Operator
 ============================================================
 
-This example demonstrates use of approximations to the proximal
-operators of isotropic :cite:`kamilov-2016-minimizing` and anisotropic
-:cite:`kamilov-2016-parallel` total variation norms for solving
-denoising problems using proximal algorithms.
+This example compares denoising via isotropic and anisotropic total
+variation (TV) regularization
+
+  $$\mathrm{argmin}_{\mathbf{x}} \; (1/2) \| \mathbf{y} - \mathbf{x}
+  \|_2^2 + \lambda R(\mathbf{x}) \;,$$
+
+where $R$ is either the isotropic or anisotropic TV regularizer, solved
+both exactly, via variable splitting within
+[admm.ADMM](../_autosummary/scico.optimize.rst#scico.optimize.ADMM),
+and approximately, via the proximal operator approximations
+[functional.IsotropicTVNorm](../_autosummary/scico.functional.rst#scico.functional.IsotropicTVNorm)
+and
+[functional.AnisotropicTVNorm](../_autosummary/scico.functional.rst#scico.functional.AnisotropicTVNorm)
+:cite:`kamilov-2016-minimizing` :cite:`kamilov-2016-parallel` used
+directly within
+[optimize.AcceleratedPGM](../_autosummary/scico.optimize.rst#scico.optimize.AcceleratedPGM).
 """
 
 import komplot as kplt
