@@ -14,6 +14,7 @@ from .examples import (
     list_data_cache,
     load_blur_data,
     load_ct_data,
+    load_foam_data,
     load_image_data,
     retrain_requested,
 )
@@ -21,6 +22,7 @@ from .examples import (
 __all__ = [
     "load_ct_data",
     "load_blur_data",
+    "load_foam_data",
     "load_image_data",
     "data_cache_key",
     "list_data_cache",

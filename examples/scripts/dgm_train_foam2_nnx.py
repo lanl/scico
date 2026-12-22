@@ -8,14 +8,14 @@ r"""
 Diffusion Generative Model
 ==========================
 
-This example demonstrates the training of a diffusion generative model.
+This example demonstrates the training of a diffusion generative
+model using the Flax NNX interface.
 
 The output of the final stage is the set of generated images.
 """
 
 # isort: off
 import os
-from functools import partial
 from time import time
 
 import numpy as np
@@ -29,52 +29,48 @@ try:
 except ImportError:
     from jax.lib.xla_bridge import get_backend
 
+"""
+Prepare parallel processing. Set an arbitrary processor count (only
+applies if GPU is not available).
+"""
 os.environ["XLA_FLAGS"] = "--xla_force_host_platform_device_count=8"
 platform = get_backend().platform
 print("Platform: ", platform)
 
 from flax import nnx
 
-from scico import flax as sflax
-from scico.flax.train.losses import huber_loss
+from scico.flax.examples.data_generation import generate_foam2_images
+from scico.flax.examples import load_foam_data, retrain_requested
+from scico.flax_nnx import ConfigDict
+from scico.flax_nnx.diffusion.diagnostics import stats_obj
 from scico.flax_nnx.diffusion.models import ConditionalUNet
+from scico.flax_nnx.diffusion.trainer_score import FlaxNNXScoreTrainer
 from scico.flax_nnx.diffusion.sampling import Euler_Maruyama_sampler as sampler
-from scico.flax_nnx.diffusion.state import create_train_state
-from scico.flax_nnx.diffusion.steps import eval_step_diffusion, train_step_diffusion
-from scico.flax.diffusion.diagnostics import stats_obj
-from scico.flax_nnx.utils import save_model
-
-"""
-Prepare parallel processing. Set an arbitrary processor count (only
-applies if GPU is not available).
-"""
-# os.environ["XLA_FLAGS"] = "--xla_force_host_platform_device_count=8"
-# platform = get_backend().platform
-# print("Platform: ", platform)
+from scico.flax_nnx.train.losses import huber_loss
 
 
 """
-Read data from specified path.
+Read foam data from cache or generate if not available.
 """
-npy_train_file = os.path.expanduser("~/.cache/scico/examples/data/foam2_2400x64x64.npy")
-dt_in = np.load(npy_train_file)
-print("Read data shape: ", dt_in.shape)
+N = 64  # phantom size
+train_nimg = 536  # number of training images
+test_nimg = 64  # number of testing images
+nimg = train_nimg + test_nimg
+
+train_ds, test_ds = load_foam_data(
+    train_nimg,
+    test_nimg,
+    N,
+    generate_foam2_images,
+    verbose=True,
+)
+
 
 """
-Augment given data by reflection transformations.
+Preprocess data by shifting range to [-1, 1]
 """
-data_all = np.vstack([dt_in, dt_in[:, ::-1, ...], dt_in[..., ::-1, :]])
-print("Augmented data shape: ", data_all.shape)
-init_sample = np.array(data_all[:80])
-# Shift range to [-1, 1]
-init_sample = init_sample * 2.0 - 1.0
-
-
-"""
-Build training structure. Inputs are generated foams.
-"""
-train_ds = {"image": init_sample[:-16]}
-test_ds = {"image": init_sample[-16:]}
+train_ds = {"image": train_ds["image"] * 2.0 - 1.0}
+test_ds = {"image": test_ds["image"] * 2.0 - 1.0}
 
 
 """
@@ -82,17 +78,20 @@ Define configuration dictionary for model and training loop.
 
 Parameters have been selected for demonstration purposes.
 """
+batch_size = jax.local_device_count() * 8
+
 # training configuration
-train_conf: sflax.ConfigDict = {
+train_conf: ConfigDict = {
     "seed": 12345,
     "opt_type": "ADAM",
-    "batch_size": 16,
-    "num_epochs": 100,
+    "batch_size": batch_size,
+    "num_epochs": 50,
     "base_learning_rate": 1e-4,
     "warmup_epochs": 0,
-    "log_every_steps": 40,
+    "log_every_steps": 5,
     "log": True,
-    #    "checkpointing": True,
+    "checkpointing": True,
+    "retrain": retrain_requested(),
 }
 
 
@@ -130,14 +129,12 @@ stddev_prior = 6.9
 
 workdir = os.path.join(os.path.expanduser("~"), ".cache", "scico", "examples", "diff_nnx_out")
 train_conf["workdir"] = workdir
-train_conf["create_train_state"] = create_train_state
-train_conf["train_step_fn"] = partial(train_step_diffusion, stddev_prior=stddev_prior)
+train_conf["stddev_prior"] = stddev_prior
 train_conf["criterion"] = huber_loss
-train_conf["eval_step_fn"] = partial(eval_step_diffusion, stddev_prior=stddev_prior)
 train_conf["stats_obj"] = stats_obj()
 
 # Construct training object
-trainer = sflax.BasicFlaxTrainer(
+trainer = FlaxNNXScoreTrainer(
     train_conf,
     model,
     train_ds,
@@ -146,27 +143,20 @@ trainer = sflax.BasicFlaxTrainer(
 
 key = jax.random.key(0x1234)
 start_time = time()
-modvar, stats_object = trainer.train(key)
+stats_object = trainer.train(key)
 time_train = time() - start_time
 
 
 """
 Generate new samples.
 """
-xshape = train_ds["image"].shape[1:]
-num_samples = 16
 h = 4
 w = 4
+num_samples = h * w
+xshape = train_ds["image"].shape[1:]
 num_steps = 300
 sample, sample_path = sampler(key, model, stddev_prior, xshape, num_steps, num_samples)
-print("sample shape: ", sample.shape)
-
-"""
-Save model.
-"""
-save_model(model, workdir)
-# to load:
-# model = load_model(workdir, model)
+print(f"Generated sample shape: {sample.shape}")
 
 """
 Evaluate trained model in terms of reconstruction time

@@ -24,6 +24,7 @@ from .data_generation import (
     generate_ct_data,
     generate_foam1_images,
     generate_foam2_images,
+    generate_foam_data,
 )
 from .data_preprocessing import ConfigImageSetDict, build_image_dataset, get_bsds_data
 from .typed_dict import CTDataSetDict
@@ -726,6 +727,122 @@ def load_blur_data(
             data_dir_display,
             train_ds["image"],
             train_ds["label"],
+            test_ds["image"].shape[0],
+        )
+
+    return train_ds, test_ds
+
+
+def load_foam_data(
+    train_nimg: int,
+    test_nimg: int,
+    size: int,
+    imgfunc: Callable = generate_foam2_images,
+    seed: int = 12345,
+    cache_path: Optional[str] = None,
+    verbose: bool = False,
+) -> Tuple[DataSetDict, ...]:  # pragma: no cover
+    """
+    Load or generate foam data.
+
+    Load or generate foam data for training of machine learning network
+    models. If cached data generated with the same parameters exists,
+    and enough data of the requested size is available, data is loaded
+    and returned.
+
+    Data is cached in a `<tag>/<key>` subdirectory of `cache_path`,
+    where `tag` is derived from `imgfunc` (`foam2` for the default
+    image generator; see :func:`_imgfunc_cache_tag`) and `key` is the
+    :func:`data_cache_key` of the parameters determining the content of
+    the data: all of the parameters of this function other than
+    `train_nimg`, `test_nimg`, `cache_path` and `verbose`, together with
+    the name of the generation scheme. Data generated with different
+    parameters is therefore cached separately, and a change of any of
+    those parameters results in generation of new data rather than an
+    attempt to use data that does not match the request. The parameters
+    are recorded in a `params.json` file alongside the data.
+
+    The data is cached as a single undifferentiated pool of images, in a
+    `pool.npz` file in `.npz` format for convenient access via
+    :func:`numpy.load`, each image labelled with its index in the
+    generated stream. Since an image is determined by `seed` and its own
+    index alone, as described in
+    :func:`.distributed_data_generation`, the pool may be extended as
+    larger requests are made: a request for data the pool does not hold
+    generates only the images that are missing from it.
+
+    As in :func:`load_ct_data`, the data is cached as a single
+    undifferentiated pool of images in a `pool.npz` file, each labelled
+    with its index in the generated stream, so that a request for data
+    the pool does not hold generates only the images missing from it,
+    and the training and testing partitions are selected from the pool
+    on loading, from disjoint residues of its indices as described in
+    :func:`partition_indices`. The name of this scheme is itself part of
+    the cache key, so that data cached under an earlier one is not read.
+
+    Args:
+        train_nimg: Number of images required for training.
+        test_nimg: Number of images required for testing.
+        size: Size of images.
+        imgfunc: Function for generating the images.
+        seed: Seed for data generation.
+        cache_path: Directory in which generated data is saved.
+            Default: ``None``.
+        verbose: Flag indicating whether to print status messages.
+            Default: ``False``.
+
+    Returns:
+        tuple: A tuple (train_ds, test_ds) containing:
+
+            - **train_ds** : Dictionary of training data (includes only images).
+            - **test_ds** : Dictionary of testing data (includes only images).
+    """
+
+    # Construct cache path for the requested data generation parameters.
+    key_params = {
+        "size": size,
+        "imgfunc": imgfunc,
+        "seed": seed,
+        "scheme": DATA_SCHEME,
+    }
+    family = f"{_imgfunc_cache_tag(imgfunc)}"
+    data_dir, data_dir_display = get_data_cache_dir(family, key_params, cache_path)
+    npz_pool_file = os.path.join(data_dir, "pool.npz")
+
+    train_indices = partition_indices(TRAIN_PARTITION, train_nimg)
+    test_indices = partition_indices(TEST_PARTITION, test_nimg)
+
+    pool = read_data_pool(npz_pool_file)
+    if pool is not None:
+        # Check image size
+        if pool["image"].shape[1] != size:
+            runtime_error_scalar("size", "cached data", size, pool["image"].shape[1])
+
+    # Generate whichever of the required images the cached pool does not already hold, and
+    # add them to it. Since each image is determined by its own index in the generated
+    # stream, those already cached need not be generated again.
+    missing = pool_missing_indices(pool, train_indices + test_indices)
+    if missing:
+        img = generate_foam_data(missing, size, imgfunc, seed)
+        pool = extend_data_pool(pool, missing, {"image": img})
+        os.makedirs(data_dir, exist_ok=True)
+        write_data_cache_params(data_dir, key_params)
+        np.savez(
+            npz_pool_file,
+            **pool,
+        )
+    assert pool is not None  # guaranteed by the generation above when it was None
+    trsel = pool_positions(pool, train_indices)
+    ttsel = pool_positions(pool, test_indices)
+    train_ds: DataSetDict = {"image": pool["image"][trsel]}
+    test_ds: DataSetDict = {"image": pool["image"][ttsel]}
+
+    if verbose:
+        print_info(
+            "out" if missing else "in",
+            data_dir_display,
+            train_ds["image"],
+            train_ds["image"],
             test_ds["image"].shape[0],
         )
 

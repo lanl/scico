@@ -13,13 +13,12 @@ import jax
 import jax.numpy as jnp
 from jax.typing import ArrayLike
 
-from optax import huber_loss
-
-from scico import flax as sflax
 from scico.flax.examples import load_image_data, retrain_requested
+from scico.flax_nnx import ConfigDict
 from scico.flax_nnx.diffusion.diagnostics import stats_obj
 from scico.flax_nnx.diffusion.models import ConditionalUNet
 from scico.flax_nnx.diffusion.trainer_score import FlaxNNXScoreTrainer
+from scico.flax_nnx.train.losses import huber_loss
 from scico.flax_nnx.utils import save_model
 
 """
@@ -51,10 +50,12 @@ train_ds, test_ds = load_image_data(
 """
 Define training configuration dictionary.
 """
-train_conf: sflax.ConfigDict = {
+batch_size = jax.local_device_count() * 8
+
+train_conf: ConfigDict = {
     "seed": 12345,
     "opt_type": "ADAM",
-    "batch_size": 16,
+    "batch_size": batch_size,
     "num_epochs": 50,
     "base_learning_rate": 1e-4,
     "warmup_epochs": 0,
@@ -132,7 +133,7 @@ def _step_loss(criterion: Callable, z: ArrayLike, std: ArrayLike, output: ArrayL
 """
 Configure trainer.
 """
-workdir = os.path.join("/tmp", "scico", "examples", "cundn_out")
+workdir = os.path.join(os.path.expanduser("~"), ".cache", "scico", "examples", "cundn_out")
 train_conf["workdir"] = workdir
 train_conf["criterion"] = huber_loss
 train_conf["step_t"] = partial(_step_t, sigvec=σv)

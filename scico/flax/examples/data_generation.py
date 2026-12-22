@@ -308,6 +308,54 @@ def generate_ct_data(
     return img, sino, fbp
 
 
+def generate_foam_data(
+    indices: Sequence[int],
+    size: int,
+    imgfunc: Callable = generate_foam1_images,
+    seed: int = 4321,
+    verbose: bool = False,
+) -> Array:
+    """Generate foam data.
+
+    Generate foam data for training of machine learning network
+    models. Exactly one image is generated per entry of `indices`, in
+    the order given, each determined by `seed` and its own index alone,
+    as described in :func:`distributed_data_generation`.
+
+    The number of images generated is `nimg` rounded up to a multiple
+    of the device count, as required by the sharding of the parallel
+    paths, and may therefore exceed `nimg`.
+
+    Args:
+        indices: Indices, in the stream determined by `seed`, of the
+            images to generate.
+        size: Size of images.
+        imgfunc: Function to generate foams.
+        seed: Seed for data generation.
+        verbose: Flag indicating whether to print status messages.
+
+    Returns:
+        An array of generated foam images.
+    """
+    # Package xdesign is required only by the default imgfunc, which checks for it itself.
+    if not have_ray:
+        raise RuntimeError("Package ray is required for use of this function.")
+    start_time = time()
+    img = distributed_data_generation(imgfunc, size, indices, seed)
+    time_dtgen = time() - start_time
+
+    if verbose:  # pragma: no cover
+        platform = get_backend().platform
+        print(f"{'Platform':26s}{':':4s}{platform}")
+        print(f"{'Device count':26s}{':':4s}{jax.device_count()}")
+        print(f"{'Data generation':19s}{'time[s]:':10s}{time_dtgen:>7.2f}")
+
+    # Clip to [0,1] range.
+    img = jnp.clip(img, 0, 1)
+
+    return img
+
+
 def generate_blur_data(
     indices: Sequence[int],
     size: int,
