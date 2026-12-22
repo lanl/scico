@@ -5,4 +5,29 @@
 # user license can be found in the 'LICENSE' file distributed with the
 # package.
 
-"""Utilities for training Flax models under the NNX interface."""
+"""Utilities for training Flax models under the NNX interface.
+
+This submodule provides :class:`.BasicFlaxNNXTrainer`, the generic
+training and evaluation loop used, directly or via a specialized
+subclass defined in :mod:`~scico.flax_nnx.autoencoders` or
+:mod:`~scico.flax_nnx.diffusion`, by every model in :mod:`scico.flax_nnx`.
+A trainer is constructed from the `nnx.Module` to be trained, a training
+(and, optionally, testing) data set of the form described by
+:class:`~scico.flax_nnx.train.typed_dict.DataSetDict`, and a dictionary
+of hyperparameters of the form described by
+:class:`~scico.flax_nnx.train.typed_dict.ConfigDict`, of which only
+`opt_type` (the Optax optimizer to use) is required; every other entry,
+including the number of training epochs, the learning rate schedule,
+logging and checkpointing, has a default. Calling its ``train`` method
+runs the training loop, updating the model in place, and, if logging is
+enabled, returns an :class:`~scico.diagnostics.IterationStats` object
+recording training and evaluation metrics.
+
+Training is data-parallel: each batch is sharded across the local
+devices, and the model and optimizer state are replicated across them.
+The remaining modules in this submodule are implementation details
+supporting the trainer: data iterators (:mod:`.input_pipeline`), default
+loss functions (:mod:`.losses`), optimizer construction (:mod:`.optax_utils`),
+single-step training and evaluation functions (:mod:`.steps`), and
+checkpointing (:mod:`.checkpoints`).
+"""

@@ -7,6 +7,51 @@
 
 """Neural network models implemented with Flax NNX.
 
+This sub-package is a `Flax NNX <https://flax.readthedocs.io/en/latest/nnx_basics.html>`_
+counterpart to :mod:`scico.flax`, which is implemented in the older Linen
+API. It provides three families of models, each defined in its own
+submodule:
+
+`scico.flax_nnx` (this module)
+    The convolutional network architectures :class:`~scico.flax_nnx.DnCNNNet`,
+    :class:`~scico.flax_nnx.ResNet`, :class:`~scico.flax_nnx.ConvBNNet` and
+    :class:`~scico.flax_nnx.UNet`, which, as in :mod:`scico.flax`, are
+    typically used as denoisers or as other building blocks of imaging
+    inverse problem solvers.
+
+:mod:`.autoencoders`
+    Autoencoders and variational autoencoders (VAEs), for learning a
+    (optionally class-conditional) compressed representation of a data
+    set and for generating new samples from it.
+
+:mod:`.diffusion`
+    Diffusion generative models, which generate new samples by iterative
+    denoising, trained under one of three formulations: DDPM, continuous
+    (SDE-based) score matching, or NCSN.
+
+All of these models are plain :class:`~flax.nnx.Module` objects: once
+constructed, a model is called directly, e.g. ``model(x)``, with no
+separate ``apply`` step. Each is fit by :class:`.BasicFlaxNNXTrainer` or one
+of its specialized subclasses (:class:`.FlaxNNXVAETrainer`,
+:class:`.FlaxNNXDDPMTrainer`, :class:`.FlaxNNXScoreTrainer`,
+:class:`.FlaxNNXNCSNTrainer`), each of which is constructed from a
+dictionary of hyperparameters and a training (and, optionally, testing)
+data set. A typical usage pattern is
+
+.. code-block:: python
+
+   model = DnCNNNet(depth=6, channels=1, rngs=nnx.Rngs(0))
+   trainer = BasicFlaxNNXTrainer(config, model, train_ds, test_ds)
+   stats = trainer.train()  # `model` is updated in place
+   save_model(model, "model.pkl")
+
+after which `model` is used directly, since it is a standard
+:class:`~flax.nnx.Module`. See :mod:`.train` for the configuration and
+training interface shared by all of these models, :mod:`.autoencoders`
+and :mod:`.diffusion` for the specialized interfaces of those model
+families, and :func:`.save_model`/:func:`.load_model` for persisting a
+model's parameters independently of a trainer.
+
 The models, autoencoders and diffusion models of this sub-package, and
 the trainers used to fit them, are re-exported here so that they have a
 public import path; the modules they are defined in are an implementation

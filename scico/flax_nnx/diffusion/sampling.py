@@ -53,8 +53,8 @@ def Euler_Maruyama_sampler(
             architecture of a score-based model.
         stddev_prior: Standard deviation of prior noise.
         xshape: Shape of signal to generate.
-        num_steps: The number of sampling steps.
-            Equivalent to the number of discretized time steps.
+        num_steps: The number of sampling steps. Equivalent to the number
+            of discretized time steps. Must be at least 2.
         batch_size: The number of samplers to generate by calling this
             function once.
         eps: The smallest time step for numerical stability.
@@ -62,7 +62,13 @@ def Euler_Maruyama_sampler(
     Returns:
         The generated samples, and the full sampling path, of shape
         (devices, samples per device, `num_steps`) + `xshape`.
+
+    Raises:
+        ValueError: If `num_steps` is less than 2.
     """
+    if num_steps < 2:
+        raise ValueError("num_steps must be at least 2.")
+
     score_model.eval()
 
     time_shape = (jax.local_device_count(), batch_size // jax.local_device_count(), 1)
@@ -76,6 +82,7 @@ def Euler_Maruyama_sampler(
     x = jax.random.normal(step_key, sample_shape) * marginal_prob_std
     time_steps = jnp.linspace(1.0, eps, num_steps)
     step_size = time_steps[0] - time_steps[1]
+    mean_x: Array | None = None
     for ind, time_step in enumerate(time_steps):
         x_tot = x_tot.at[:, :, ind, :].set(x)
         batch_time_step = jnp.ones(time_shape) * time_step
@@ -84,6 +91,7 @@ def Euler_Maruyama_sampler(
         key, step_key = jax.random.split(key)
         x = mean_x + jnp.sqrt(step_size) * g * jax.random.normal(step_key, x.shape)
     # Do not include any noise in the last sampling step.
+    assert mean_x is not None  # for mypy; guaranteed by the num_steps check above
     return mean_x, x_tot
 
 
@@ -170,6 +178,7 @@ def sampling_ddpm(
     model.eval()
     key, subkey = jax.random.split(key)
     x = jax.random.normal(subkey, (batch_size,) + xshape)
+    xpath: Array | None = None
     if return_path:
         xpath = jnp.zeros((maxsteps + 1,) + x.shape)
         xpath = xpath.at[0].set(x)
@@ -182,7 +191,7 @@ def sampling_ddpm(
             key, subkey = jax.random.split(key)
             z = jax.random.normal(subkey, x.shape)
             x = x + sigma[t_int - 1] * z
-        if return_path:
+        if return_path and xpath is not None:
             xpath = xpath.at[t_int].set(x)
         t_int = t_int - 1
     if return_path:
