@@ -26,7 +26,9 @@ $\ell_{2,1}$ mixed norm, and $C$ is a non-linear operator that applies a
 linear difference operator to the magnitude of a complex array. The
 standard TV solution, which is also computed for comparison purposes,
 gives very poor results since the difference is applied independently to
-real and imaginary components of the complex image.
+real and imaginary components of the complex image. The same problem is
+also solved via a non-linear proximal ADMM algorithm in a
+[companion example](denoise_cplx_tv_nlpadmm.rst).
 """
 
 import komplot as kplt
