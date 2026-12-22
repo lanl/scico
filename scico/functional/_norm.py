@@ -244,6 +244,8 @@ class L21Norm(Functional):
         """
         self.l2_axis = l2_axis
 
+        super().__init__()
+
     @staticmethod
     @partial(jit, static_argnames=("axis", "keepdims"))
     def _l2norm(
@@ -323,6 +325,8 @@ class L1MinusL2Norm(Functional):
             beta: Parameter :math:`\beta` in the norm definition.
         """
         self.beta = beta
+
+        super().__init__()
 
     @staticmethod
     @jit
