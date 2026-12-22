@@ -75,54 +75,71 @@ class Diagonal(LinearOperator):
         """Return an array representing the diagonal component."""
         return self._diagonal
 
+    def _with_diagonal(self, diagonal: Union[Array, BlockArray]) -> Diagonal:
+        """Construct a :class:`Diagonal` with the input shape of this one."""
+        return Diagonal(
+            diagonal=diagonal,
+            input_shape=self.input_shape,
+            input_dtype=snp.result_type(self.input_dtype, diagonal.dtype),
+        )
+
     @property
-    def T(self) -> Diagonal:
+    def T(self) -> LinearOperator:
         """Transpose of this :class:`Diagonal`."""
+        if self.input_shape != self.output_shape:
+            # When broadcasting expands the input, the transpose sums over
+            # the broadcast axes and is not itself a Diagonal.
+            return super().T
         return self
 
     def conj(self) -> Diagonal:
         """Complex conjugate of this :class:`Diagonal`."""
-        return Diagonal(diagonal=self.diagonal.conj())
+        return self._with_diagonal(self.diagonal.conj())
 
     @property
-    def H(self) -> Diagonal:
+    def H(self) -> LinearOperator:
         """Hermitian transpose of this :class:`Diagonal`."""
+        if self.input_shape != self.output_shape:
+            return super().H
         return self.conj()
 
     @property
-    def gram_op(self) -> Diagonal:
+    def gram_op(self) -> LinearOperator:
         """Gram operator of this :class:`Diagonal`.
 
-        Return a new :class:`Diagonal` `G` such that
-        :code:`G(x) = A.adj(A(x))`.
+        Return a new :class:`LinearOperator` `G` such that
+        :code:`G(x) = A.adj(A(x))`. This is a :class:`Diagonal` unless
+        broadcasting expands the input shape.
         """
-        return Diagonal(diagonal=self.diagonal.conj() * self.diagonal)
+        if self.input_shape != self.output_shape:
+            return super().gram_op
+        return self._with_diagonal(self.diagonal.conj() * self.diagonal)
 
     @_wrap_add_sub
     def __add__(self, other):
         if self.shape == other.shape:
-            return Diagonal(diagonal=self.diagonal + other.diagonal)
+            return self._with_diagonal(self.diagonal + other.diagonal)
         raise ValueError(f"Incompatible shapes: {self.shape} != {other.shape}.")
 
     @_wrap_add_sub
     def __sub__(self, other):
         if self.shape == other.shape:
-            return Diagonal(diagonal=self.diagonal - other.diagonal)
+            return self._with_diagonal(self.diagonal - other.diagonal)
         raise ValueError(f"Incompatible shapes: {self.shape} != {other.shape}.")
 
     @_wrap_mul_div_scalar
     def __mul__(self, scalar):
-        return Diagonal(diagonal=self.diagonal * scalar)
+        return self._with_diagonal(self.diagonal * scalar)
 
     @_wrap_mul_div_scalar
     def __truediv__(self, scalar):
-        return Diagonal(diagonal=self.diagonal / scalar)
+        return self._with_diagonal(self.diagonal / scalar)
 
     def __matmul__(self, other):
         # self @ other
         if isinstance(other, Diagonal):
             if self.shape == other.shape:
-                return Diagonal(diagonal=self.diagonal * other.diagonal)
+                return self._with_diagonal(self.diagonal * other.diagonal)
             raise ValueError(f"Shapes {self.shape} and {other.shape} do not match.")
         else:
             return self(other)

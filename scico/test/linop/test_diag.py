@@ -61,6 +61,39 @@ class TestDiagonal:
             D = linop.Diagonal(diagonal, x.shape)
 
     @pytest.mark.parametrize("diagonal_dtype", [np.float32, np.complex64])
+    def test_broadcasting_derived_ops(self, diagonal_dtype):
+        # Operators derived from a Diagonal with a broadcast input_shape
+        # must have the same input shape and act on the same arrays.
+        diagonal, key = randn((4,), dtype=diagonal_dtype, key=self.key)
+        x, key = randn((3, 4), dtype=diagonal_dtype, key=key)
+        D = linop.Diagonal(diagonal, input_shape=(3, 4))
+        assert D.shape == ((3, 4), (3, 4))
+        for Dd in (D.H, D.T, D.conj(), D.gram_op, 2.0 * D, D * 2.0, D / 2.0, D + D, D - D, D @ D):
+            assert Dd.shape == D.shape
+        snp.testing.assert_allclose(D.H @ x, D.adj(x), rtol=1e-5)
+        snp.testing.assert_allclose(D.conj() @ x, diagonal.conj() * x, rtol=1e-5)
+        snp.testing.assert_allclose(D.gram_op @ x, D.adj(D @ x), rtol=1e-5)
+        snp.testing.assert_allclose((2.0 * D) @ x, 2.0 * (D @ x), rtol=1e-5)
+        snp.testing.assert_allclose((D / 2.0) @ x, (D @ x) / 2.0, rtol=1e-5)
+        snp.testing.assert_allclose((D @ D) @ x, D @ (D @ x), rtol=1e-5)
+
+    @pytest.mark.parametrize("diagonal_dtype", [np.float32, np.complex64])
+    def test_broadcasting_expanding_transpose(self, diagonal_dtype):
+        # When broadcasting expands the input, the transpose and adjoint
+        # map from the output shape back to the input shape.
+        diagonal, key = randn((3, 4), dtype=diagonal_dtype, key=self.key)
+        y, key = randn((3, 4), dtype=diagonal_dtype, key=key)
+        D = linop.Diagonal(diagonal, input_shape=(4,))
+        assert D.shape == ((3, 4), (4,))
+        assert D.H.shape == ((4,), (3, 4))
+        assert D.T.shape == ((4,), (3, 4))
+        assert D.gram_op.shape == ((4,), (4,))
+        snp.testing.assert_allclose(D.H @ y, D.adj(y), rtol=1e-5)
+        snp.testing.assert_allclose(D.H @ y, (diagonal.conj() * y).sum(axis=0), rtol=1e-5)
+        snp.testing.assert_allclose(D.T @ y, (diagonal * y).sum(axis=0), rtol=1e-5)
+        adjoint_test(D)
+
+    @pytest.mark.parametrize("diagonal_dtype", [np.float32, np.complex64])
     @pytest.mark.parametrize("input_shape", input_shapes)
     def test_adjoint(self, input_shape, diagonal_dtype):
         diagonal, key = randn(input_shape, dtype=diagonal_dtype, key=self.key)
