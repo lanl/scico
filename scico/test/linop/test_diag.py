@@ -216,6 +216,29 @@ class TestDiagonal:
         n2 = snp.linalg.norm(D2, ord=ord)
         snp.testing.assert_allclose(n1, n2, rtol=1e-6)
 
+    norm_shapes = [
+        ((4,), (3, 4)),
+        ((3, 1, 4), (3, 5, 4)),
+        (((3,), (4, 5)), ((3,), (4, 5))),
+        (((1,), (4, 1)), ((3,), (4, 5))),
+    ]
+
+    @pytest.mark.parametrize("diagonal_dtype", [np.float32, np.complex64])
+    @pytest.mark.parametrize("diagonal_shape,input_shape", norm_shapes)
+    def test_norm_broadcast(self, diagonal_shape, input_shape, diagonal_dtype):
+        # The norm of a Diagonal is a norm of the matrix it represents, the
+        # main diagonal of which is the diagonal broadcast to the input shape
+        # and flattened, and which is square for every Diagonal that can be
+        # constructed.
+        diagonal, key = randn(diagonal_shape, dtype=diagonal_dtype, key=self.key)
+        D = linop.Diagonal(diagonal, input_shape=input_shape)
+        M = snp.diag(snp.ravel(D(snp.ones(input_shape, dtype=diagonal_dtype))))
+        assert M.shape == (D.input_size,) * 2
+        for ord in [None, "fro", "nuc", -np.inf, np.inf, 1, -1, 2, -2]:
+            n = D.norm(ord=ord)
+            assert n.ndim == 0
+            snp.testing.assert_allclose(n, snp.linalg.norm(M, ord=ord), rtol=1e-6)
+
     def test_norm_except(self):
         input_shape = (5,)
         diagonal, key = randn(input_shape, dtype=np.float32, key=self.key)
@@ -298,8 +321,8 @@ class TestScaledIdentity:
 
     @pytest.mark.parametrize("input_dtype", [np.float32, np.complex64])
     @pytest.mark.parametrize("ord", [None, "fro", "nuc", -np.inf, np.inf, 1, -1, 2, -2])
-    def test_norm(self, input_dtype, ord):
-        input_shape = (5,)
+    @pytest.mark.parametrize("input_shape", input_shapes)
+    def test_norm(self, input_shape, input_dtype, ord):
         scalar, key = randn((), dtype=input_dtype, key=self.key)
 
         Id = linop.ScaledIdentity(scalar=scalar, input_shape=input_shape, input_dtype=input_dtype)
@@ -310,6 +333,7 @@ class TestScaledIdentity:
         )
         n1 = Id.norm(ord=ord)
         n2 = D.norm(ord=ord)
+        assert n1.ndim == 0
         snp.testing.assert_allclose(n1, n2, rtol=1e-6)
 
     def test_norm_except(self):

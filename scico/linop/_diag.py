@@ -162,6 +162,26 @@ class Diagonal(LinearOperator):
         else:
             return self(other)
 
+    def _matrix_diagonal(self) -> Array:
+        """Return the main diagonal of the matrix representing this operator.
+
+        Return the main diagonal of the matrix representing this
+        operator, as a one-dimensional array of length `input_size`.
+        It consists of `diagonal`, broadcast to the input shape of this
+        operator and flattened, and therefore differs from a flattened
+        `diagonal` when the operator was constructed with an
+        `input_shape` differing from the shape of `diagonal`, since each
+        entry of the latter then corresponds to more than one entry of
+        the matrix diagonal.
+        """
+        if is_nested(self.input_shape):
+            diagonal: Union[Array, BlockArray] = snp.blockarray(
+                [snp.broadcast_to(d, s) for d, s in zip(self._diagonal, self.input_shape)]
+            )
+        else:
+            diagonal = snp.broadcast_to(self._diagonal, self.input_shape)
+        return snp.ravel(diagonal)
+
     def norm(self, ord=None):  # pylint: disable=W0622
         """Compute the matrix norm of the diagonal operator.
 
@@ -184,7 +204,7 @@ class Diagonal(LinearOperator):
             mord = snp.inf
         if mord not in ordfunc:
             raise ValueError(f"Invalid value {ord} for argument 'ord'.")
-        return ordfunc[mord](self._diagonal)
+        return ordfunc[mord](self._matrix_diagonal())
 
 
 class ScaledIdentity(Diagonal):
@@ -203,10 +223,11 @@ class ScaledIdentity(Diagonal):
             input_shape: Shape of input array.
             input_dtype: `dtype` of input argument.
         """
+        self._scalar = scalar * snp.ones((), dtype=input_dtype)
         if is_nested(input_shape):
-            diagonal = scalar * snp.ones(((),) * len(input_shape), dtype=input_dtype)
+            diagonal = snp.blockarray((self._scalar,) * len(input_shape))
         else:
-            diagonal = scalar * snp.ones((), dtype=input_dtype)
+            diagonal = self._scalar
         super().__init__(
             diagonal=diagonal,
             input_shape=input_shape,
@@ -221,14 +242,14 @@ class ScaledIdentity(Diagonal):
     def conj(self) -> ScaledIdentity:
         """Complex conjugate of this :class:`ScaledIdentity`."""
         return ScaledIdentity(
-            scalar=self._diagonal.conj(), input_shape=self.input_shape, input_dtype=self.input_dtype
+            scalar=self._scalar.conj(), input_shape=self.input_shape, input_dtype=self.input_dtype
         )
 
     @property
     def gram_op(self) -> ScaledIdentity:
         """Gram operator of this :class:`ScaledIdentity`."""
         return ScaledIdentity(
-            scalar=self._diagonal * self._diagonal.conj(),
+            scalar=self._scalar * self._scalar.conj(),
             input_shape=self.input_shape,
             input_dtype=self.input_dtype,
         )
@@ -237,7 +258,7 @@ class ScaledIdentity(Diagonal):
     def __add__(self, other):
         if self.input_shape == other.input_shape:
             return ScaledIdentity(
-                scalar=self._diagonal + other._diagonal,
+                scalar=self._scalar + other._scalar,
                 input_shape=self.input_shape,
                 input_dtype=self.input_dtype,
             )
@@ -247,7 +268,7 @@ class ScaledIdentity(Diagonal):
     def __sub__(self, other):
         if self.input_shape == other.input_shape:
             return ScaledIdentity(
-                scalar=self._diagonal - other._diagonal,
+                scalar=self._scalar - other._scalar,
                 input_shape=self.input_shape,
                 input_dtype=self.input_dtype,
             )
@@ -256,7 +277,7 @@ class ScaledIdentity(Diagonal):
     @_wrap_mul_div_scalar
     def __mul__(self, scalar):
         return ScaledIdentity(
-            scalar=self._diagonal * scalar,
+            scalar=self._scalar * scalar,
             input_shape=self.input_shape,
             input_dtype=self.input_dtype,
         )
@@ -264,7 +285,7 @@ class ScaledIdentity(Diagonal):
     @_wrap_mul_div_scalar
     def __truediv__(self, scalar):
         return ScaledIdentity(
-            scalar=self._diagonal / scalar,
+            scalar=self._scalar / scalar,
             input_shape=self.input_shape,
             input_dtype=self.input_dtype,
         )
@@ -276,12 +297,12 @@ class ScaledIdentity(Diagonal):
                 raise ValueError(f"Shapes {self.shape} and {other.shape} do not match.")
             if isinstance(other, ScaledIdentity):
                 return ScaledIdentity(
-                    scalar=self._diagonal * other._diagonal,
+                    scalar=self._scalar * other._scalar,
                     input_shape=self.input_shape,
                     input_dtype=self.input_dtype,
                 )
             else:
-                return self._with_diagonal(self._diagonal * other.diagonal)
+                return self._with_diagonal(self._scalar * other.diagonal)
         else:
             return self(other)
 
@@ -294,11 +315,11 @@ class ScaledIdentity(Diagonal):
         """
         N = self.input_size
         if ord is None or ord == "fro":
-            return snp.abs(self._diagonal) * snp.sqrt(N)
+            return snp.abs(self._scalar) * snp.sqrt(N)
         elif ord == "nuc":
-            return snp.abs(self._diagonal) * N
+            return snp.abs(self._scalar) * N
         elif ord in (-snp.inf, -1, -2, 1, 2, snp.inf):
-            return snp.abs(self._diagonal)
+            return snp.abs(self._scalar)
         else:
             raise ValueError(f"Invalid value {ord} for argument 'ord'.")
 

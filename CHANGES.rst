@@ -74,6 +74,14 @@ Version 0.0.8   (unreleased)
   accepted by the operator from which they were derived. A ``diagonal``
   that broadcasts against ``input_shape`` to a larger shape is no longer
   accepted, since the resulting operator is not diagonal.
+• Fix ``linop.Diagonal.norm``, which computed a norm of the diagonal
+  array rather than of the matrix represented by the operator, and
+  therefore returned the wrong value for ``ord`` of ``"fro"`` or
+  ``"nuc"`` whenever the operator was constructed with an
+  ``input_shape`` differing from the shape of its diagonal. It also
+  returned a ``BlockArray`` rather than a scalar for a ``BlockArray``
+  diagonal and an ``ord`` of ``±inf``, ``±1`` or ``±2``, as did
+  ``linop.ScaledIdentity.norm`` for a nested ``input_shape``.
 • Various bug fixes and minor improvements.
 
 
