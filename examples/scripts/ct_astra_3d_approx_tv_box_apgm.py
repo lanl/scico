@@ -34,7 +34,6 @@ from jax.sharding import AxisType, NamedSharding
 from jax.sharding import PartitionSpec as P
 
 import komplot as kplt
-from mpl_toolkits.axes_grid1 import make_axes_locatable
 
 import scico.numpy as snp
 from scico import functional, linop, loss, metric
@@ -142,24 +141,23 @@ print(
 """
 Show the recovered image.
 """
-fig, ax = kplt.subplots(nrows=1, ncols=2, layout="constrained", figsize=(12.5, 6))
+fig, ax = kplt.subplots(
+    nrows=1, ncols=2, cbar=[False, True], layout="constrained", figsize=(12.5, 6)
+)
 kplt.imview(
     vol[32],
     title="Ground truth (central slice)",
     cmap=kplt.cm.Blues,
-    show_cbar=None,
     ax=ax[0],
 )
-kplt.imview(
+imv = kplt.imview(
     vol_recon[32],
     title="TV Reconstruction (central slice)\nSNR: %.2f (dB), MAE: %.3f"
     % (metric.snr(vol, vol_recon), metric.mae(vol, vol_recon)),
     cmap=kplt.cm.Blues,
     ax=ax[1],
 )
-divider = make_axes_locatable(ax[1])
-cax = divider.append_axes("right", size="5%", pad=0.1)
-fig.colorbar(ax[1].get_images()[0], cax=cax, label="arbitrary units")
+imv.cbar_axes.set_ylabel("arbitrary units")
 fig.get_layout_engine().set(w_pad=0.55, h_pad=0.05)
 fig.show()
 
