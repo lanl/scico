@@ -82,6 +82,11 @@ Version 0.0.8   (unreleased)
   returned a ``BlockArray`` rather than a scalar for a ``BlockArray``
   diagonal and an ``ord`` of ``±inf``, ``±1`` or ``±2``, as did
   ``linop.ScaledIdentity.norm`` for a nested ``input_shape``.
+• Fix ``flax.examples`` BSDS500 data loader, which failed to re-download
+  the data when a cache directory created by a previous, incomplete
+  download attempt was present but did not contain the expected data
+  file. Also make the ``.npz`` files written by this and other example
+  data downloaders immune to corruption by an interrupted write.
 • Various bug fixes and minor improvements.
 
 
