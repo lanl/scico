@@ -67,6 +67,13 @@ Version 0.0.8   (unreleased)
   ``pyproject.toml``.
 • Increase minimum supported Python version to 3.11.
 • Improve consistency of inline markup in docstrings and documentation.
+• Fix the shapes of the operators derived from a ``linop.Diagonal``
+  constructed with an ``input_shape`` differing from the shape of its
+  diagonal, which previously reverted to the shape of the diagonal, so
+  that the derived operators raised an error when applied to an array
+  accepted by the operator from which they were derived. A ``diagonal``
+  that broadcasts against ``input_shape`` to a larger shape is no longer
+  accepted, since the resulting operator is not diagonal.
 • Various bug fixes and minor improvements.
 
 

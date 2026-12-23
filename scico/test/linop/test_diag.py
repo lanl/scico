@@ -36,16 +36,18 @@ class TestDiagonal:
     def test_eval_broadcasting(self, diagonal_dtype):
         # array broadcast
         diagonal, key = randn((3, 1, 4), dtype=diagonal_dtype, key=self.key)
-        x, key = randn((5, 1), dtype=diagonal_dtype, key=key)
+        x, key = randn((3, 5, 4), dtype=diagonal_dtype, key=key)
         D = linop.Diagonal(diagonal, x.shape)
-        assert (D @ x).shape == (3, 5, 4)
+        assert D.shape == (x.shape, x.shape)
+        assert (D @ x).shape == x.shape
         np.testing.assert_allclose((diagonal * x).ravel(), (D @ x).ravel(), rtol=1e-5)
 
         # blockarray broadcast
-        diagonal, key = randn(((3, 1, 4), (5, 5)), dtype=diagonal_dtype, key=self.key)
-        x, key = randn(((5, 1), (1,)), dtype=diagonal_dtype, key=key)
+        diagonal, key = randn(((3, 1, 4), (5, 1)), dtype=diagonal_dtype, key=self.key)
+        x, key = randn(((3, 5, 4), (5, 5)), dtype=diagonal_dtype, key=key)
         D = linop.Diagonal(diagonal, x.shape)
-        assert (D @ x).shape == ((3, 5, 4), (5, 5))
+        assert D.shape == (x.shape, x.shape)
+        assert (D @ x).shape == x.shape
         snp.testing.assert_allclose((diagonal * x), (D @ x), rtol=1e-5)
 
         # blockarray x array -> error
@@ -59,6 +61,50 @@ class TestDiagonal:
         x, key = randn(((5, 1), (1,)), dtype=diagonal_dtype, key=key)
         with pytest.raises(ValueError):
             D = linop.Diagonal(diagonal, x.shape)
+
+    @pytest.mark.parametrize("diagonal_dtype", [np.float32, np.complex64])
+    def test_init_expanding_broadcast(self, diagonal_dtype):
+        # A diagonal that broadcasts to a shape larger than the input shape
+        # would not represent a diagonal operator.
+
+        # array broadcast
+        diagonal, key = randn((3, 1, 4), dtype=diagonal_dtype, key=self.key)
+        with pytest.raises(ValueError, match="same shape"):
+            linop.Diagonal(diagonal, (5, 1))
+
+        # blockarray broadcast
+        diagonal, key = randn(((3, 1, 4), (5, 5)), dtype=diagonal_dtype, key=key)
+        with pytest.raises(ValueError, match="same shape"):
+            linop.Diagonal(diagonal, ((5, 1), (1,)))
+
+    def test_init_integer_shape(self):
+        # A bare integer input_shape is a shorthand for a one-dimensional
+        # shape, as for Operator.
+        diagonal, key = randn((8,), dtype=np.float32, key=self.key)
+        assert linop.Diagonal(diagonal, 8).shape == ((8,), (8,))
+        assert linop.Diagonal(snp.ones(()), 8).shape == ((8,), (8,))
+
+    @pytest.mark.parametrize("diagonal_dtype", [np.float32, np.complex64])
+    def test_broadcasting_derived_ops(self, diagonal_dtype):
+        # Operators derived from a Diagonal with a broadcast input_shape
+        # must have the same shape as it, and act on the same arrays.
+        diagonal, key = randn((4,), dtype=diagonal_dtype, key=self.key)
+        x, key = randn((3, 4), dtype=diagonal_dtype, key=key)
+        D = linop.Diagonal(diagonal, input_shape=x.shape)
+        assert D.shape == ((3, 4), (3, 4))
+        for Dd in (D.T, D.H, D.conj(), D.gram_op, 2.0 * D, D * 2.0, D / 2.0, D + D, D - D, D @ D):
+            assert Dd.shape == D.shape
+            assert Dd.input_dtype == D.input_dtype
+        snp.testing.assert_allclose(D.T @ x, diagonal * x, rtol=1e-5)
+        snp.testing.assert_allclose(D.H @ x, D.adj(x), rtol=1e-5)
+        snp.testing.assert_allclose(D.conj() @ x, diagonal.conj() * x, rtol=1e-5)
+        snp.testing.assert_allclose(D.gram_op @ x, D.adj(D @ x), rtol=1e-5)
+        snp.testing.assert_allclose((2.0 * D) @ x, 2.0 * (D @ x), rtol=1e-5)
+        snp.testing.assert_allclose((D / 2.0) @ x, (D @ x) / 2.0, rtol=1e-5)
+        snp.testing.assert_allclose((D + D) @ x, 2.0 * (D @ x), rtol=1e-5)
+        snp.testing.assert_allclose((D - D) @ x, snp.zeros(x.shape, dtype=x.dtype), atol=1e-6)
+        snp.testing.assert_allclose((D @ D) @ x, D @ (D @ x), rtol=1e-5)
+        adjoint_test(D)
 
     @pytest.mark.parametrize("diagonal_dtype", [np.float32, np.complex64])
     @pytest.mark.parametrize("input_shape", input_shapes)
@@ -220,6 +266,21 @@ class TestScaledIdentity:
         DId = operator(D, Id)
         assert isinstance(DId, linop.Diagonal)
         snp.testing.assert_allclose(DId @ x, operator(diagonal, scalar) * x, rtol=1e-6)
+
+    def test_matmul_broadcast_diagonal(self):
+        # The Diagonal resulting from ScaledIdentity @ Diagonal must have
+        # the input shape of its operands, not the shape of the diagonal.
+        input_dtype = np.float32
+        diagonal, key = randn((4,), dtype=input_dtype, key=self.key)
+        x, key = randn((3, 4), dtype=input_dtype, key=key)
+
+        Id = linop.ScaledIdentity(2.0, input_shape=x.shape, input_dtype=input_dtype)
+        D = linop.Diagonal(diagonal, input_shape=x.shape, input_dtype=input_dtype)
+
+        IdD = Id @ D
+        assert isinstance(IdD, linop.Diagonal)
+        assert IdD.shape == D.shape
+        snp.testing.assert_allclose(IdD @ x, 2.0 * diagonal * x, rtol=1e-6)
 
     def test_scale(self):
         input_shape = (5,)
