@@ -93,6 +93,8 @@ slice_examples = [
     np.s_[1:, ..., 2:],
     np.s_[np.newaxis],
     np.s_[:, np.newaxis],
+    np.s_[::-1],
+    np.s_[1:, ::-2],
 ]
 
 
