@@ -153,6 +153,22 @@ class TestBlockDiagonalLinearOperator:
 
         assert x == x_expected
 
+    @pytest.mark.parametrize("collapse", [False, True])
+    def test_adjoint_complex(self, collapse):
+        # The adjoint of a stack of complex operators must be the
+        # conjugate transpose of each component, not the transpose.
+        key = jax.random.key(12345)
+        d1, key = randn((3,), dtype=snp.complex64, key=key)
+        d2, key = randn((3,), dtype=snp.complex64, key=key)
+        A1 = Diagonal(d1)
+        A2 = Diagonal(d2)
+        H = DiagonalStack((A1, A2), collapse_input=collapse, collapse_output=collapse)
+        adjoint_test(H, key=key)
+        y, key = randn(H.output_shape, dtype=snp.complex64, key=key)
+        x = H.H @ y
+        np.testing.assert_allclose(x[0], A1.H @ y[0], rtol=1e-6)
+        np.testing.assert_allclose(x[1], A2.H @ y[1], rtol=1e-6)
+
     def test_input_collapse(self):
         S = (3, 4)
         A1 = Identity(S)
