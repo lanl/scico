@@ -7,6 +7,7 @@ import pytest
 import scico.numpy as snp
 from scico.linop import (
     Convolve,
+    Diagonal,
     DiagonalReplicated,
     DiagonalStack,
     Identity,
@@ -187,3 +188,26 @@ class TestDiagonalReplicated:
         y = D.T(D(x))
         np.testing.assert_allclose(y[0], A.T(A(x[0])))
         np.testing.assert_allclose(y[1], A.T(A(x[1])))
+
+    @pytest.mark.parametrize(
+        "input_axis, output_axis", [(0, 1), (1, 0), (0, 2), (2, 0), (1, 2), (2, 1)]
+    )
+    def test_adjoint_distinct_axes(self, input_axis, output_axis):
+        # The adjoint maps from the output space to the input space, so it
+        # must map over the output replication axis and place the result
+        # on the input replication axis.
+        x, key = randn((3, 4), key=self.key)
+        A = Diagonal(x)
+        D = DiagonalReplicated(A, 2, input_axis=input_axis, output_axis=output_axis)
+        adjoint_test(D, key=key)
+
+    def test_adjoint_distinct_axes_square(self):
+        # With a square component operator, swapped axes do not raise an
+        # error but give a wrong result.
+        d, key = randn((2, 2), key=self.key)
+        A = Diagonal(d)
+        D = DiagonalReplicated(A, 2, input_axis=0, output_axis=1)
+        y, key = randn(D.output_shape, key=key)
+        x = D.T @ y
+        np.testing.assert_allclose(x[0], A.T @ y[:, 0], rtol=1e-6)
+        np.testing.assert_allclose(x[1], A.T @ y[:, 1], rtol=1e-6)
