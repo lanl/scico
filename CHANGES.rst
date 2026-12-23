@@ -24,8 +24,8 @@ Version 0.0.8   (unreleased)
   of the ``xdesign`` package, which cannot otherwise be imported with
   ``setuptools`` 82.0.0 or later. The usage examples and
   ``flax.examples`` now obtain those components from this module.
-• Support ``jaxlib`` and ``jax`` versions 0.8.0 to 0.12.1.
-• Support ``flax`` versions 0.8.0 to 0.12.10.
+• Support ``jaxlib`` and ``jax`` versions 0.8.0 to 0.12.2.
+• Support ``flax`` versions 0.8.0 to 0.12.12.
 • Add limited support for sharded arrays.
 • Data acquisition functions ``volume_read``, ``epfl_deconv_data``,
   ``get_epfl_deconv_data``, ``ucb_diffusercam_data`` and
@@ -74,6 +74,14 @@ Version 0.0.8   (unreleased)
   accepted by the operator from which they were derived. A ``diagonal``
   that broadcasts against ``input_shape`` to a larger shape is no longer
   accepted, since the resulting operator is not diagonal.
+• Fix ``linop.Diagonal.norm``, which computed a norm of the diagonal
+  array rather than of the matrix represented by the operator, and
+  therefore returned the wrong value for ``ord`` of ``"fro"`` or
+  ``"nuc"`` whenever the operator was constructed with an
+  ``input_shape`` differing from the shape of its diagonal. It also
+  returned a ``BlockArray`` rather than a scalar for a ``BlockArray``
+  diagonal and an ``ord`` of ``±inf``, ``±1`` or ``±2``, as did
+  ``linop.ScaledIdentity.norm`` for a nested ``input_shape``.
 • Various bug fixes and minor improvements.
 
 
