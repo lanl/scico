@@ -74,6 +74,11 @@ Version 0.0.8   (unreleased)
   accepted by the operator from which they were derived. A ``diagonal``
   that broadcasts against ``input_shape`` to a larger shape is no longer
   accepted, since the resulting operator is not diagonal.
+• Fix ``flax.examples`` BSDS500 data loader, which failed to re-download
+  the data when a cache directory created by a previous, incomplete
+  download attempt was present but did not contain the expected data
+  file. Also make the ``.npz`` files written by this and other example
+  data downloaders immune to corruption by an interrupted write.
 • Various bug fixes and minor improvements.
 
 
