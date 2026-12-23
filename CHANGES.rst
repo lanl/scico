@@ -87,6 +87,10 @@ Version 0.0.8   (unreleased)
   download attempt was present but did not contain the expected data
   file. Also make the ``.npz`` files written by this and other example
   data downloaders immune to corruption by an interrupted write.
+• Fix ``functional.Functional.grad``, which could return a result with
+  an incorrect, unusable array sharding when the functional depends on
+  a sharded ``LinearOperator`` implemented via a host callback, such as
+  ``linop.xray.astra.XRayTransform3D``.
 • Various bug fixes and minor improvements.
 
 
