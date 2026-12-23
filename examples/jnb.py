@@ -123,10 +123,9 @@ def notebook_executed(nbfn):
     try:
         nb = nbformat.read(nbfn, as_version=4)
     except (AttributeError, nbformat.reader.NotJSONError):
-        raise RuntimeError("Error reading notebook file %s." % pth)
-    cells = nb["worksheets"][0]["cells"]
-    for n in range(len(nb["cells"])):
-        if cells[n].cell_type == "code" and cells[n].execution_count is None:
+        raise RuntimeError("Error reading notebook file %s." % nbfn)
+    for cell in nb["cells"]:
+        if cell["cell_type"] == "code" and cell["execution_count"] is None:
             return False
     return True
 
