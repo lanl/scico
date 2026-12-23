@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 import psutil
-from jnb import execute_notebook, script_to_notebook
+from jnb import execute_notebook, notebook_executed, script_to_notebook
 
 examples_dir = Path(__file__).resolve().parent  # absolute path to ../scico/examples/
 
@@ -69,6 +69,13 @@ argparser.add_argument(
     "--no-exec", action="store_true", help="Create/update notebooks but don't execute them."
 )
 argparser.add_argument(
+    "--unexecuted",
+    action="store_true",
+    help="Only process notebooks that have not been executed (i.e. have at least one code "
+    "cell with no execution count), or that do not yet exist, regardless of timestamps. "
+    "Takes precedence over --all.",
+)
+argparser.add_argument(
     "--no-ray",
     action="store_true",
     help="Execute notebooks serially, without the use of ray parallelization.",
@@ -113,6 +120,12 @@ scripts = []
 for s in scriptnames:
     spath = script_path(s)
     npath = notebook_path(s)
+    if args.unexecuted:
+        # Only convert/execute scripts whose notebook does not exist or has not been
+        # fully executed, irrespective of --all and timestamps.
+        if not npath.is_file() or not notebook_executed(npath):
+            scripts.append(s)
+        continue
     # If scripts specified on command line or --all flag specified, convert all scripts.
     # Otherwise, only convert scripts that have a newer timestamp than their corresponding
     # notebooks, or that have not previously been converted (i.e. corresponding notebook
