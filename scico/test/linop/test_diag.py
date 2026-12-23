@@ -77,6 +77,13 @@ class TestDiagonal:
         with pytest.raises(ValueError, match="same shape"):
             linop.Diagonal(diagonal, ((5, 1), (1,)))
 
+    def test_init_integer_shape(self):
+        # A bare integer input_shape is a shorthand for a one-dimensional
+        # shape, as for Operator.
+        diagonal, key = randn((8,), dtype=np.float32, key=self.key)
+        assert linop.Diagonal(diagonal, 8).shape == ((8,), (8,))
+        assert linop.Diagonal(snp.ones(()), 8).shape == ((8,), (8,))
+
     @pytest.mark.parametrize("diagonal_dtype", [np.float32, np.complex64])
     def test_broadcasting_derived_ops(self, diagonal_dtype):
         # Operators derived from a Diagonal with a broadcast input_shape
