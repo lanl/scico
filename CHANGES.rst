@@ -24,8 +24,8 @@ Version 0.0.8   (unreleased)
   of the ``xdesign`` package, which cannot otherwise be imported with
   ``setuptools`` 82.0.0 or later. The usage examples and
   ``flax.examples`` now obtain those components from this module.
-• Support ``jaxlib`` and ``jax`` versions 0.8.0 to 0.12.1.
-• Support ``flax`` versions 0.8.0 to 0.12.10.
+• Support ``jaxlib`` and ``jax`` versions 0.8.0 to 0.12.2.
+• Support ``flax`` versions 0.8.0 to 0.12.12.
 • Add limited support for sharded arrays.
 • Data acquisition functions ``volume_read``, ``epfl_deconv_data``,
   ``get_epfl_deconv_data``, ``ucb_diffusercam_data`` and
