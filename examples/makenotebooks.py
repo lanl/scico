@@ -20,6 +20,13 @@ from jnb import execute_notebook, script_to_notebook
 
 examples_dir = Path(__file__).resolve().parent  # absolute path to ../scico/examples/
 
+# Require example scripts that train a model to do a full training run rather than
+# using a cached model, so that the training log is included in the notebook output.
+# The cached model itself is left unchanged. This environment variable is inherited
+# by the notebook execution kernels, including those launched by ray, since it is
+# set before ray is initialized.
+os.environ["SCICO_ML_RETRAIN"] = "1"
+
 have_ray = True
 try:
     import ray
