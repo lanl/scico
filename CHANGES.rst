@@ -87,6 +87,11 @@ Version 0.0.8   (unreleased)
   download attempt was present but did not contain the expected data
   file. Also make the ``.npz`` files written by this and other example
   data downloaders immune to corruption by an interrupted write.
+• Fix ``linop.xray.astra`` classes, which raised a ``ValueError`` on a
+  CUDA GPU host when the ASTRA toolbox internals required a writable
+  buffer, by reverting the read-only, zero-copy host array views
+  introduced in #723 back to array copies. Also fix an example script
+  that accessed a private, unexported ``linop.xray.astra`` function.
 • Various bug fixes and minor improvements.
 
 
