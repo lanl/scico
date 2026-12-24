@@ -92,6 +92,10 @@ Version 0.0.8   (unreleased)
   buffer, by reverting the read-only, zero-copy host array views
   introduced in #723 back to array copies. Also fix an example script
   that accessed a private, unexported ``linop.xray.astra`` function.
+• Fix ``functional.Functional.grad``, which could return a result with
+  an incorrect, unusable array sharding when the functional depends on
+  a sharded ``LinearOperator`` implemented via a host callback, such as
+  ``linop.xray.astra.XRayTransform3D``.
 • Various bug fixes and minor improvements.
 
 
