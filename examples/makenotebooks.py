@@ -9,7 +9,6 @@
 # for usage details.
 
 import argparse
-import logging
 import os
 import re
 import signal
@@ -204,10 +203,8 @@ failed = []
 # Execute notebooks corresponding to serial_scripts
 for s in serial_scripts:
     npath = notebook_path(s)
-    if args.verbose or args.test:
-        print(f"Executing notebook corresponding to script {s}")
     if not args.test:
-        if not execute_notebook(npath, verbose=args.verbose, quiet=args.suppress_stderr):
+        if not execute_notebook(npath, quiet=args.suppress_stderr):
             failed.append(npath.name)
 
 
@@ -224,8 +221,11 @@ if parallel_scripts:
     # Ray is an implementation detail of parallel execution and should be
     # transparent to the user: suppress its startup banner and the
     # "(ray_run_nb pid=...)" prefix it adds to forwarded worker output.
-    os.environ["RAY_DISABLE_WORKER_LOG_PREFIX"] = "1"
-    ray.init(logging_level=logging.WARNING)
+    # Setting a non-default logging_config is what makes Ray omit the
+    # prefix (see print_worker_logs() in ray._private.worker); log_level
+    # must be set there rather than via the separate logging_level
+    # argument, which is overridden once logging_config is supplied.
+    ray.init(logging_config=ray.LoggingConfig(encoding="TEXT", log_level="WARNING"))
 
     ngpu = 0
     ar = ray.available_resources()
@@ -237,8 +237,8 @@ if parallel_scripts:
 
     # Function to execute each notebook with available resources suitably divided
     @ray.remote(num_cpus=ncpu, num_gpus=ngpu)
-    def ray_run_nb(fname, verbose=args.verbose, quiet=args.suppress_stderr):
-        return execute_notebook(fname, verbose=verbose, quiet=quiet)
+    def ray_run_nb(fname, quiet=args.suppress_stderr):
+        return execute_notebook(fname, quiet=quiet)
 
     if not args.test:
         # Execute relevant notebooks in parallel
