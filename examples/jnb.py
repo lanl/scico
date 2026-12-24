@@ -17,6 +17,10 @@ import nbformat
 from nbconvert.preprocessors import CellExecutionError, ExecutePreprocessor
 from py2jn.tools import py_string_to_notebook, write_notebook
 
+GREEN = "\033[32m"
+RED = "\033[31m"
+RESET = "\033[0m"
+
 
 @contextlib.contextmanager
 def suppress_stderr():
@@ -125,14 +129,11 @@ def read_notebook(fname):
     return nb
 
 
-def execute_notebook(fname, verbose=False, quiet=False):
+def execute_notebook(fname, quiet=False):
     """Execute the specified notebook file.
 
     Args:
         fname: Path of notebook file to execute.
-        verbose: Flag indicating whether to print a status message on
-           successful execution. An error message is always printed
-           (to stderr) on failure, regardless of this flag.
         quiet: Flag indicating whether to suppress stderr output
            produced internally during execution (e.g. Jupyter kernel
            warnings), which is not captured in the notebook itself.
@@ -140,6 +141,7 @@ def execute_notebook(fname, verbose=False, quiet=False):
     """
 
     bname = os.path.basename(fname)
+    print(f"Executing {bname}")
     with open(fname) as f:
         nb = nbformat.read(f, as_version=4)
     ep = ExecutePreprocessor(timeout=None)
@@ -154,10 +156,9 @@ def execute_notebook(fname, verbose=False, quiet=False):
         with open(fname, "w", encoding="utf-8") as f:
             nbformat.write(nb, f)
     except CellExecutionError:
-        print(f"ERROR executing {bname}", file=sys.stderr)
+        print(f"{bname} {RED}failed{RESET}", file=sys.stderr)
         return False
-    if verbose:
-        print(f"{bname} done in {(t1 - t0):.1e} s")
+    print(f"{bname} {GREEN}completed{RESET} in {(t1 - t0):.1e} s")
     return True
 
 
