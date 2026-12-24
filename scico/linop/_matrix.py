@@ -30,17 +30,17 @@ def _wrap_add_sub_matrix(func, op):
     @wraps(func)
     def wrapper(a, b):
         if np.isscalar(b):
-            return MatrixOperator(op(a.A, b))
+            return MatrixOperator(op(a.A, b), input_cols=a.input_cols)
 
         if isinstance(b, MatrixOperator):
             if a.shape == b.shape:
-                return MatrixOperator(op(a.A, b.A))
+                return MatrixOperator(op(a.A, b.A), input_cols=a.input_cols)
 
             raise ValueError(f"MatrixOperator shapes {a.shape} and {b.shape} do not match.")
 
         if isinstance(b, (jnp.ndarray, np.ndarray)):
             if a.matrix_shape == b.shape:
-                return MatrixOperator(op(a.A, b))
+                return MatrixOperator(op(a.A, b), input_cols=a.input_cols)
 
             raise ValueError(f"Shapes {a.matrix_shape} and {b.shape} do not match.")
 
@@ -88,6 +88,7 @@ class MatrixOperator(LinearOperator):
             raise TypeError(f"Expected a two-dimensional array, got array of shape {A.shape}.")
 
         self.__array__ = A.__array__  # enables jnp.array(H)
+        self.input_cols: int = input_cols  #: Number of columns of matrix input
 
         if input_cols == 0:
             input_shape = A.shape[1]
@@ -107,7 +108,7 @@ class MatrixOperator(LinearOperator):
                     return self
 
                 if isinstance(other, MatrixOperator):
-                    return MatrixOperator(A=self.A @ other.A)
+                    return MatrixOperator(A=self.A @ other.A, input_cols=self.input_cols)
 
                 # must be a generic linop so return composition of the two
                 return LinearOperator(
@@ -146,23 +147,23 @@ class MatrixOperator(LinearOperator):
         return -self + other
 
     def __neg__(self) -> MatrixOperator:
-        return MatrixOperator(-self.A)
+        return MatrixOperator(-self.A, input_cols=self.input_cols)
 
     # Could write another wrapper for mul, truediv, and rtuediv, but there is
     # no operator.__rtruediv__;  have to write that case out manually anyway.
     def __mul__(self, other):
         if np.isscalar(other):
-            return MatrixOperator(other * self.A)
+            return MatrixOperator(other * self.A, input_cols=self.input_cols)
 
         if isinstance(other, MatrixOperator):
             if self.shape == other.shape:
-                return MatrixOperator(self.A * other.A)
+                return MatrixOperator(self.A * other.A, input_cols=self.input_cols)
 
             raise ValueError(f"Shapes {self.shape} and {other.shape} do not match.")
 
         if isinstance(other, (jnp.ndarray, np.ndarray)):
             if self.matrix_shape == other.shape:
-                return MatrixOperator(self.A * other)
+                return MatrixOperator(self.A * other, input_cols=self.input_cols)
 
             raise ValueError(f"Shapes {self.matrix_shape} and {other.shape} do not match.")
 
@@ -175,16 +176,16 @@ class MatrixOperator(LinearOperator):
 
     def __truediv__(self, other):
         if np.isscalar(other):
-            return MatrixOperator(self.A / other)
+            return MatrixOperator(self.A / other, input_cols=self.input_cols)
 
         if isinstance(other, MatrixOperator):
             if self.shape == other.shape:
-                return MatrixOperator(self.A / other.A)
+                return MatrixOperator(self.A / other.A, input_cols=self.input_cols)
             raise ValueError(f"Shapes {self.shape} and {other.shape} do not match.")
 
         if isinstance(other, (jnp.ndarray, np.ndarray)):
             if self.matrix_shape == other.shape:
-                return MatrixOperator(self.A / other)
+                return MatrixOperator(self.A / other, input_cols=self.input_cols)
 
             raise ValueError(f"Shapes {self.matrix_shape} and {other.shape} do not match.")
 
@@ -194,11 +195,11 @@ class MatrixOperator(LinearOperator):
 
     def __rtruediv__(self, other):
         if np.isscalar(other):
-            return MatrixOperator(other / self.A)
+            return MatrixOperator(other / self.A, input_cols=self.input_cols)
 
         if isinstance(other, (jnp.ndarray, np.ndarray)):
             if self.matrix_shape == other.shape:
-                return MatrixOperator(other / self.A)
+                return MatrixOperator(other / self.A, input_cols=self.input_cols)
 
             raise ValueError(f"Shapes {other.shape} and {self.matrix_shape} do not match.")
 
@@ -216,7 +217,7 @@ class MatrixOperator(LinearOperator):
         Return a :class:`.MatrixOperator` corresponding to the transpose
         of this matrix.
         """
-        return MatrixOperator(self.A.T)
+        return MatrixOperator(self.A.T, input_cols=self.input_cols)
 
     @property
     def H(self) -> MatrixOperator:
@@ -225,7 +226,7 @@ class MatrixOperator(LinearOperator):
         Return a :class:`.MatrixOperator` corresponding to the Hermitian
         (conjugate) transpose of this matrix.
         """
-        return MatrixOperator(self.A.conj().T)
+        return MatrixOperator(self.A.conj().T, input_cols=self.input_cols)
 
     def conj(self) -> MatrixOperator:
         """Complex conjugate of this :class:`.MatrixOperator`.
@@ -233,7 +234,7 @@ class MatrixOperator(LinearOperator):
         Return a :class:`.MatrixOperator` with complex conjugated
         elements.
         """
-        return MatrixOperator(A=self.A.conj())
+        return MatrixOperator(A=self.A.conj(), input_cols=self.input_cols)
 
     def adj(self, y):
         return self.A.conj().T @ y
@@ -248,7 +249,7 @@ class MatrixOperator(LinearOperator):
 
         Return a new :class:`.LinearOperator` `G` such that
         :code:`G(x) = A.adj(A(x))`."""
-        return MatrixOperator(A=self.A.conj().T @ self.A)
+        return MatrixOperator(A=self.A.conj().T @ self.A, input_cols=self.input_cols)
 
     def norm(self, ord=None, axis=None, keepdims=False):  # pylint: disable=W0622
         """Compute the norm of the dense matrix `self.A`.

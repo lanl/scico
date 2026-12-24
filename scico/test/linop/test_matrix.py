@@ -220,6 +220,23 @@ class TestMatrix:
         AB = Ao @ Bo
         np.testing.assert_allclose((Ao @ Bo) @ x, Ao @ (Bo @ x), rtol=5e-5)
 
+    def test_input_cols_derived(self):
+        # Operators derived from a MatrixOperator with matrix input must
+        # retain the number of input columns.
+        A, key = randn((4, 6), key=self.key)
+        Ao = MatrixOperator(A, input_cols=2)
+        for Bo in (-Ao, 2.0 * Ao, Ao / 2.0, Ao + Ao, Ao - Ao, Ao * Ao, Ao.conj()):
+            assert Bo.shape == Ao.shape
+        for Bo in (Ao.T, Ao.H):
+            assert Bo.input_shape == Ao.output_shape
+            assert Bo.output_shape == Ao.input_shape
+        assert Ao.gram_op.shape == (Ao.input_shape, Ao.input_shape)
+
+        x, key = randn(Ao.input_shape, dtype=Ao.input_dtype, key=key)
+        AHA = Ao.H @ Ao
+        assert AHA.shape == (Ao.input_shape, Ao.input_shape)
+        np.testing.assert_allclose(AHA @ x, A.T @ A @ x, rtol=5e-5)
+
     def test_matmul_linop(self):
         A, key = randn((4, 6), key=self.key)
         B, key = randn((6, 3), key=key)
