@@ -9,6 +9,7 @@
 # for usage details.
 
 import argparse
+import logging
 import os
 import re
 import signal
@@ -220,7 +221,11 @@ if parallel_scripts:
 
     # Execute notebooks in parallel using ray
     nproc = len(parallel_scripts)
-    ray.init()
+    # Ray is an implementation detail of parallel execution and should be
+    # transparent to the user: suppress its startup banner and the
+    # "(ray_run_nb pid=...)" prefix it adds to forwarded worker output.
+    os.environ["RAY_DISABLE_WORKER_LOG_PREFIX"] = "1"
+    ray.init(logging_level=logging.WARNING)
 
     ngpu = 0
     ar = ray.available_resources()
