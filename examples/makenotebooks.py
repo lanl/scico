@@ -140,21 +140,38 @@ for s in scriptnames:
     if args.unexecuted:
         # Only convert/execute scripts whose notebook does not exist or has not been
         # fully executed, irrespective of --all and timestamps.
-        if not npath.is_file() or not notebook_executed(npath):
+        if not npath.is_file():
+            if args.verbose:
+                print(f"{s}: selected (notebook does not exist)")
+            scripts.append(s)
+        elif not notebook_executed(npath):
+            if args.verbose:
+                print(f"{s}: selected (notebook not fully executed)")
             scripts.append(s)
         continue
     # If scripts specified on command line or --all flag specified, convert all scripts.
     # Otherwise, only convert scripts that have a newer timestamp than their corresponding
     # notebooks, or that have not previously been converted (i.e. corresponding notebook
     # file does not exist).
-    if (
-        args.all
-        or args.filename
-        or not npath.is_file()
-        or spath.stat().st_mtime > npath.stat().st_mtime
-    ):
-        # Add to the list of selected scripts
+    if args.all:
+        if args.verbose:
+            print(f"{s}: selected (--all specified)")
         scripts.append(s)
+    elif args.filename:
+        if args.verbose:
+            print(f"{s}: selected (specified on command line)")
+        scripts.append(s)
+    elif not npath.is_file():
+        if args.verbose:
+            print(f"{s}: selected (notebook does not exist)")
+        scripts.append(s)
+    else:
+        smtime = spath.stat().st_mtime
+        nmtime = npath.stat().st_mtime
+        if smtime > nmtime:
+            if args.verbose:
+                print(f"{s}: selected (script is {smtime - nmtime:.1f} s newer than notebook)")
+            scripts.append(s)
 
 if not scripts:
     if args.verbose:
