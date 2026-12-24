@@ -44,6 +44,16 @@ def script_uses_ray(fname):
     )
 
 
+def script_uses_sharding(fname):
+    """Determine whether a script uses jax array sharding."""
+
+    with open(fname, "r") as f:
+        text = f.read()
+    return bool(re.search("^import jax.sharding", text, re.MULTILINE)) or bool(
+        re.search("^from jax.sharding import", text, re.MULTILINE)
+    )
+
+
 def script_path(sname):
     """Get script path from script name."""
 
@@ -66,7 +76,7 @@ argparser.add_argument(
     "Has no effect when files to process are explicitly specified.",
 )
 argparser.add_argument(
-    "--no-exec", action="store_true", help="Create/update notebooks but don't execute them."
+    "--no-execute", action="store_true", help="Create/update notebooks but don't execute them."
 )
 argparser.add_argument(
     "--unexecuted",
@@ -79,6 +89,13 @@ argparser.add_argument(
     "--no-ray",
     action="store_true",
     help="Execute notebooks serially, without the use of ray parallelization.",
+)
+argparser.add_argument(
+    "--suppress-stderr",
+    action="store_true",
+    help="Suppress stderr output produced internally during notebook execution (e.g. "
+    "Jupyter kernel warnings), which is not captured in the notebook itself. Does not "
+    "affect this script's own status and error messages.",
 )
 argparser.add_argument(
     "--verbose",
@@ -149,13 +166,17 @@ if args.verbose:
     print(f"Processing scripts {', '.join(scripts)}")
 
 # Convert selected scripts to corresponding notebooks and determine which can be run in parallel
+if args.verbose or args.test:
+    print(f"Writing notebooks to {examples_dir / 'notebooks'}")
 serial_scripts = []
 parallel_scripts = []
 for s in scripts:
     spath = script_path(s)
     npath = notebook_path(s)
-    # Determine how script should be executed
-    if script_uses_ray(spath):
+    # Determine how script should be executed. Scripts that use ray themselves, or that
+    # use jax array sharding (which claims a mesh spanning all available devices), must
+    # not be run in parallel with other notebooks via ray.
+    if script_uses_ray(spath) or script_uses_sharding(spath):
         serial_scripts.append(s)
     else:
         parallel_scripts.append(s)
@@ -165,7 +186,7 @@ for s in scripts:
     if not args.test:
         script_to_notebook(spath, npath)
 
-if args.no_exec:
+if args.no_execute:
     if args.verbose:
         print("Notebooks will not be executed")
     sys.exit(0)
@@ -176,13 +197,17 @@ if args.no_ray or len(parallel_scripts) < 2:
     serial_scripts.extend(parallel_scripts)
     parallel_scripts = []
 
+# Names of notebooks (if any) that fail to execute, reported once the run finishes.
+failed = []
+
 # Execute notebooks corresponding to serial_scripts
 for s in serial_scripts:
     npath = notebook_path(s)
     if args.verbose or args.test:
         print(f"Executing notebook corresponding to script {s}")
     if not args.test:
-        execute_notebook(npath)
+        if not execute_notebook(npath, verbose=args.verbose, quiet=args.suppress_stderr):
+            failed.append(npath.name)
 
 
 # Execute notebooks corresponding to parallel_scripts
@@ -207,15 +232,18 @@ if parallel_scripts:
 
     # Function to execute each notebook with available resources suitably divided
     @ray.remote(num_cpus=ncpu, num_gpus=ngpu)
-    def ray_run_nb(fname):
-        execute_notebook(fname)
+    def ray_run_nb(fname, verbose=args.verbose, quiet=args.suppress_stderr):
+        return execute_notebook(fname, verbose=verbose, quiet=quiet)
 
     if not args.test:
         # Execute relevant notebooks in parallel
         try:
             notebooks = [notebook_path(s) for s in parallel_scripts]
             objrefs = [ray_run_nb.remote(nbfile) for nbfile in notebooks]
-            ray.wait(objrefs, num_returns=len(objrefs))
+            results = ray.get(objrefs)
+            for nbfile, ok in zip(notebooks, results):
+                if not ok:
+                    failed.append(nbfile.name)
         except KeyboardInterrupt:
             print("\nTerminating on keyboard interrupt")
             for ref in objrefs:
@@ -226,3 +254,6 @@ if parallel_scripts:
             children = process.children(recursive=True)
             for child in children:
                 os.kill(child.pid, signal.SIGTERM)
+
+if failed:
+    print(f"Failed to execute notebook(s): {', '.join(sorted(failed))}", file=sys.stderr)
