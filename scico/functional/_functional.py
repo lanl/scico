@@ -180,7 +180,27 @@ class Functional:
         Returns:
             The gradient at `x`.
         """
-        return self._grad(x)
+        g = self._grad(x)
+        # If an operator on which this functional depends uses a host
+        # callback (e.g. a LinearOperator wrapping a non-JAX external
+        # library), its result is committed to a single device, and
+        # that placement can leak through jax.jit's automatic sharding
+        # of the (jitted) gradient's output even when the callback's
+        # result is explicitly re-sharded before being returned, giving
+        # a result that matches `x` in value but not in sharding, and
+        # that jax may be unable to use in a subsequent sharded
+        # computation. Since the gradient of a functional always has
+        # the same shape and sharding as the point at which it is
+        # evaluated, this is corrected by re-sharding the gradient to
+        # match `x`, which is a cheap no-op when `g` is already
+        # correctly sharded.
+        if isinstance(x, BlockArray):
+            return g
+        try:
+            sharding = x.sharding
+        except AttributeError:
+            return g
+        return jax.device_put(g, device=sharding)
 
 
 class ScaledFunctional(Functional):
