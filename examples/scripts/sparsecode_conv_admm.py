@@ -5,8 +5,8 @@
 # with the package.
 
 r"""
-Convolutional Sparse Coding (ADMM)
-==================================
+Convolutional Sparse Coding
+===========================
 
 This example demonstrates the solution of a simple convolutional sparse
 coding problem
@@ -66,7 +66,7 @@ S = Sum(input_shape=C.output_shape, axis=0)
 A = S @ C
 
 
-"""
+r"""
 Construct test image from dictionary $\mathbf{h}$ and coefficient maps
 $\mathbf{x}_0$.
 """
@@ -81,7 +81,7 @@ Set functional and solver parameters.
 maxiter = 200  # number of ADMM iterations
 
 
-"""
+r"""
 Define loss function and regularization. Note the use of the
 $\ell_1 - \ell_2$ norm, which has been found to provide slightly better
 performance than the $\ell_1$ norm in this type of problem

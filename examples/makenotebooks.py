@@ -16,9 +16,16 @@ import sys
 from pathlib import Path
 
 import psutil
-from jnb import execute_notebook, script_to_notebook
+from jnb import execute_notebook, notebook_executed, script_to_notebook
 
 examples_dir = Path(__file__).resolve().parent  # absolute path to ../scico/examples/
+
+# Require example scripts that train a model to do a full training run rather than
+# using a cached model, so that the training log is included in the notebook output.
+# The cached model itself is left unchanged. This environment variable is inherited
+# by the notebook execution kernels, including those launched by ray, since it is
+# set before ray is initialized.
+os.environ["SCICO_ML_RETRAIN"] = "1"
 
 have_ray = True
 try:
@@ -34,6 +41,16 @@ def script_uses_ray(fname):
         text = f.read()
     return bool(re.search("^import ray", text, re.MULTILINE)) or bool(
         re.search("^import scico.ray", text, re.MULTILINE)
+    )
+
+
+def script_uses_sharding(fname):
+    """Determine whether a script uses jax array sharding."""
+
+    with open(fname, "r") as f:
+        text = f.read()
+    return bool(re.search("^import jax.sharding", text, re.MULTILINE)) or bool(
+        re.search("^from jax.sharding import", text, re.MULTILINE)
     )
 
 
@@ -59,12 +76,26 @@ argparser.add_argument(
     "Has no effect when files to process are explicitly specified.",
 )
 argparser.add_argument(
-    "--no-exec", action="store_true", help="Create/update notebooks but don't execute them."
+    "--no-execute", action="store_true", help="Create/update notebooks but don't execute them."
+)
+argparser.add_argument(
+    "--unexecuted",
+    action="store_true",
+    help="Only process notebooks that have not been executed (i.e. have at least one code "
+    "cell with no execution count), or that do not yet exist, regardless of timestamps. "
+    "Takes precedence over --all.",
 )
 argparser.add_argument(
     "--no-ray",
     action="store_true",
     help="Execute notebooks serially, without the use of ray parallelization.",
+)
+argparser.add_argument(
+    "--suppress-stderr",
+    action="store_true",
+    help="Suppress stderr output produced internally during notebook execution (e.g. "
+    "Jupyter kernel warnings), which is not captured in the notebook itself. Does not "
+    "affect this script's own status and error messages.",
 )
 argparser.add_argument(
     "--verbose",
@@ -106,6 +137,12 @@ scripts = []
 for s in scriptnames:
     spath = script_path(s)
     npath = notebook_path(s)
+    if args.unexecuted:
+        # Only convert/execute scripts whose notebook does not exist or has not been
+        # fully executed, irrespective of --all and timestamps.
+        if not npath.is_file() or not notebook_executed(npath):
+            scripts.append(s)
+        continue
     # If scripts specified on command line or --all flag specified, convert all scripts.
     # Otherwise, only convert scripts that have a newer timestamp than their corresponding
     # notebooks, or that have not previously been converted (i.e. corresponding notebook
@@ -129,13 +166,17 @@ if args.verbose:
     print(f"Processing scripts {', '.join(scripts)}")
 
 # Convert selected scripts to corresponding notebooks and determine which can be run in parallel
+if args.verbose or args.test:
+    print(f"Writing notebooks to {examples_dir / 'notebooks'}")
 serial_scripts = []
 parallel_scripts = []
 for s in scripts:
     spath = script_path(s)
     npath = notebook_path(s)
-    # Determine how script should be executed
-    if script_uses_ray(spath):
+    # Determine how script should be executed. Scripts that use ray themselves, or that
+    # use jax array sharding (which claims a mesh spanning all available devices), must
+    # not be run in parallel with other notebooks via ray.
+    if script_uses_ray(spath) or script_uses_sharding(spath):
         serial_scripts.append(s)
     else:
         parallel_scripts.append(s)
@@ -145,7 +186,7 @@ for s in scripts:
     if not args.test:
         script_to_notebook(spath, npath)
 
-if args.no_exec:
+if args.no_execute:
     if args.verbose:
         print("Notebooks will not be executed")
     sys.exit(0)
@@ -156,13 +197,17 @@ if args.no_ray or len(parallel_scripts) < 2:
     serial_scripts.extend(parallel_scripts)
     parallel_scripts = []
 
+# Names of notebooks (if any) that fail to execute, reported once the run finishes.
+failed = []
+
 # Execute notebooks corresponding to serial_scripts
 for s in serial_scripts:
     npath = notebook_path(s)
     if args.verbose or args.test:
         print(f"Executing notebook corresponding to script {s}")
     if not args.test:
-        execute_notebook(npath)
+        if not execute_notebook(npath, verbose=args.verbose, quiet=args.suppress_stderr):
+            failed.append(npath.name)
 
 
 # Execute notebooks corresponding to parallel_scripts
@@ -187,15 +232,18 @@ if parallel_scripts:
 
     # Function to execute each notebook with available resources suitably divided
     @ray.remote(num_cpus=ncpu, num_gpus=ngpu)
-    def ray_run_nb(fname):
-        execute_notebook(fname)
+    def ray_run_nb(fname, verbose=args.verbose, quiet=args.suppress_stderr):
+        return execute_notebook(fname, verbose=verbose, quiet=quiet)
 
     if not args.test:
         # Execute relevant notebooks in parallel
         try:
             notebooks = [notebook_path(s) for s in parallel_scripts]
             objrefs = [ray_run_nb.remote(nbfile) for nbfile in notebooks]
-            ray.wait(objrefs, num_returns=len(objrefs))
+            results = ray.get(objrefs)
+            for nbfile, ok in zip(notebooks, results):
+                if not ok:
+                    failed.append(nbfile.name)
         except KeyboardInterrupt:
             print("\nTerminating on keyboard interrupt")
             for ref in objrefs:
@@ -206,3 +254,6 @@ if parallel_scripts:
             children = process.children(recursive=True)
             for child in children:
                 os.kill(child.pid, signal.SIGTERM)
+
+if failed:
+    print(f"Failed to execute notebook(s): {', '.join(sorted(failed))}", file=sys.stderr)

@@ -7,12 +7,39 @@
 
 """Support functions for manipulating Jupyter notebooks."""
 
+import contextlib
+import os
 import re
+import sys
 from timeit import default_timer as timer
 
 import nbformat
 from nbconvert.preprocessors import CellExecutionError, ExecutePreprocessor
 from py2jn.tools import py_string_to_notebook, write_notebook
+
+
+@contextlib.contextmanager
+def suppress_stderr():
+    """Redirect OS-level stderr (file descriptor 2) to ``os.devnull``.
+
+    Messages written directly to the stderr file descriptor by a
+    notebook's Jupyter kernel subprocess (e.g. kernel startup
+    warnings), rather than captured as cell output via the Jupyter
+    messaging protocol, bypass Python-level stream redirection, so
+    reassigning :data:`sys.stderr` would not suppress them. This
+    saves and restores the real file descriptor instead.
+    """
+
+    stderr_fd = sys.stderr.fileno()
+    saved_fd = os.dup(stderr_fd)
+    devnull_fd = os.open(os.devnull, os.O_WRONLY)
+    try:
+        os.dup2(devnull_fd, stderr_fd)
+        yield
+    finally:
+        os.dup2(saved_fd, stderr_fd)
+        os.close(devnull_fd)
+        os.close(saved_fd)
 
 
 def py_file_to_string(src):
@@ -98,22 +125,39 @@ def read_notebook(fname):
     return nb
 
 
-def execute_notebook(fname):
-    """Execute the specified notebook file."""
+def execute_notebook(fname, verbose=False, quiet=False):
+    """Execute the specified notebook file.
 
+    Args:
+        fname: Path of notebook file to execute.
+        verbose: Flag indicating whether to print a status message on
+           successful execution. An error message is always printed
+           (to stderr) on failure, regardless of this flag.
+        quiet: Flag indicating whether to suppress stderr output
+           produced internally during execution (e.g. Jupyter kernel
+           warnings), which is not captured in the notebook itself.
+           Does not affect this function's own status/error messages.
+    """
+
+    bname = os.path.basename(fname)
     with open(fname) as f:
         nb = nbformat.read(f, as_version=4)
     ep = ExecutePreprocessor(timeout=None)
     try:
         t0 = timer()
-        out = ep.preprocess(nb)
+        if quiet:
+            with suppress_stderr():
+                out = ep.preprocess(nb)
+        else:
+            out = ep.preprocess(nb)
         t1 = timer()
         with open(fname, "w", encoding="utf-8") as f:
             nbformat.write(nb, f)
     except CellExecutionError:
-        print(f"ERROR executing {fname}")
+        print(f"ERROR executing {bname}", file=sys.stderr)
         return False
-    print(f"{fname} done in {(t1 - t0):.1e} s")
+    if verbose:
+        print(f"{bname} done in {(t1 - t0):.1e} s")
     return True
 
 
@@ -123,10 +167,9 @@ def notebook_executed(nbfn):
     try:
         nb = nbformat.read(nbfn, as_version=4)
     except (AttributeError, nbformat.reader.NotJSONError):
-        raise RuntimeError("Error reading notebook file %s." % pth)
-    cells = nb["worksheets"][0]["cells"]
-    for n in range(len(nb["cells"])):
-        if cells[n].cell_type == "code" and cells[n].execution_count is None:
+        raise RuntimeError("Error reading notebook file %s." % nbfn)
+    for cell in nb["cells"]:
+        if cell["cell_type"] == "code" and cell["execution_count"] is None:
             return False
     return True
 

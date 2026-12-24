@@ -141,7 +141,7 @@ class DiagonalStack(DiagonalStackOperator, LinearOperator):
         )
 
     def _adj(self, y: Union[Array, BlockArray]) -> Union[Array, BlockArray]:
-        result = tuple(op.T @ y_n for op, y_n in zip(self.ops, y))  # type: ignore
+        result = tuple(op.adj(y_n) for op, y_n in zip(self.ops, y))  # type: ignore
         if self.collapse_input:
             return snp.stack(result)
         return snp.blockarray(result)
@@ -221,7 +221,10 @@ class DiagonalReplicated(DiagonalReplicatedOperator, LinearOperator):
             **kwargs,
         )
 
-        self._adj = self.jaxmap(op.adj, in_axes=self.input_axis, out_axes=self.output_axis)
+        # The adjoint maps from the output space to the input space, so it is
+        # mapped over the output replication axis and places its result on the
+        # input replication axis.
+        self._adj = self.jaxmap(op.adj, in_axes=self.output_axis, out_axes=self.input_axis)
 
 
 def linop_over_axes(

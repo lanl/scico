@@ -66,7 +66,6 @@ try:
 except ImportError:
     from jax.lib.xla_bridge import get_backend
 
-from mpl_toolkits.axes_grid1 import make_axes_locatable
 import komplot as kplt
 
 from scico import flax as sflax
@@ -238,15 +237,14 @@ Plot comparison.
 np.random.seed(123)
 indx = np.random.randint(0, high=maxn)
 
-fig, ax = kplt.subplots(nrows=1, ncols=3, figsize=(15, 5))
-kplt.imview(test_ds["label"][indx, ..., 0], title="Ground truth", show_cbar=None, ax=ax[0])
+fig, ax = kplt.subplots(nrows=1, ncols=3, cbar=[False, False, True], figsize=(15, 5))
+kplt.imview(test_ds["label"][indx, ..., 0], title="Ground truth", ax=ax[0])
 kplt.imview(
     test_ds["image"][indx, ..., 0],
     title="Sinogram",
-    show_cbar=None,
     ax=ax[1],
 )
-kplt.imview(
+imv = kplt.imview(
     output[indx, ..., 0],
     title="ODPNet Reconstruction\nSNR: %.2f (dB), PSNR: %.2f"
     % (
@@ -255,9 +253,7 @@ kplt.imview(
     ),
     ax=ax[2],
 )
-divider = make_axes_locatable(ax[2])
-cax = divider.append_axes("right", size="5%", pad=0.2)
-fig.colorbar(ax[2].get_images()[0], cax=cax, label="arbitrary units")
+imv.cbar_axes.set_ylabel("arbitrary units")
 fig.show()
 
 

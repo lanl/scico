@@ -5,8 +5,8 @@
 # with the package.
 
 r"""
-Total Variation Denoising (ADMM)
-================================
+Total Variation Denoising
+=========================
 
 This example compares denoising via isotropic and anisotropic total
 variation (TV) regularization :cite:`rudin-1992-nonlinear`

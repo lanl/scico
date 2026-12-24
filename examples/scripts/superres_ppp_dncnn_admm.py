@@ -4,14 +4,26 @@
 # and user license can be found in the 'LICENSE.txt' file distributed
 # with the package.
 
-"""
+r"""
 PPP (with DnCNN) Image Superresolution
 ======================================
 
-This example demonstrates the use of the ADMM Plug and Play Priors
-(PPP) algorithm :cite:`venkatakrishnan-2013-plugandplay2`, with DnCNN
-:cite:`zhang-2017-dncnn` denoiser, for solving a simple image
-superresolution problem.
+This example demonstrates the use of the ADMM Plug-and-Play Priors (PPP)
+algorithm :cite:`venkatakrishnan-2013-plugandplay2`
+:cite:`kamilov-2023-plugandplay` to solve an image superresolution
+problem
+
+  $$\mathrm{argmin}_{\mathbf{x}} \; (1/2) \| \mathbf{y} - A \mathbf{x}
+  \|_2^2 + R(\mathbf{x}) \;,$$
+
+where $A$ is a downsampling operator, $\mathbf{y}$ is the low-resolution
+image, and $R$ is a pseudo-functional having the DnCNN denoiser
+:cite:`zhang-2017-dncnn` as its proximal operator, solved via
+[admm.ADMM](../_autosummary/scico.optimize.rst#scico.optimize.ADMM)
+using
+[loss.SquaredL2Loss](../_autosummary/scico.loss.rst#scico.loss.SquaredL2Loss)
+and
+[functional.DnCNN](../_autosummary/scico.functional.rst#scico.functional.DnCNN).
 """
 
 import komplot as kplt
