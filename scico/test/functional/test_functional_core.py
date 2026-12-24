@@ -292,3 +292,39 @@ class TestProj:
         call = sdobj.__call__
         prox = sdobj.prox
         prox_test(test_proj_obj.v, call, prox, alpha)
+
+
+class TestGrad:
+    # Functionals with their own __init__ must still set up the gradient
+    # constructed in Functional.__init__.
+    x = jnp.array([[0.5, -1.0, 2.0], [1.0, 2.0, 3.0]], dtype=jnp.float32)
+
+    @pytest.mark.parametrize(
+        "func",
+        [
+            functional.L21Norm(),
+            functional.L1MinusL2Norm(),
+            functional.SetDistance(lambda v: jnp.clip(v, 0.0, 1.0)),
+            functional.SquaredSetDistance(lambda v: jnp.clip(v, 0.0, 1.0)),
+            functional.BoxIndicator(lb=-2.0, ub=4.0),
+            functional.AnisotropicTVNorm(),
+        ],
+        ids=lambda f: type(f).__name__,
+    )
+    def test_grad(self, func):
+        g = func.grad(self.x)
+        assert g.shape == self.x.shape
+        assert snp.all(snp.isfinite(g))
+
+    def test_l21norm_grad(self):
+        g = functional.L21Norm().grad(self.x)
+        np.testing.assert_allclose(g, self.x / jnp.linalg.norm(self.x, axis=0), rtol=1e-6)
+
+    def test_squared_set_distance_grad(self):
+        # The gradient of (1/2) d(x)^2 is x - P_C(x), including zero for x
+        # inside the set.
+        proj = lambda v: jnp.clip(v, 0.0, 1.0)
+        f = functional.SquaredSetDistance(proj)
+        np.testing.assert_allclose(f.grad(self.x), self.x - proj(self.x), rtol=1e-6)
+        x_in = jnp.array([0.0, 0.5, 1.0], dtype=jnp.float32)
+        np.testing.assert_array_equal(f.grad(x_in), jnp.zeros(3))

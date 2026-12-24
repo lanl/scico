@@ -1,3 +1,4 @@
+import os
 import socket
 import urllib.error as urlerror
 
@@ -8,6 +9,7 @@ import jax
 import pytest
 
 import scico.numpy as snp
+import scico.util
 from scico.util import (
     ContextTimer,
     Timer,
@@ -16,6 +18,7 @@ from scico.util import (
     partial,
     rgetattr,
     rsetattr,
+    savez_atomic,
     url_get,
 )
 
@@ -96,6 +99,28 @@ def test_url_get():
 
     url = "about:blank"
     np.testing.assert_raises(urlerror.URLError, url_get, url)
+
+
+def test_savez_atomic(tmp_path, monkeypatch):
+    npz_file = str(tmp_path / "out.npz")
+
+    savez_atomic(npz_file, a=np.arange(5))
+    assert os.path.isfile(npz_file)
+    npz = np.load(npz_file)
+    np.testing.assert_array_equal(npz["a"], np.arange(5))
+
+    # A failed write must not leave a partial/corrupt file behind, and
+    # must not leave a stray temporary file in the target directory.
+    def raise_after_partial_write(f, **kwargs):
+        f.write(b"not a valid npz file")
+        raise RuntimeError("simulated write failure")
+
+    monkeypatch.setattr(scico.util.np, "savez", raise_after_partial_write)
+    with pytest.raises(RuntimeError):
+        savez_atomic(npz_file, a=np.arange(3))
+    assert os.listdir(tmp_path) == ["out.npz"]
+    npz = np.load(npz_file)
+    np.testing.assert_array_equal(npz["a"], np.arange(5))
 
 
 def test_device_info():
