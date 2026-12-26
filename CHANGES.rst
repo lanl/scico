@@ -5,6 +5,13 @@ SCICO Release Notes
 Version 0.0.8   (unreleased)
 ----------------------------
 
+• Fix example script ``deconv_microscopy_tv_admm_shard.py``, which could
+  hang or crash with an out-of-memory error on GPUs with limited memory,
+  by automatically disabling memory preallocation by JAX's default
+  allocator on such GPUs.
+• Fix ``linop.MatrixOperator``, which did not retain the ``input_cols``
+  parameter in operators derived from one constructed with it (e.g. via
+  ``.T``, ``.H``, ``.conj()``, ``.gram_op``, or arithmetic operations).
 • Computational improvement in ``linop.xray.XRayTransform3D``.
 • Computational improvement in ``functional.Functional.grad``, which
   particularly benefits the ``optimize.PGM`` and
