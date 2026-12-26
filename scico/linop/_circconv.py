@@ -112,7 +112,8 @@ class CircularConvolve(LinearOperator):
                 functions of the :class:`LinearOperator`.
             output_dtype: `dtype` for output argument. Only used when
                 `h_is_dft` is ``True``, in which case it defaults to
-                `input_dtype`. It is otherwise determined from `h` and
+                `input_dtype`. Must be ``None`` when `h_is_dft` is
+                ``False``, in which case it is determined from `h` and
                 `input_dtype`.
         """
 
@@ -130,6 +131,8 @@ class CircularConvolve(LinearOperator):
             # cannot infer from h_dft because it is complex
             output_dtype = snp.dtype(input_dtype if output_dtype is None else output_dtype)
         else:
+            if output_dtype is not None:
+                raise ValueError("Argument 'output_dtype' must be None when h_is_dft=False.")
             fft_shape = input_shape[-self.ndims :]
             fft_axes = list(range(h.ndim - self.ndims, h.ndim))
             self.h_dft = snp.fft.fftn(h, s=fft_shape, axes=fft_axes)

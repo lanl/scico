@@ -67,7 +67,8 @@ class CircularConvolve3D(CircularConvolve):
                 functions of the :class:`LinearOperator`.
             output_dtype: `dtype` for output argument. Only used when
                 `h_is_dft` is ``True``, in which case it defaults to
-                `input_dtype`. It is otherwise determined from `h` and
+                `input_dtype`. Must be ``None`` when `h_is_dft` is
+                ``False``, in which case it is determined from `h` and
                 `input_dtype`.
         """
         if not have_jaxdecomp:
@@ -86,6 +87,8 @@ class CircularConvolve3D(CircularConvolve):
             # cannot infer from h_dft because it is complex
             output_dtype = snp.dtype(input_dtype if output_dtype is None else output_dtype)
         else:
+            if output_dtype is not None:
+                raise ValueError("Argument 'output_dtype' must be None when h_is_dft=False.")
             if h.shape != input_shape:
                 if np.all(np.array(h.shape) > np.array(input_shape)):
                     raise ValueError("h must be smaller than or equal to input_shape on each axis.")
