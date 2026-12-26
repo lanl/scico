@@ -5,6 +5,8 @@ SCICO Release Notes
 Version 0.0.8   (unreleased)
 ----------------------------
 
+• Remove support for setting ``f = None`` in ``optimize.MultiBlockADMM``;
+  use ``f = functional.ZeroFunctional()`` instead.
 • Fix example script ``deconv_microscopy_tv_admm_shard.py``, which could
   hang or crash with an out-of-memory error on GPUs with limited memory,
   by automatically disabling memory preallocation by JAX's default

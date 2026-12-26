@@ -46,7 +46,7 @@ class CircularConvolveSolver(LinearMultiBlockSubproblemSolver):
     r"""Solver for linear operators diagonalized in the DFT domain.
 
     Specialization of :class:`.LinearMultiBlockSubproblemSolver` for the case
-    where `f` is ``None``, or an instance of
+    where `f` is an instance of :class:`.ZeroFunctional`, or an instance of
     :class:`.SquaredL2Loss` with a forward operator `f.A` that is
     either an instance of :class:`.Identity` or
     :class:`.CircularConvolve`, and the `C_i` are all shift
@@ -76,8 +76,8 @@ class CircularConvolveSolver(LinearMultiBlockSubproblemSolver):
                 involved in the :class:`.CircularConvolve` convolutions.
                 In most cases this value is automatically determined from
                 the optimization problem specification, but this is not
-                possible when `f` is ``None`` and none of the
-                `C_i` are of type :class:`.CircularConvolve`. When
+                possible when `f` is a :class:`.ZeroFunctional` and none
+                of the `C_i` are of type :class:`.CircularConvolve`. When
                 not ``None``, this parameter overrides the automatic
                 mechanism.
             conv_class: Circular convolution linear operator class for
@@ -89,7 +89,7 @@ class CircularConvolveSolver(LinearMultiBlockSubproblemSolver):
         self.device = device
 
     def internal_init(self, admm: soa.MultiBlockADMM) -> None:
-        if admm.f is None:
+        if isinstance(admm.f, ZeroFunctional):
             is_cc = [isinstance(C, self.conv_class) for C in admm.C_list]
             if any(is_cc):
                 auto_ndims = admm.C_list[is_cc.index(True)].ndims
@@ -122,7 +122,7 @@ class CircularConvolveSolver(LinearMultiBlockSubproblemSolver):
             for rho, C in zip(admm.rho_list, admm.C_list)
         ]
         A_lhs = reduce(lambda a, b: a + b, lhs_op_list)
-        if self.admm.f is not None:
+        if not isinstance(self.admm.f, ZeroFunctional):
             A_lhs += (
                 2.0
                 * admm.f.scale
@@ -315,8 +315,10 @@ class FBlockCircularConvolveSolver(LinearMultiBlockSubproblemSolver):
         self.device = device
 
     def internal_init(self, admm: soa.MultiBlockADMM) -> None:
-        if admm.f is None:
-            raise ValueError("FBlockCircularConvolveSolver does not allow f to be None.")
+        if isinstance(admm.f, ZeroFunctional):
+            raise ValueError(
+                "FBlockCircularConvolveSolver does not allow f to be a ZeroFunctional."
+            )
         else:
             if not isinstance(admm.f, SquaredL2Loss):
                 raise TypeError(
@@ -493,10 +495,8 @@ class G0BlockCircularConvolveSolver(MultiBlockSubproblemSolver):
         self.device = device
 
     def internal_init(self, admm: soa.MultiBlockADMM) -> None:
-        if admm.f is not None and not isinstance(admm.f, ZeroFunctional):
-            raise ValueError(
-                "G0BlockCircularConvolveSolver requires f to be None or a ZeroFunctional"
-            )
+        if not isinstance(admm.f, ZeroFunctional):
+            raise ValueError("G0BlockCircularConvolveSolver requires f to be a ZeroFunctional")
         if not isinstance(admm.g_list[0], SquaredL2Loss):
             raise TypeError(
                 "G0BlockCircularConvolveSolver requires g_1 to be a scico.loss.SquaredL2Loss; "

@@ -22,6 +22,7 @@ from jax.sharding import Sharding
 
 import scico.numpy as snp
 import scico.optimize.admm as soa
+from scico.functional import ZeroFunctional
 from scico.linop import (
     Diagonal,
     LinearOperator,
@@ -117,13 +118,11 @@ class GenericMultiBlockSubproblemSolver(MultiBlockSubproblemSolver):
 
         @jax.jit
         def obj(x):
-            out = 0.0
+            out = self.admm.f(x)
             for rhoi, Ci, zi, ui in zip(
                 self.admm.rho_list, self.admm.C_list, self.admm.z_list, self.admm.u_list
             ):
                 out += 0.5 * rhoi * snp.sum(snp.abs(zi - ui - Ci(x)) ** 2)
-            if self.admm.f is not None:
-                out += self.admm.f(x)
             return out
 
         res = minimize(obj, x0, **self.minimize_kwargs)
@@ -221,11 +220,11 @@ class LinearMultiBlockSubproblemSolver(MultiBlockSubproblemSolver):
         self.device = device
 
     def internal_init(self, admm: soa.MultiBlockADMM) -> None:
-        if admm.f is not None:
+        if not isinstance(admm.f, ZeroFunctional):
             if not isinstance(admm.f, SquaredL2Loss):
                 raise TypeError(
-                    "LinearMultiBlockSubproblemSolver requires f to be a scico.loss.SquaredL2Loss; "
-                    f"got {type(admm.f)}."
+                    "LinearMultiBlockSubproblemSolver requires f to be a scico.loss.SquaredL2Loss "
+                    f"or scico.functional.ZeroFunctional; got {type(admm.f)}."
                 )
             if not isinstance(admm.f.A, LinearOperator):
                 raise TypeError(
@@ -242,7 +241,7 @@ class LinearMultiBlockSubproblemSolver(MultiBlockSubproblemSolver):
         lhs_op = reduce(
             lambda a, b: a + b, [rhoi * Ci.gram_op for rhoi, Ci in zip(admm.rho_list, admm.C_list)]
         )
-        if admm.f is not None:
+        if not isinstance(admm.f, ZeroFunctional):
             # hessian = A.T @ W @ A; W may be identity
             lhs_op += admm.f.hessian
 
@@ -265,7 +264,7 @@ class LinearMultiBlockSubproblemSolver(MultiBlockSubproblemSolver):
         C0 = self.admm.C_list[0]
         rhs = snp.zeros(C0.input_shape, C0.input_dtype, device=self.device)
 
-        if self.admm.f is not None:
+        if not isinstance(self.admm.f, ZeroFunctional):
             ATWy = self.admm.f.A.adj(self.admm.f.W.diagonal * self.admm.f.y)  # type: ignore
             rhs += 2.0 * self.admm.f.scale * ATWy  # type: ignore
 
@@ -352,11 +351,11 @@ class MatrixMultiBlockSubproblemSolver(LinearMultiBlockSubproblemSolver):
         self.device = device
 
     def internal_init(self, admm: soa.MultiBlockADMM) -> None:
-        if admm.f is not None:
+        if not isinstance(admm.f, ZeroFunctional):
             if not isinstance(admm.f, SquaredL2Loss):
                 raise TypeError(
-                    "MatrixMultiBlockSubproblemSolver requires f to be a scico.loss.SquaredL2Loss; "
-                    f"got {type(admm.f)}."
+                    "MatrixMultiBlockSubproblemSolver requires f to be a scico.loss.SquaredL2Loss "
+                    f"or scico.functional.ZeroFunctional; got {type(admm.f)}."
                 )
             if not isinstance(admm.f.A, (Diagonal, MatrixOperator)):
                 raise TypeError(
@@ -372,7 +371,7 @@ class MatrixMultiBlockSubproblemSolver(LinearMultiBlockSubproblemSolver):
 
         MultiBlockSubproblemSolver.internal_init(self, admm)
 
-        if admm.f is None:
+        if isinstance(admm.f, ZeroFunctional):
             C0 = self.admm.C_list[0]
             A = snp.zeros(C0.input_shape[0], dtype=C0.input_dtype, device=self.device)
             W = None

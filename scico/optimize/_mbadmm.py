@@ -170,7 +170,7 @@ class MultiBlockADMM(Optimizer):
         # subclass sets it, so the conjunction below is Optional[bool] while the base
         # class declares this method as returning bool. The value is only ever used in
         # a boolean test, so None and False are already equivalent to every caller.
-        return bool((not self.f or self.f.has_eval) and all([_.has_eval for _ in self.g_list]))
+        return bool(self.f.has_eval and all([_.has_eval for _ in self.g_list]))
 
     def _itstat_extra_fields(self) -> Tuple[Dict[str, str], List[str]]:
         """Define ADMM-specific iteration statistics fields."""
@@ -252,9 +252,7 @@ class MultiBlockADMM(Optimizer):
             x = self.x
             z_list = self.z_list
         assert z_list is not None
-        out = 0.0
-        if self.f:
-            out += self.f(x)
+        out = self.f(x)
         for g, z in zip(self.g_list, z_list):
             out += g(z)
         return out

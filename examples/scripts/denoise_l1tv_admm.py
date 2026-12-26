@@ -58,7 +58,7 @@ g_tv = λ * functional.L21Norm()
 C = linop.FiniteDifference(input_shape=x_gt.shape, append=0)
 
 solver = MultiBlockADMM(
-    f=None,
+    f=functional.ZeroFunctional(),
     g_list=[g_loss, g_tv],
     C_list=[linop.Identity(input_shape=y.shape), C],
     rho_list=[5e0, 5e0],
