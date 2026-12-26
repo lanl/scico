@@ -242,6 +242,10 @@ if parallel_scripts:
     # prefix (see print_worker_logs() in ray._private.worker); log_level
     # must be set there rather than via the separate logging_level
     # argument, which is overridden once logging_config is supplied.
+    # Both the "ray" logger being covered by logging_config and the
+    # prefix-suppression mechanism itself require ray>=2.44 (the floor
+    # already set in examples_requirements.txt); on older ray, neither
+    # suppression takes effect and these messages will still appear.
     ray.init(logging_config=ray.LoggingConfig(encoding="TEXT", log_level="WARNING"))
 
     ngpu = 0
