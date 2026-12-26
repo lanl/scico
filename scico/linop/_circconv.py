@@ -91,6 +91,7 @@ class CircularConvolve(LinearOperator):
         h_is_dft: bool = False,
         h_center: Optional[Union[snp.Array, np.ndarray, Sequence, float, int]] = None,
         jit: bool = True,
+        output_dtype: Optional[DType] = None,
         **kwargs: Any,
     ):
         """
@@ -109,6 +110,10 @@ class CircularConvolve(LinearOperator):
                 ``float`` or ``int`` if `h` is one-dimensional.
             jit:  If ``True``, jit the evaluation, adjoint, and gram
                 functions of the :class:`LinearOperator`.
+            output_dtype: `dtype` for output argument. Only used when
+                `h_is_dft` is ``True``, in which case it defaults to
+                `input_dtype`. It is otherwise determined from `h` and
+                `input_dtype`.
         """
 
         if ndims is None:
@@ -122,7 +127,8 @@ class CircularConvolve(LinearOperator):
 
         if h_is_dft:
             self.h_dft = h
-            output_dtype = snp.dtype(input_dtype)  # cannot infer from h_dft because it is complex
+            # cannot infer from h_dft because it is complex
+            output_dtype = snp.dtype(input_dtype if output_dtype is None else output_dtype)
         else:
             fft_shape = input_shape[-self.ndims :]
             fft_axes = list(range(h.ndim - self.ndims, h.ndim))
@@ -225,6 +231,7 @@ class CircularConvolve(LinearOperator):
             input_dtype=result_type(self.input_dtype, other.input_dtype),
             ndims=self.ndims,
             h_is_dft=True,
+            output_dtype=result_type(self.output_dtype, other.output_dtype),
         )
 
     @_wrap_add_sub
@@ -238,6 +245,7 @@ class CircularConvolve(LinearOperator):
             input_dtype=result_type(self.input_dtype, other.input_dtype),
             ndims=self.ndims,
             h_is_dft=True,
+            output_dtype=result_type(self.output_dtype, other.output_dtype),
         )
 
     @_wrap_mul_div_scalar
@@ -248,6 +256,7 @@ class CircularConvolve(LinearOperator):
             ndims=self.ndims,
             input_dtype=self.input_dtype,
             h_is_dft=True,
+            output_dtype=result_type(self.output_dtype, scalar),
         )
 
     @_wrap_mul_div_scalar
@@ -258,6 +267,7 @@ class CircularConvolve(LinearOperator):
             ndims=self.ndims,
             input_dtype=self.input_dtype,
             h_is_dft=True,
+            output_dtype=result_type(self.output_dtype, scalar),
         )
 
     @classmethod
