@@ -5,7 +5,8 @@
 # user license can be found in the 'LICENSE' file distributed with the
 # package.
 
-"""ADMM auxiliary classes (convolutional subproblem solvers)."""
+"""Multi-block ADMM auxiliary classes (convolutional subproblem
+solvers)."""
 
 # Needed to annotate a class method that returns the encapsulating class;
 # see https://www.python.org/dev/peps/pep-0563/
@@ -38,13 +39,13 @@ from scico.numpy import Array, BlockArray
 from scico.numpy.util import is_real_dtype
 from scico.solver import ConvATADSolver
 
-from ._admmaux import LinearSubproblemSolver, SubproblemSolver
+from ._mbadmmaux import LinearMultiBlockSubproblemSolver, MultiBlockSubproblemSolver
 
 
-class CircularConvolveSolver(LinearSubproblemSolver):
+class CircularConvolveSolver(LinearMultiBlockSubproblemSolver):
     r"""Solver for linear operators diagonalized in the DFT domain.
 
-    Specialization of :class:`.LinearSubproblemSolver` for the case
+    Specialization of :class:`.LinearMultiBlockSubproblemSolver` for the case
     where `f` is ``None``, or an instance of
     :class:`.SquaredL2Loss` with a forward operator `f.A` that is
     either an instance of :class:`.Identity` or
@@ -87,7 +88,7 @@ class CircularConvolveSolver(LinearSubproblemSolver):
         self.conv_class = conv_class
         self.device = device
 
-    def internal_init(self, admm: soa.ADMM) -> None:
+    def internal_init(self, admm: soa.MultiBlockADMM) -> None:
         if admm.f is None:
             is_cc = [isinstance(C, self.conv_class) for C in admm.C_list]
             if any(is_cc):
@@ -110,7 +111,7 @@ class CircularConvolveSolver(LinearSubproblemSolver):
         if self.ndims is None:
             self.ndims = auto_ndims
 
-        SubproblemSolver.internal_init(self, admm)
+        MultiBlockSubproblemSolver.internal_init(self, admm)
 
         self.real_result = is_real_dtype(admm.C_list[0].input_dtype)
 
@@ -195,10 +196,10 @@ class CircularConvolve3DSolver(CircularConvolveSolver):
         return x
 
 
-class FBlockCircularConvolveSolver(LinearSubproblemSolver):
+class FBlockCircularConvolveSolver(LinearMultiBlockSubproblemSolver):
     r"""Solver for linear operators block-diagonalized in the DFT domain.
 
-    Specialization of :class:`.LinearSubproblemSolver` for the case where
+    Specialization of :class:`.LinearMultiBlockSubproblemSolver` for the case where
     `f` is an instance of :class:`.SquaredL2Loss`, the forward
     operator `f.A` is a composition of a :class:`.Sum` operator and
     a :class:`.CircularConvolve` operator. The former must sum over the
@@ -313,7 +314,7 @@ class FBlockCircularConvolveSolver(LinearSubproblemSolver):
         self.accuracy: Optional[float] = None
         self.device = device
 
-    def internal_init(self, admm: soa.ADMM) -> None:
+    def internal_init(self, admm: soa.MultiBlockADMM) -> None:
         if admm.f is None:
             raise ValueError("FBlockCircularConvolveSolver does not allow f to be None.")
         else:
@@ -328,7 +329,7 @@ class FBlockCircularConvolveSolver(LinearSubproblemSolver):
                     f"and CircularConvolve linear operators; got {type(admm.f.A)}."
                 )
 
-        SubproblemSolver.internal_init(self, admm)
+        MultiBlockSubproblemSolver.internal_init(self, admm)
 
         assert isinstance(self.admm.f, SquaredL2Loss)
         assert isinstance(self.admm.f.A, ComposedLinearOperator)
@@ -361,11 +362,11 @@ class FBlockCircularConvolveSolver(LinearSubproblemSolver):
         return x
 
 
-class G0BlockCircularConvolveSolver(SubproblemSolver):
+class G0BlockCircularConvolveSolver(MultiBlockSubproblemSolver):
     r"""Solver for linear operators block-diagonalized in the DFT
     domain.
 
-    Specialization of :class:`.LinearSubproblemSolver` for the case
+    Specialization of :class:`.LinearMultiBlockSubproblemSolver` for the case
     where :math:`f = 0` (i.e, `f` is a :class:`.ZeroFunctional`),
     :math:`g_1` is an instance of :class:`.SquaredL2Loss`, :math:`C_1`
     is a composition of a :class:`.Sum` operator an a
@@ -491,7 +492,7 @@ class G0BlockCircularConvolveSolver(SubproblemSolver):
         self.accuracy: Optional[float] = None
         self.device = device
 
-    def internal_init(self, admm: soa.ADMM) -> None:
+    def internal_init(self, admm: soa.MultiBlockADMM) -> None:
         if admm.f is not None and not isinstance(admm.f, ZeroFunctional):
             raise ValueError(
                 "G0BlockCircularConvolveSolver requires f to be None or a ZeroFunctional"
@@ -507,7 +508,7 @@ class G0BlockCircularConvolveSolver(SubproblemSolver):
                 f"and CircularConvolve linear operators; got {type(admm.C_list[0])}."
             )
 
-        SubproblemSolver.internal_init(self, admm)
+        MultiBlockSubproblemSolver.internal_init(self, admm)
 
         assert isinstance(self.admm.g_list[0], SquaredL2Loss)
         assert isinstance(self.admm.C_list[0], ComposedLinearOperator)

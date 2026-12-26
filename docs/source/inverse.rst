@@ -364,7 +364,7 @@ operator, :math:`A`.
          rho_list=[ρ, ρ],
          x0=A.T @ y,
          maxiter=maxiter,
-         subproblem_solver=scico.optimize.admm.LinearSubproblemSolver(),
+         subproblem_solver=scico.optimize.admm.LinearMultiBlockSubproblemSolver(),
          itstat_options={"display": True, "period": 5},
        )
 

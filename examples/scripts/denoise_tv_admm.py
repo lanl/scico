@@ -30,7 +30,7 @@ import komplot as kplt
 import scico.numpy as snp
 import scico.random
 from scico import functional, linop, loss
-from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
+from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 from scico.xdesign import SiemensStar, discrete_phantom
 
@@ -68,7 +68,7 @@ solver = MultiBlockADMM(
     rho_list=[1e1],
     x0=y,
     maxiter=100,
-    subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 20}),
+    subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 20}),
     itstat_options={"display": True, "period": 10},
 )
 
@@ -91,7 +91,7 @@ solver = MultiBlockADMM(
     rho_list=[1e1],
     x0=y,
     maxiter=100,
-    subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 20}),
+    subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 20}),
     itstat_options={"display": True, "period": 10},
 )
 

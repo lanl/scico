@@ -14,9 +14,9 @@ from scico.optimize.admm import (
     CircularConvolveSolver,
     FBlockCircularConvolveSolver,
     G0BlockCircularConvolveSolver,
-    GenericSubproblemSolver,
-    LinearSubproblemSolver,
-    MatrixSubproblemSolver,
+    GenericMultiBlockSubproblemSolver,
+    LinearMultiBlockSubproblemSolver,
+    MatrixMultiBlockSubproblemSolver,
 )
 
 
@@ -81,7 +81,12 @@ class TestMisc:
             admm_.solve()
 
     @pytest.mark.parametrize(
-        "solver", [LinearSubproblemSolver, MatrixSubproblemSolver, CircularConvolveSolver]
+        "solver",
+        [
+            LinearMultiBlockSubproblemSolver,
+            MatrixMultiBlockSubproblemSolver,
+            CircularConvolveSolver,
+        ],
     )
     def test_admm_aux(self, solver):
         maxiter = 2
@@ -149,7 +154,9 @@ class TestReal:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=A.adj(self.y),
-            subproblem_solver=GenericSubproblemSolver(minimize_kwargs={"options": {"maxiter": 50}}),
+            subproblem_solver=GenericMultiBlockSubproblemSolver(
+                minimize_kwargs={"options": {"maxiter": 50}}
+            ),
         )
         x = admm_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-3
@@ -213,7 +220,9 @@ class TestReal:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=A.adj(self.y),
-            subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-4}, cg_function="scico"),
+            subproblem_solver=LinearMultiBlockSubproblemSolver(
+                cg_kwargs={"tol": 1e-4}, cg_function="scico"
+            ),
         )
         x = admm_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-4
@@ -234,7 +243,9 @@ class TestReal:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=A.adj(self.y),
-            subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-4}, cg_function="jax"),
+            subproblem_solver=LinearMultiBlockSubproblemSolver(
+                cg_kwargs={"tol": 1e-4}, cg_function="jax"
+            ),
         )
         x = admm_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-4
@@ -256,7 +267,9 @@ class TestReal:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=A.adj(self.y),
-            subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-4}, cg_function="jax"),
+            subproblem_solver=LinearMultiBlockSubproblemSolver(
+                cg_kwargs={"tol": 1e-4}, cg_function="jax"
+            ),
         )
         x = admm_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-4
@@ -302,7 +315,9 @@ class TestRealWeighted:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=A.adj(self.y),
-            subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-4}, cg_function="scico"),
+            subproblem_solver=LinearMultiBlockSubproblemSolver(
+                cg_kwargs={"tol": 1e-4}, cg_function="scico"
+            ),
         )
         x = admm_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-4
@@ -323,7 +338,7 @@ class TestRealWeighted:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=A.adj(self.y),
-            subproblem_solver=MatrixSubproblemSolver(),
+            subproblem_solver=MatrixMultiBlockSubproblemSolver(),
         )
         x = admm_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-5
@@ -365,7 +380,9 @@ class TestComplex:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=A.adj(self.y),
-            subproblem_solver=GenericSubproblemSolver(minimize_kwargs={"options": {"maxiter": 50}}),
+            subproblem_solver=GenericMultiBlockSubproblemSolver(
+                minimize_kwargs={"options": {"maxiter": 50}}
+            ),
         )
         x = admm_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-3
@@ -386,7 +403,7 @@ class TestComplex:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=A.adj(self.y),
-            subproblem_solver=LinearSubproblemSolver(
+            subproblem_solver=LinearMultiBlockSubproblemSolver(
                 cg_kwargs={"tol": 1e-4},
             ),
         )
@@ -409,7 +426,7 @@ class TestComplex:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=A.adj(self.y),
-            subproblem_solver=MatrixSubproblemSolver(),
+            subproblem_solver=MatrixMultiBlockSubproblemSolver(),
         )
         x = admm_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-5
@@ -451,7 +468,7 @@ class TestCircularConvolveSolve:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=self.A.adj(self.y),
-            subproblem_solver=LinearSubproblemSolver(),
+            subproblem_solver=LinearMultiBlockSubproblemSolver(),
         )
         x_lin = admm_lin.solve()
         admm_dft = MultiBlockADMM(
@@ -503,7 +520,7 @@ class TestCircularConvolve3DSolve:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=self.A.adj(self.y),
-            subproblem_solver=LinearSubproblemSolver(),
+            subproblem_solver=LinearMultiBlockSubproblemSolver(),
         )
         x_lin = admm_lin.solve()
         admm_dft = MultiBlockADMM(
@@ -555,7 +572,7 @@ class TestSpecialCaseCircularConvolveSolve:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=self.C_list[0].adj(self.y),
-            subproblem_solver=LinearSubproblemSolver(),
+            subproblem_solver=LinearMultiBlockSubproblemSolver(),
         )
         x_lin = admm_lin.solve()
         ndims = None if self.with_cconv else 2
@@ -664,7 +681,7 @@ class TestBlockCircularConvolveSolve:
             rho_list=rho_list,
             maxiter=maxiter,
             itstat_options={"display": False},
-            subproblem_solver=LinearSubproblemSolver(),
+            subproblem_solver=LinearMultiBlockSubproblemSolver(),
         )
         x_lin = admm_lin.solve()
 

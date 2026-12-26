@@ -4,7 +4,7 @@ import pytest
 
 import scico.numpy as snp
 from scico import functional, linop, loss, metric
-from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
+from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
 from scico.optimize.pgm import AcceleratedPGM
 
 
@@ -50,7 +50,7 @@ def test_proxavg():
         rho_list=[1e1, 1e1],
         x0=y,
         maxiter=100,
-        subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-5, "maxiter": 20}),
+        subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-5, "maxiter": 20}),
     )
     x_admm = solver.solve()
 

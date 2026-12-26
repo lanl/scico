@@ -10,25 +10,25 @@
 import sys
 
 # isort: off
-from ._admmaux import (
-    SubproblemSolver,
-    GenericSubproblemSolver,
-    LinearSubproblemSolver,
-    MatrixSubproblemSolver,
+from ._mbadmmaux import (
+    MultiBlockSubproblemSolver,
+    GenericMultiBlockSubproblemSolver,
+    LinearMultiBlockSubproblemSolver,
+    MatrixMultiBlockSubproblemSolver,
 )
-from ._admmauxconv import (
+from ._mbadmmauxconv import (
     CircularConvolveSolver,
     CircularConvolve3DSolver,
     FBlockCircularConvolveSolver,
     G0BlockCircularConvolveSolver,
 )
-from ._admm import MultiBlockADMM
+from ._mbadmm import MultiBlockADMM
 
 __all__ = [
-    "SubproblemSolver",
-    "GenericSubproblemSolver",
-    "LinearSubproblemSolver",
-    "MatrixSubproblemSolver",
+    "MultiBlockSubproblemSolver",
+    "GenericMultiBlockSubproblemSolver",
+    "LinearMultiBlockSubproblemSolver",
+    "MatrixMultiBlockSubproblemSolver",
     "CircularConvolveSolver",
     "CircularConvolve3DSolver",
     "FBlockCircularConvolveSolver",

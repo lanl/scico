@@ -6,7 +6,7 @@ import scico.random
 from scico import functional, linop, loss, metric
 from scico.examples import create_circular_phantom
 from scico.functional._tvnorm import HaarTransform, SingleAxisHaarTransform
-from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
+from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
 from scico.optimize.pgm import AcceleratedPGM
 
 
@@ -48,7 +48,7 @@ def test_aniso_1d(circular):
         rho_list=[1e1],
         x0=y,
         maxiter=50,
-        subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-4, "maxiter": 25}),
+        subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-4, "maxiter": 25}),
     )
     x_tvdn = solver.solve()
 
@@ -97,7 +97,9 @@ class Test2D:
             rho_list=[1e1],
             x0=y,
             maxiter=150,
-            subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-4, "maxiter": 25}),
+            subproblem_solver=LinearMultiBlockSubproblemSolver(
+                cg_kwargs={"tol": 1e-4, "maxiter": 25}
+            ),
         )
         x_tvdn = solver.solve()
 
@@ -157,7 +159,9 @@ class Test3D:
             rho_list=[5e0],
             x0=y,
             maxiter=150,
-            subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-4, "maxiter": 25}),
+            subproblem_solver=LinearMultiBlockSubproblemSolver(
+                cg_kwargs={"tol": 1e-4, "maxiter": 25}
+            ),
         )
         x_tvdn = solver.solve()
 

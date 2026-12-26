@@ -33,7 +33,7 @@ import scico.numpy as snp
 import scico.random
 from scico import functional, linop, loss, metric
 from scico.optimize import AcceleratedPGM
-from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
+from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 from scico.xdesign import SiemensStar, discrete_phantom
 
@@ -69,7 +69,7 @@ solver = MultiBlockADMM(
     rho_list=[1e1],
     x0=y,
     maxiter=200,
-    subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-4, "maxiter": 25}),
+    subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-4, "maxiter": 25}),
     itstat_options={"display": True, "period": 25},
 )
 print(f"Solving on {device_info()}\n")
@@ -91,7 +91,7 @@ solver = MultiBlockADMM(
     rho_list=[1e1],
     x0=y,
     maxiter=200,
-    subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-4, "maxiter": 25}),
+    subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-4, "maxiter": 25}),
     itstat_options={"display": True, "period": 25},
 )
 x_aniso = solver.solve()

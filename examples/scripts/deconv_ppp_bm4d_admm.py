@@ -33,7 +33,7 @@ import komplot as kplt
 import scico.numpy as snp
 from scico import functional, linop, loss, metric, random
 from scico.examples import create_3d_foam_phantom, downsample_volume, tile_volume_slices
-from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
+from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 
 """
@@ -82,7 +82,7 @@ solver = MultiBlockADMM(
     rho_list=[ρ],
     x0=A.T @ y,
     maxiter=maxiter,
-    subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 100}),
+    subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 100}),
     itstat_options={"display": True},
 )
 

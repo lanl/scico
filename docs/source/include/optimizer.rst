@@ -72,20 +72,20 @@ the :math:`\mb{x}`-update,
 
 The available solvers for this problem are:
 
-* :class:`.admm.GenericSubproblemSolver`
+* :class:`.admm.GenericMultiBlockSubproblemSolver`
 
   This is the default subproblem solver as it is applicable in all cases. It
   it is only suitable for relatively small-scale problems as it makes use of
   :func:`.solver.minimize`, which wraps :func:`scipy.optimize.minimize`.
 
-* :class:`.admm.LinearSubproblemSolver`
+* :class:`.admm.LinearMultiBlockSubproblemSolver`
 
   This subproblem solver can be used when :math:`f` takes the form
   :math:`\norm{\mb{A} \mb{x} - \mb{y}}^2_W`. It makes use of the conjugate
   gradient method, and is significantly more efficient than
-  :class:`.admm.GenericSubproblemSolver` when it can be used.
+  :class:`.admm.GenericMultiBlockSubproblemSolver` when it can be used.
 
-* :class:`.admm.MatrixSubproblemSolver`
+* :class:`.admm.MatrixMultiBlockSubproblemSolver`
 
   This subproblem solver can be used when :math:`f` takes the form
   :math:`\norm{\mb{A} \mb{x} - \mb{y}}^2_W`, and :math:`A` and all of the

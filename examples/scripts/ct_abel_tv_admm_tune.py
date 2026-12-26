@@ -44,7 +44,7 @@ import scico.numpy as snp
 from scico import functional, linop, loss, metric
 from scico.examples import create_circular_phantom
 from scico.linop.xray.abel import AbelTransform
-from scico.optimize.admm import MultiBlockADMM, LinearSubproblemSolver
+from scico.optimize.admm import MultiBlockADMM, LinearMultiBlockSubproblemSolver
 from scico.ray import tune
 
 """
@@ -119,7 +119,7 @@ class Trainable(tune.Trainable):
             rho_list=[ρ],
             x0=self.x0,
             maxiter=10,
-            subproblem_solver=LinearSubproblemSolver(
+            subproblem_solver=LinearMultiBlockSubproblemSolver(
                 cg_kwargs={"tol": cg_tol, "maxiter": cg_maxiter}
             ),
         )

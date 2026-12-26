@@ -43,7 +43,7 @@ import komplot as kplt
 import scico.numpy as snp
 import scico.random
 from scico import functional, linop, loss, metric
-from scico.optimize.admm import MultiBlockADMM, LinearSubproblemSolver
+from scico.optimize.admm import MultiBlockADMM, LinearMultiBlockSubproblemSolver
 from scico.ray import report, tune
 
 """
@@ -96,7 +96,7 @@ def eval_params(config, x_gt, psf, y):
         rho_list=[ρ],
         x0=A.adj(y),
         maxiter=10,
-        subproblem_solver=LinearSubproblemSolver(),
+        subproblem_solver=LinearMultiBlockSubproblemSolver(),
     )
     # Perform 50 iterations, reporting performance to ray.tune every 10 iterations.
     for step in range(5):

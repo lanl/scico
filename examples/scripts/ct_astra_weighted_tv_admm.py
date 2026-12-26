@@ -30,7 +30,7 @@ import komplot as kplt
 import scico.numpy as snp
 from scico import functional, linop, loss, metric
 from scico.linop.xray.astra import XRayTransform2D
-from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
+from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 from scico.xdesign import Soil, discrete_phantom
 
@@ -113,7 +113,9 @@ admm_unweighted = MultiBlockADMM(
     rho_list=[ρ],
     x0=x0,
     maxiter=maxiter,
-    subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": cg_tol, "maxiter": cg_maxiter}),
+    subproblem_solver=LinearMultiBlockSubproblemSolver(
+        cg_kwargs={"tol": cg_tol, "maxiter": cg_maxiter}
+    ),
     itstat_options={"display": True, "period": 10},
 )
 print(f"Solving on {device_info()}\n")
@@ -146,7 +148,9 @@ admm_weighted = MultiBlockADMM(
     rho_list=[ρ],
     maxiter=maxiter,
     x0=x0,
-    subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": cg_tol, "maxiter": cg_maxiter}),
+    subproblem_solver=LinearMultiBlockSubproblemSolver(
+        cg_kwargs={"tol": cg_tol, "maxiter": cg_maxiter}
+    ),
     itstat_options={"display": True, "period": 10},
 )
 print()

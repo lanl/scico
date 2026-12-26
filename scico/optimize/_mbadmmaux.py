@@ -5,8 +5,8 @@
 # user license can be found in the 'LICENSE' file distributed with the
 # package.
 
-"""ADMM auxiliary classes (base class, generic, linear, and matrix
-subproblem solvers)."""
+"""Multi-block ADMM auxiliary classes (base class, generic, linear, and
+matrix subproblem solvers)."""
 
 # Needed to annotate a class method that returns the encapsulating class;
 # see https://www.python.org/dev/peps/pep-0563/
@@ -34,7 +34,7 @@ from scico.solver import cg as scico_cg
 from scico.solver import minimize
 
 
-class SubproblemSolver:
+class MultiBlockSubproblemSolver:
     r"""Base class for solvers for the non-separable ADMM step.
 
     The ADMM solver implemented by :class:`.MultiBlockADMM` addresses a general
@@ -60,12 +60,12 @@ class SubproblemSolver:
     #: that support an accuracy check set it in their initializers.
     check_solve: bool
 
-    def internal_init(self, admm: soa.ADMM) -> None:
-        """Second stage initializer to be called by :meth:`.ADMM.__init__`.
+    def internal_init(self, admm: soa.MultiBlockADMM) -> None:
+        """Second stage initializer to be called by :meth:`.MultiBlockADMM.__init__`.
 
         Args:
             admm: Reference to :class:`.MultiBlockADMM` object to which the
-               :class:`.SubproblemSolver` object is to be attached.
+               :class:`.MultiBlockSubproblemSolver` object is to be attached.
         """
         self.admm = admm
 
@@ -83,7 +83,7 @@ class SubproblemSolver:
         raise NotImplementedError(f"Solver {type(self)} does not implement the solve method.")
 
 
-class GenericSubproblemSolver(SubproblemSolver):
+class GenericMultiBlockSubproblemSolver(MultiBlockSubproblemSolver):
     """Solver for generic problem without special structure.
 
     Note that this solver is only suitable for small-scale problems.
@@ -96,7 +96,7 @@ class GenericSubproblemSolver(SubproblemSolver):
     """
 
     def __init__(self, minimize_kwargs: dict = {"options": {"maxiter": 100}}):
-        """Initialize a :class:`GenericSubproblemSolver` object.
+        """Initialize a :class:`GenericMultiBlockSubproblemSolver` object.
 
         Args:
             minimize_kwargs: Dictionary of arguments for
@@ -133,11 +133,11 @@ class GenericSubproblemSolver(SubproblemSolver):
         return res.x
 
 
-class LinearSubproblemSolver(SubproblemSolver):
+class LinearMultiBlockSubproblemSolver(MultiBlockSubproblemSolver):
     r"""Solver for quadratic functionals.
 
     Solver for the case in which `f` is a quadratic function of
-    :math:`\mb{x}`. It is a specialization of :class:`.SubproblemSolver`
+    :math:`\mb{x}`. It is a specialization of :class:`.MultiBlockSubproblemSolver`
     for the case where `f` is an :math:`\ell_2` or weighted
     :math:`\ell_2` norm, and `f.A` is a linear operator, so that
     the subproblem involves solving a linear equation. This requires that
@@ -181,7 +181,7 @@ class LinearSubproblemSolver(SubproblemSolver):
         cg_function: str = "scico",
         device: Optional[Union[Device, Sharding]] = None,
     ):
-        """Initialize a :class:`LinearSubproblemSolver` object.
+        """Initialize a :class:`LinearMultiBlockSubproblemSolver` object.
 
         Args:
             cg_kwargs: Dictionary of arguments for CG solver. See
@@ -220,20 +220,22 @@ class LinearSubproblemSolver(SubproblemSolver):
         self.info = None
         self.device = device
 
-    def internal_init(self, admm: soa.ADMM) -> None:
+    def internal_init(self, admm: soa.MultiBlockADMM) -> None:
         if admm.f is not None:
             if not isinstance(admm.f, SquaredL2Loss):
                 raise TypeError(
-                    "LinearSubproblemSolver requires f to be a scico.loss.SquaredL2Loss; "
+                    "LinearMultiBlockSubproblemSolver requires f to be a scico.loss.SquaredL2Loss; "
                     f"got {type(admm.f)}."
                 )
             if not isinstance(admm.f.A, LinearOperator):
                 raise TypeError(
-                    "LinearSubproblemSolver requires f.A to be a scico.linop.LinearOperator; "
+                    "LinearMultiBlockSubproblemSolver requires f.A to be a scico.linop.LinearOperator; "
                     f"got {type(admm.f.A)}."
                 )
 
-        super().internal_init(admm)  # call method of SubproblemSolver via GenericSubproblemSolver
+        super().internal_init(
+            admm
+        )  # call method of MultiBlockSubproblemSolver via GenericMultiBlockSubproblemSolver
 
         # Set lhs_op =  \sum_i rho_i * Ci.H @ Ci
         # Use reduce as the initialization of this sum is messy otherwise
@@ -287,15 +289,15 @@ class LinearSubproblemSolver(SubproblemSolver):
         return x
 
 
-class MatrixSubproblemSolver(LinearSubproblemSolver):
+class MatrixMultiBlockSubproblemSolver(LinearMultiBlockSubproblemSolver):
     r"""Solver for quadratic functionals involving matrix operators.
 
     Solver for the case in which :math:`f` is a quadratic function of
     :math:`\mb{x}`, and :math:`A` and all the :math:`C_i` are diagonal
     or matrix operators. It is a specialization of
-    :class:`.LinearSubproblemSolver`.
+    :class:`.LinearMultiBlockSubproblemSolver`.
 
-    As for :class:`.LinearSubproblemSolver`, the :math:`\mb{x}`-update
+    As for :class:`.LinearMultiBlockSubproblemSolver`, the :math:`\mb{x}`-update
     step is
 
     ..  math::
@@ -332,7 +334,7 @@ class MatrixSubproblemSolver(LinearSubproblemSolver):
         solve_kwargs: Optional[dict[str, Any]] = None,
         device: Optional[Union[Device, Sharding]] = None,
     ):
-        """Initialize a :class:`MatrixSubproblemSolver` object.
+        """Initialize a :class:`MatrixMultiBlockSubproblemSolver` object.
 
         Args:
             check_solve: If ``True``, compute solver accuracy after each
@@ -349,26 +351,26 @@ class MatrixSubproblemSolver(LinearSubproblemSolver):
         self.solve_kwargs = default_solve_kwargs
         self.device = device
 
-    def internal_init(self, admm: soa.ADMM) -> None:
+    def internal_init(self, admm: soa.MultiBlockADMM) -> None:
         if admm.f is not None:
             if not isinstance(admm.f, SquaredL2Loss):
                 raise TypeError(
-                    "MatrixSubproblemSolver requires f to be a scico.loss.SquaredL2Loss; "
+                    "MatrixMultiBlockSubproblemSolver requires f to be a scico.loss.SquaredL2Loss; "
                     f"got {type(admm.f)}."
                 )
             if not isinstance(admm.f.A, (Diagonal, MatrixOperator)):
                 raise TypeError(
-                    "MatrixSubproblemSolver requires f.A to be a Diagonal or MatrixOperator; "
+                    "MatrixMultiBlockSubproblemSolver requires f.A to be a Diagonal or MatrixOperator; "
                     f"got {type(admm.f.A)}."
                 )
         for i, Ci in enumerate(admm.C_list):
             if not isinstance(Ci, (Diagonal, MatrixOperator)):
                 raise TypeError(
-                    "MatrixSubproblemSolver requires C[{i}] to be a Diagonal or MatrixOperator; "
+                    "MatrixMultiBlockSubproblemSolver requires C[{i}] to be a Diagonal or MatrixOperator; "
                     f"got {type(Ci)}."
                 )
 
-        SubproblemSolver.internal_init(self, admm)
+        MultiBlockSubproblemSolver.internal_init(self, admm)
 
         if admm.f is None:
             C0 = self.admm.C_list[0]
@@ -384,7 +386,7 @@ class MatrixSubproblemSolver(LinearSubproblemSolver):
         self.solver = MatrixATADSolver(A, Csum, W, **self.solve_kwargs)
 
     # This solver is backed by MatrixATADSolver, which handles arrays only, so it
-    # narrows the Union[Array, BlockArray] declared by LinearSubproblemSolver.solve.
+    # narrows the Union[Array, BlockArray] declared by LinearMultiBlockSubproblemSolver.solve.
     def solve(self, x0: Array) -> Array:  # type: ignore[override]
         """Solve the ADMM step.
 

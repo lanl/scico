@@ -5,7 +5,7 @@
 # user license can be found in the 'LICENSE' file distributed with the
 # package.
 
-"""ADMM solver."""
+"""Multi-block ADMM solver."""
 
 # Needed to annotate a class method that returns the encapsulating class;
 # see https://www.python.org/dev/peps/pep-0563/
@@ -19,17 +19,17 @@ from scico.linop import LinearOperator
 from scico.numpy import Array, BlockArray
 from scico.numpy.linalg import norm
 
-from ._admmaux import (
-    GenericSubproblemSolver,
-    LinearSubproblemSolver,
-    MatrixSubproblemSolver,
-    SubproblemSolver,
+from ._common import Optimizer
+from ._mbadmmaux import (
+    GenericMultiBlockSubproblemSolver,
+    LinearMultiBlockSubproblemSolver,
+    MatrixMultiBlockSubproblemSolver,
+    MultiBlockSubproblemSolver,
 )
-from ._admmauxconv import (
+from ._mbadmmauxconv import (
     FBlockCircularConvolveSolver,
     G0BlockCircularConvolveSolver,
 )
-from ._common import Optimizer
 
 
 class MultiBlockADMM(Optimizer):
@@ -85,7 +85,7 @@ class MultiBlockADMM(Optimizer):
         u_list (list of array-like): List of scaled Lagrange multipliers
             :math:`\mb{u}_i` at current iteration.
         x (array-like): Solution.
-        subproblem_solver (:class:`.SubproblemSolver`): Solver for
+        subproblem_solver (:class:`.MultiBlockSubproblemSolver`): Solver for
             :math:`\mb{x}`-update step.
         z_list (list of array-like): List of auxiliary variables
             :math:`\mb{z}_i` at current iteration.
@@ -101,7 +101,7 @@ class MultiBlockADMM(Optimizer):
         rho_list: List[float],
         alpha: float = 1.0,
         x0: Optional[Union[Array, BlockArray]] = None,
-        subproblem_solver: Optional[SubproblemSolver] = None,
+        subproblem_solver: Optional[MultiBlockSubproblemSolver] = None,
         **kwargs: Any,
     ):
         r"""Initialize a :class:`MultiBlockADMM` object.
@@ -118,7 +118,7 @@ class MultiBlockADMM(Optimizer):
                 to an array of zeros.
             subproblem_solver: Solver for :math:`\mb{x}`-update step.
                 Defaults to ``None``, which implies use of an instance of
-                :class:`GenericSubproblemSolver`.
+                :class:`GenericMultiBlockSubproblemSolver`.
             **kwargs: Additional optional parameters handled by
                 initializer of base class :class:`.Optimizer`.
         """
@@ -135,8 +135,8 @@ class MultiBlockADMM(Optimizer):
         self.alpha: float = alpha
 
         if subproblem_solver is None:
-            subproblem_solver = GenericSubproblemSolver()
-        self.subproblem_solver: SubproblemSolver = subproblem_solver
+            subproblem_solver = GenericMultiBlockSubproblemSolver()
+        self.subproblem_solver: MultiBlockSubproblemSolver = subproblem_solver
         self.subproblem_solver.internal_init(self)
 
         if x0 is None:
@@ -178,13 +178,13 @@ class MultiBlockADMM(Optimizer):
         itstat_attrib = ["norm_primal_residual()", "norm_dual_residual()"]
 
         # subproblem solver info when available
-        if isinstance(self.subproblem_solver, GenericSubproblemSolver):
+        if isinstance(self.subproblem_solver, GenericMultiBlockSubproblemSolver):
             itstat_fields.update({"Num FEv": "%6d", "Num It": "%6d"})
             itstat_attrib.extend(
                 ["subproblem_solver.info['nfev']", "subproblem_solver.info['nit']"]
             )
         elif (
-            type(self.subproblem_solver) is LinearSubproblemSolver
+            type(self.subproblem_solver) is LinearMultiBlockSubproblemSolver
             and self.subproblem_solver.cg_function == "scico"
         ):
             itstat_fields.update({"CG It": "%5d", "CG Res": "%9.3e"})
@@ -193,7 +193,11 @@ class MultiBlockADMM(Optimizer):
             )
         elif (
             type(self.subproblem_solver)
-            in [MatrixSubproblemSolver, FBlockCircularConvolveSolver, G0BlockCircularConvolveSolver]
+            in [
+                MatrixMultiBlockSubproblemSolver,
+                FBlockCircularConvolveSolver,
+                G0BlockCircularConvolveSolver,
+            ]
             and self.subproblem_solver.check_solve
         ):
             itstat_fields.update({"Slv Res": "%9.3e"})

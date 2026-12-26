@@ -25,7 +25,7 @@ import komplot as kplt
 import scico.numpy as snp
 from scico import functional, linop, loss, metric
 from scico.examples import spnoise
-from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
+from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 from scico.xdesign import SiemensStar, discrete_phantom
 from scipy.ndimage import median_filter
@@ -64,7 +64,7 @@ solver = MultiBlockADMM(
     rho_list=[5e0, 5e0],
     x0=y,
     maxiter=100,
-    subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 20}),
+    subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 20}),
     itstat_options={"display": True, "period": 10},
 )
 

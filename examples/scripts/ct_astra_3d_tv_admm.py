@@ -31,7 +31,7 @@ import scico.numpy as snp
 from scico import functional, linop, loss, metric
 from scico.examples import create_tangle_phantom
 from scico.linop.xray.astra import XRayTransform3D
-from scico.optimize.admm import LinearSubproblemSolver, MultiBlockADMM
+from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 
 """
@@ -74,7 +74,9 @@ solver = MultiBlockADMM(
     rho_list=[ρ],
     x0=C.T(y),
     maxiter=maxiter,
-    subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": cg_tol, "maxiter": cg_maxiter}),
+    subproblem_solver=LinearMultiBlockSubproblemSolver(
+        cg_kwargs={"tol": cg_tol, "maxiter": cg_maxiter}
+    ),
     itstat_options={"display": True, "period": 5},
 )
 

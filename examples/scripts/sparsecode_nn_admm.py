@@ -32,7 +32,7 @@ import komplot as kplt
 
 import scico.numpy as snp
 from scico import functional, linop, loss
-from scico.optimize.admm import MatrixSubproblemSolver, MultiBlockADMM
+from scico.optimize.admm import MatrixMultiBlockSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 
 """
@@ -75,7 +75,7 @@ solver = MultiBlockADMM(
     rho_list=rho_list,
     x0=A.adj(y),
     maxiter=maxiter,
-    subproblem_solver=MatrixSubproblemSolver(),
+    subproblem_solver=MatrixMultiBlockSubproblemSolver(),
     itstat_options={"display": True, "period": 10},
 )
 
