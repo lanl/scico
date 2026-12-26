@@ -46,6 +46,7 @@ class CircularConvolve3D(CircularConvolve):
         h_is_dft: bool = False,
         h_center: Optional[Union[snp.Array, np.ndarray, Sequence, float, int]] = None,
         jit: bool = True,
+        output_dtype: Optional[DType] = None,
     ):
         """
         Args:
@@ -64,6 +65,11 @@ class CircularConvolve3D(CircularConvolve):
                 ``float`` or ``int`` if `h` is one-dimensional.
             jit:  If ``True``, jit the evaluation, adjoint, and gram
                 functions of the :class:`LinearOperator`.
+            output_dtype: `dtype` for output argument. Only used when
+                `h_is_dft` is ``True``, in which case it defaults to
+                `input_dtype`. Must be ``None`` when `h_is_dft` is
+                ``False``, in which case it is determined from `h` and
+                `input_dtype`.
         """
         if not have_jaxdecomp:
             raise RuntimeError("Package jaxdecomp is required for use of class CircularConvolve3D.")
@@ -78,8 +84,11 @@ class CircularConvolve3D(CircularConvolve):
 
         if h_is_dft:
             self.h_dft = h
-            output_dtype = snp.dtype(input_dtype)  # cannot infer from h_dft because it is complex
+            # cannot infer from h_dft because it is complex
+            output_dtype = snp.dtype(input_dtype if output_dtype is None else output_dtype)
         else:
+            if output_dtype is not None:
+                raise ValueError("Argument 'output_dtype' must be None when h_is_dft=False.")
             if h.shape != input_shape:
                 if np.all(np.array(h.shape) > np.array(input_shape)):
                     raise ValueError("h must be smaller than or equal to input_shape on each axis.")

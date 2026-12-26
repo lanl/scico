@@ -118,6 +118,26 @@ class TestCircularConvolve:
         np.testing.assert_allclose(A.h_dft + B.h_dft, (A + B).h_dft, rtol=5e-5)
         np.testing.assert_allclose(A.h_dft - B.h_dft, (A - B).h_dft, rtol=5e-5)
 
+    @pytest.mark.parametrize("jit", [True, False])
+    @pytest.mark.parametrize("h_dtype, scalar", [(np.complex64, 2.0), (np.float32, 1.0 + 2.0j)])
+    def test_arithmetic_complex_output(self, h_dtype, scalar, jit):
+        h, key = randn((3, 4), dtype=h_dtype, key=self.key)
+        g, key = randn((3, 4), dtype=np.complex64, key=key)
+        x, key = randn((6, 7), dtype=np.float32, key=key)
+
+        A = CircularConvolve(h, x.shape, jit=jit)
+        B = CircularConvolve(g, x.shape, jit=jit)
+
+        for actual, desired in (
+            (scalar * A, scalar * A(x)),
+            (A / scalar, A(x) / scalar),
+            (-B, -B(x)),
+            (A + B, A(x) + B(x)),
+            (A - B, A(x) - B(x)),
+        ):
+            assert actual.output_dtype == np.complex64
+            np.testing.assert_allclose(actual(x), desired, atol=1e-5)
+
     @pytest.mark.parametrize("input_dtype", [np.float32, np.complex64])
     @pytest.mark.parametrize("jit", [True, False])
     def test_matches_convolve(self, input_dtype, jit):
