@@ -246,6 +246,11 @@ class ScaledIdentity(Diagonal):
     def diagonal(self) -> Union[Array, BlockArray]:
         return self._diagonal
 
+    @property
+    def scalar(self) -> Array:
+        r"""Scalar :math:`\alpha` such that this operator is :math:`\alpha I`."""
+        return self._scalar
+
     def conj(self) -> ScaledIdentity:
         """Complex conjugate of this :class:`ScaledIdentity`."""
         return ScaledIdentity(

@@ -10,6 +10,13 @@
 import sys
 
 # isort: off
+from ._admmaux import (
+    SubproblemSolver,
+    GenericSubproblemSolver,
+    ProxSubproblemSolver,
+    LinearSubproblemSolver,
+)
+from ._admm import ADMM
 from ._mbadmmaux import (
     MultiBlockSubproblemSolver,
     GenericMultiBlockSubproblemSolver,
@@ -25,6 +32,11 @@ from ._mbadmmauxconv import (
 from ._mbadmm import MultiBlockADMM
 
 __all__ = [
+    "SubproblemSolver",
+    "GenericSubproblemSolver",
+    "ProxSubproblemSolver",
+    "LinearSubproblemSolver",
+    "ADMM",
     "MultiBlockSubproblemSolver",
     "GenericMultiBlockSubproblemSolver",
     "LinearMultiBlockSubproblemSolver",
