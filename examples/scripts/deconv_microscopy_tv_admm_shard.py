@@ -90,7 +90,7 @@ from scico import functional, linop, loss, util
 from scico.data import epfl_deconv_data
 from scico.examples import downsample_volume, tile_volume_slices
 from scico.numpy.util import pad_to_divisible
-from scico.optimize.admm import CircularConvolve3DSolver, MultiBlockADMM
+from scico.optimize.admm import MultiBlockADMM, MultiBlockCircularConvolve3DSolver
 
 try:
     import jax_smi
@@ -204,7 +204,7 @@ solver = MultiBlockADMM(
     maxiter=maxiter,
     itstat_options={"display": True, "period": 10},
     x0=y_pad,
-    subproblem_solver=CircularConvolve3DSolver(shard),
+    subproblem_solver=MultiBlockCircularConvolve3DSolver(shard),
 )
 
 print("Solving on %s\n" % util.device_info(shard))

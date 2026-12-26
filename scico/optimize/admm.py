@@ -24,10 +24,10 @@ from ._mbadmmaux import (
     MatrixMultiBlockSubproblemSolver,
 )
 from ._mbadmmauxconv import (
-    CircularConvolveSolver,
-    CircularConvolve3DSolver,
-    FBlockCircularConvolveSolver,
-    G0BlockCircularConvolveSolver,
+    MultiBlockCircularConvolveSolver,
+    MultiBlockCircularConvolve3DSolver,
+    MultiBlockFBlockCircularConvolveSolver,
+    MultiBlockG0BlockCircularConvolveSolver,
 )
 from ._mbadmm import MultiBlockADMM
 
@@ -41,10 +41,10 @@ __all__ = [
     "GenericMultiBlockSubproblemSolver",
     "LinearMultiBlockSubproblemSolver",
     "MatrixMultiBlockSubproblemSolver",
-    "CircularConvolveSolver",
-    "CircularConvolve3DSolver",
-    "FBlockCircularConvolveSolver",
-    "G0BlockCircularConvolveSolver",
+    "MultiBlockCircularConvolveSolver",
+    "MultiBlockCircularConvolve3DSolver",
+    "MultiBlockFBlockCircularConvolveSolver",
+    "MultiBlockG0BlockCircularConvolveSolver",
     "MultiBlockADMM",
 ]
 

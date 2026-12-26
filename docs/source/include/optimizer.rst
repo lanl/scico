@@ -93,13 +93,13 @@ The available solvers for this problem are:
   (:class:`MatrixOperator`). It exploits a pre-computed matrix factorization
   for a significantly more efficient solution than conjugate gradient.
 
-* :class:`.admm.CircularConvolveSolver`
+* :class:`.admm.MultiBlockCircularConvolveSolver`
 
   This subproblem solver can be used when :math:`f` takes the form
   :math:`\norm{\mb{A} \mb{x} - \mb{y}}^2_W` and :math:`\mb{A}` and all
   the :math:`C_i` s are circulant (i.e., diagonalized by the DFT).
 
-* :class:`.admm.FBlockCircularConvolveSolver` and :class:`.admm.G0BlockCircularConvolveSolver`
+* :class:`.admm.MultiBlockFBlockCircularConvolveSolver` and :class:`.admm.MultiBlockG0BlockCircularConvolveSolver`
 
   These subproblem solvers can be used when the primary linear operator
   is block-circulant (i.e. an operator with blocks that are diagonalied

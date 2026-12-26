@@ -41,7 +41,7 @@ import scico.numpy as snp
 from scico import functional, linop, loss
 from scico.data import epfl_deconv_data
 from scico.examples import downsample_volume, tile_volume_slices
-from scico.optimize.admm import MultiBlockADMM, CircularConvolveSolver
+from scico.optimize.admm import MultiBlockADMM, MultiBlockCircularConvolveSolver
 
 """
 Get and preprocess data. The data is downsampled to limit the memory
@@ -136,7 +136,7 @@ def deconvolve_channel(channel):
         maxiter=maxiter,
         itstat_options={"display": display, "period": 10, "overwrite": False},
         x0=y_pad,
-        subproblem_solver=CircularConvolveSolver(),
+        subproblem_solver=MultiBlockCircularConvolveSolver(),
     )
     x_pad = solver.solve()
     x = x_pad[: yshape[0], : yshape[1], : yshape[2]]
