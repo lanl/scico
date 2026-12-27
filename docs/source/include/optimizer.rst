@@ -21,11 +21,15 @@ functionals, :math:`\acute{A}` and :math:`\acute{B}` are linear operators,
 and :math:`\mb{c}` is a constant vector. (For a thorough introduction and
 overview, see :cite:`boyd-2010-distributed`.)
 
-The :mod:`scico.optimize` sub-package provides two ADMM solver classes:
-:class:`.ADMM`, which solves :eq:`eq:admm_prob` directly for general
-:math:`\acute{A}` and :math:`\acute{B}`, and :class:`.MultiBlockADMM`,
+The :mod:`scico.optimize` sub-package provides three ADMM solver
+classes: :class:`.ADMM`, which solves :eq:`eq:admm_prob` directly for
+general :math:`\acute{A}` and :math:`\acute{B}`; :class:`.MultiBlockADMM`,
 which solves a specialization of :eq:`eq:admm_prob` in which :math:`g`
-is separable into a sum over a set of linear-operator compositions.
+is separable into a sum over a set of linear-operator compositions; and
+:class:`.ConsensusADMM`, which solves the general-form (also called
+regularized) consensus specialization :cite:`boyd-2010-distributed`
+(Sec. 7.1), in which :math:`f` is instead separable, each term
+depending on its own local copy of (an operator applied to) :math:`x`.
 
 
 Two-Block ADMM
@@ -219,6 +223,66 @@ The available solvers for this problem are:
   is block-circulant (i.e. an operator with blocks that are diagonalied
   by the DFT).
 
+
+For more details of these solvers and how to specify them, see the API
+reference page for :mod:`scico.optimize.admm`.
+
+
+Consensus ADMM
+^^^^^^^^^^^^^^
+
+The SCICO consensus ADMM solver, :class:`.ConsensusADMM`, solves
+problems of the form
+
+.. math::
+   \argmin_{\mb{x}_1,\dots,\mb{x}_N,\,\mb{z}} \; \sum_{i=1}^N
+   f_i(\mb{x}_i) + g(\mb{z}) \; \text{such that}\; \mb{x}_i = B_i
+   \mb{z} \;\; (i = 1, \dots, N) \;,
+
+where the :math:`f_i` and :math:`g` are instances of
+:class:`.Functional`, and the :math:`B_i` are instances of
+:class:`.LinearOperator`. This is the general-form (also called
+regularized) consensus problem; plain consensus, in which every local
+variable :math:`\mb{x}_i` is constrained to equal a single shared
+global variable, is the special case in which every :math:`B_i` is an
+instance of :class:`.Identity` and :math:`g` is an instance of
+:class:`.ZeroFunctional`.
+
+Unlike :class:`.MultiBlockADMM`'s :math:`\mb{x}`-update, and
+:class:`.ADMM`'s :math:`\mb{x}`- and :math:`\mb{z}`-updates, the
+:math:`\mb{x}_i`-updates of :class:`.ConsensusADMM` always reduce to a
+direct, independent-per-block call to :meth:`.Functional.prox` (there
+being no operator to invert on that side of the splitting). The
+:math:`\mb{z}`-update,
+
+.. math::
+   \argmin_{\mb{z}} \; g(\mb{z}) + \sum_{i=1}^N \frac{\rho_i}{2}
+   \norm{B_i \mb{z} - \mb{v}_i}_2^2 \;,
+
+is of exactly the same form as :eq:`eq:admm_x_step` (:math:`g` playing
+the role of :math:`f`, and the :math:`B_i` playing the role of the
+:math:`C_i`), and is solved by an attachable
+:class:`.ConsensusSubproblemSolver`. The available solvers for this
+problem are:
+
+* :class:`.admm.GenericConsensusSubproblemSolver`
+
+  This is the default subproblem solver as it is applicable in all
+  cases. It is only suitable for relatively small-scale problems as it
+  makes use of :func:`.solver.minimize`, which wraps
+  :func:`scipy.optimize.minimize`.
+
+* :class:`.admm.LinearConsensusSubproblemSolver`
+
+  This subproblem solver can be used when :math:`g` takes the form
+  :math:`\norm{\mb{A} \mb{z} - \mb{y}}^2_W` (or is an instance of
+  :class:`.ZeroFunctional`). It makes use of the conjugate gradient
+  method, and is significantly more efficient than
+  :class:`.admm.GenericConsensusSubproblemSolver` when it can be used.
+
+Matrix- and DFT-domain solvers for the :math:`\mb{z}`-update, analogous
+to :class:`.admm.MatrixMultiBlockSubproblemSolver` and
+:class:`.admm.MultiBlockCircularConvolveSolver`, are not yet available.
 
 For more details of these solvers and how to specify them, see the API
 reference page for :mod:`scico.optimize.admm`.
