@@ -1,12 +1,17 @@
 # Install scico requirements and run pytest
 
-name: unit tests (macos)
+name: unit tests (macos, manual)
 
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
+  # Automatic triggers are disabled: macOS testing has moved to CircleCI
+  # (see .circleci/config.yml) because GitHub-hosted macOS runners have
+  # been hitting persistent capacity shortfalls. Uncomment the 'push' and
+  # 'pull_request' triggers below to restore automatic GitHub Actions
+  # macOS testing if/when runner availability improves.
+  # push:
+  #   branches: [ main ]
+  # pull_request:
+  #   branches: [ main ]
 
   workflow_dispatch:
 
