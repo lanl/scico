@@ -5,6 +5,12 @@ SCICO Release Notes
 Version 0.0.8   (unreleased)
 ----------------------------
 
+• New class ``optimize.ADMM``, solving the general two-block problem
+  ``argmin_{x,z} f(x) + g(z)`` subject to ``A x + B z = c``, as a
+  sibling to the existing ``optimize.MultiBlockADMM``. Includes new
+  subproblem solvers ``optimize.admm.GenericSubproblemSolver``,
+  ``optimize.admm.ProxSubproblemSolver``, and
+  ``optimize.admm.LinearSubproblemSolver``.
 • Fix example script ``deconv_microscopy_tv_admm_shard.py``, which could
   hang or crash with an out-of-memory error on GPUs with limited memory,
   by automatically disabling memory preallocation by JAX's default
