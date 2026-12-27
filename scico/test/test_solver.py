@@ -371,3 +371,26 @@ def test_solve_atad(cho_factor, wide, vector):
     x1 = slv.solve(b)
     assert metric.rel_res(x0, x1) < 5e-5
     assert slv.accuracy(x1, b) < 5e-5
+
+
+@pytest.mark.parametrize("cho_factor", [True, False])
+@pytest.mark.parametrize("wide", [True, False])
+@pytest.mark.parametrize("vector", [True, False])
+@pytest.mark.parametrize("D_type", ["identity", "scalar_diagonal"])
+def test_solve_atad_scalar_d(cho_factor, wide, vector, D_type):
+    # D with a 0D diagonal, e.g. an Identity, represents alpha * I
+    A, key = random.randn((5, 8), dtype=snp.float32)
+    if not wide:
+        A = A.T
+    N = A.shape[1]
+    x0, key = random.randn((N,) if vector else (N, 3), key=key)
+    alpha = 1.0 if D_type == "identity" else 2.0
+    if D_type == "identity":
+        D = linop.Identity((N,))
+    else:
+        D = linop.Diagonal(snp.array(alpha), input_shape=(N,))
+    ATAD = A.T @ A + alpha * snp.identity(N)
+    b = ATAD @ x0
+    slv = solver.MatrixATADSolver(A, D, cho_factor=cho_factor)
+    x1 = slv.solve(b)
+    assert metric.rel_res(x0, x1) < 5e-5

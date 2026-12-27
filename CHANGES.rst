@@ -16,6 +16,12 @@ Version 0.0.8   (unreleased)
   ``linop.CircularConvolve3D``, which discarded the imaginary part of
   the output of the derived operator when a real input was combined with
   a complex filter or a complex scalar.
+• Fix ``solver.MatrixATADSolver``, which added a ``D`` with a 0D
+  diagonal (e.g. an ``Identity``) to every entry of :math:`A^T W A`
+  rather than to its diagonal when :math:`A` has at least as many rows
+  as columns, and which failed for such a ``D`` with a matrix right hand
+  side. This gave wrong solutions in ``optimize.admm.MatrixSubproblemSolver``
+  when the ``C_i`` are ``Identity`` (or scalar ``Diagonal``) operators.
 • Computational improvement in ``linop.xray.XRayTransform3D``.
 • Computational improvement in ``functional.Functional.grad``, which
   particularly benefits the ``optimize.PGM`` and

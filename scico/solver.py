@@ -805,10 +805,11 @@ class MatrixATADSolver:
                 G = jnp.fill_diagonal(G, G.diagonal() + (1.0 / Wm), inplace=False)
         else:
             W2 = Wm if Wm.ndim == 0 else Wm[:, snp.newaxis]
-            if Dm.ndim == 1:
-                G = A.T.conj() @ (W2 * A) + snp.diag(Dm)
-            else:
-                G = A.T.conj() @ (W2 * A) + Dm
+            G = A.T.conj() @ (W2 * A)
+            if Dm.ndim == 2:
+                G = G + Dm
+            else:  # D is diagonal, with a 0D (scalar equivalent) or 1D diagonal
+                G = jnp.fill_diagonal(G, G.diagonal() + Dm, inplace=False)
 
         if cho_factor:
             c, lower = jsl.cho_factor(G, lower=lower, check_finite=check_finite)
@@ -839,7 +840,7 @@ class MatrixATADSolver:
         else:
             fact_solve = lambda x: jsl.lu_solve(self.factor, x, trans=0, check_finite=check_finite)
 
-        if b.ndim <= 1:
+        if b.ndim <= 1 or self.D.ndim == 0:
             D = self.D
         else:
             D = self.D[:, snp.newaxis]
