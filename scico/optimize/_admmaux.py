@@ -12,7 +12,7 @@ subproblem solvers)."""
 # see https://www.python.org/dev/peps/pep-0563/
 from __future__ import annotations
 
-from typing import Any, Optional, Union
+from typing import Any, Optional, Tuple, Type, Union
 
 import jax
 from jax import Device
@@ -26,6 +26,102 @@ from scico.loss import SquaredL2Loss
 from scico.numpy import Array, BlockArray
 from scico.solver import cg as scico_cg
 from scico.solver import minimize
+
+
+def check_operator_type(
+    operator: LinearOperator,
+    allowed_types: Union[Type, Tuple[Type, ...]],
+    solver_name: str,
+    attr_name: str,
+    types_desc: str,
+) -> None:
+    """Raise :class:`TypeError` unless `operator` is of an allowed type.
+
+    Shared by subproblem solvers (for both :class:`.ADMM` and
+    :class:`.MultiBlockADMM`) that require a particular linear operator
+    type, to standardize the resulting error message.
+
+    Args:
+        operator: Linear operator to check.
+        allowed_types: Allowed type or tuple of allowed types.
+        solver_name: Name of the solver class performing the check, for
+            the error message.
+        attr_name: Name of the attribute being checked (e.g. `"operator"`,
+            `"f.A"`, `"C[0]"`), for the error message.
+        types_desc: Description of `allowed_types`, for the error
+            message (e.g. `"a Diagonal or MatrixOperator"`).
+
+    Raises:
+        TypeError: If `operator` is not an instance of `allowed_types`.
+    """
+    if not isinstance(operator, allowed_types):
+        raise TypeError(
+            f"{solver_name} requires {attr_name} to be {types_desc}; got {type(operator)}."
+        )
+
+
+def check_squaredl2loss(
+    functional: Functional,
+    allowed_A_types: Union[Type, Tuple[Type, ...]],
+    solver_name: str,
+    attr_name: str,
+    A_types_desc: str,
+) -> None:
+    """Raise :class:`TypeError` unless `functional` is a suitable loss.
+
+    Shared by subproblem solvers (for both :class:`.ADMM` and
+    :class:`.MultiBlockADMM`) that require a functional to be a
+    :class:`.SquaredL2Loss` with a forward operator of a particular type.
+
+    Args:
+        functional: Functional to check.
+        allowed_A_types: Allowed type or tuple of allowed types for
+            `functional.A`.
+        solver_name: Name of the solver class performing the check, for
+            the error message.
+        attr_name: Name of the functional attribute being checked (e.g.
+            `"functional"`, `"f"`, `"g_1"`), for the error message.
+        A_types_desc: Description of `allowed_A_types`, for the error
+            message (e.g. `"a scico.linop.LinearOperator"`).
+
+    Raises:
+        TypeError: If `functional` is not a :class:`.SquaredL2Loss`, or
+            if `functional.A` is not an instance of `allowed_A_types`.
+    """
+    if not isinstance(functional, SquaredL2Loss):
+        raise TypeError(
+            f"{solver_name} requires {attr_name} to be a scico.loss.SquaredL2Loss; "
+            f"got {type(functional)}."
+        )
+    check_operator_type(functional.A, allowed_A_types, solver_name, f"{attr_name}.A", A_types_desc)
+
+
+def squaredl2loss_lhs_rhs(
+    functional: SquaredL2Loss,
+) -> Tuple[LinearOperator, Union[Array, BlockArray]]:
+    r"""Compute the quadratic-system contribution of a `SquaredL2Loss` term.
+
+    For `functional` :math:`= \alpha \norm{\mb{y} - A \mb{u}}_W^2`,
+    return the pair :math:`(2 \alpha A^H W A, 2 \alpha A^H W \mb{y})`,
+    i.e. the contributions made by this term to the left and (part of
+    the) right hand side of the normal equations of a quadratic ADMM
+    subproblem that includes it, as used by
+    :class:`.LinearSubproblemSolver` and
+    :class:`.LinearMultiBlockSubproblemSolver` (and their subclasses).
+
+    Args:
+        functional: A :class:`.SquaredL2Loss` instance (not checked by
+            this function; callers are expected to have already done so
+            via :func:`check_squaredl2loss`).
+
+    Returns:
+        A tuple `(hessian, rhs)` with `hessian` the (linear operator)
+        Hessian of `functional`, and `rhs` the array
+        :math:`2 \alpha A^H W \mb{y}`.
+    """
+    ATWy = functional.A.adj(functional.W.diagonal * functional.y)  # type: ignore
+    rhs = 2.0 * functional.scale * ATWy  # type: ignore
+    return functional.hessian, rhs
 
 
 class SubproblemSolver:
@@ -282,20 +378,18 @@ class LinearSubproblemSolver(SubproblemSolver):
         self.device = device
 
     def attach(self, functional: Functional, operator: LinearOperator, rho: float) -> None:
-        if not isinstance(functional, SquaredL2Loss):
-            raise TypeError(
-                "LinearSubproblemSolver requires functional to be a scico.loss.SquaredL2Loss; "
-                f"got {type(functional)}."
-            )
-        if not isinstance(functional.A, LinearOperator):
-            raise TypeError(
-                "LinearSubproblemSolver requires functional.A to be a scico.linop.LinearOperator; "
-                f"got {type(functional.A)}."
-            )
+        check_squaredl2loss(
+            functional,
+            LinearOperator,
+            "LinearSubproblemSolver",
+            "functional",
+            "a scico.linop.LinearOperator",
+        )
         super().attach(functional, operator, rho)
 
         # lhs_op = A^H W A + rho * D^H D
-        self.lhs_op = functional.hessian + rho * operator.gram_op
+        hessian, self._loss_rhs = squaredl2loss_lhs_rhs(functional)
+        self.lhs_op = hessian + rho * operator.gram_op
 
     def compute_rhs(self, v: Union[Array, BlockArray]) -> Union[Array, BlockArray]:
         r"""Compute the right hand side of the linear equation to be solved.
@@ -312,10 +406,7 @@ class LinearSubproblemSolver(SubproblemSolver):
         Returns:
             Computed right hand side.
         """
-        ATWy = self.functional.A.adj(self.functional.W.diagonal * self.functional.y)  # type: ignore
-        rhs = 2.0 * self.functional.scale * ATWy  # type: ignore
-        rhs += self.rho * self.operator.adj(v)
-        return rhs
+        return self._loss_rhs + self.rho * self.operator.adj(v)
 
     def solve(
         self, v: Union[Array, BlockArray], u0: Union[Array, BlockArray]

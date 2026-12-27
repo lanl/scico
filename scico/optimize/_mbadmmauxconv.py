@@ -39,6 +39,7 @@ from scico.numpy import Array, BlockArray
 from scico.numpy.util import is_real_dtype
 from scico.solver import ConvATADSolver
 
+from ._admmaux import squaredl2loss_lhs_rhs
 from ._mbadmmaux import LinearMultiBlockSubproblemSolver, MultiBlockSubproblemSolver
 
 
@@ -114,6 +115,11 @@ class MultiBlockCircularConvolveSolver(LinearMultiBlockSubproblemSolver):
         MultiBlockSubproblemSolver.internal_init(self, admm)
 
         self.real_result = is_real_dtype(admm.C_list[0].input_dtype)
+
+        if isinstance(admm.f, ZeroFunctional):
+            self._loss_rhs = None
+        else:
+            _, self._loss_rhs = squaredl2loss_lhs_rhs(admm.f)
 
         # All of the C operators are assumed to be linear and shift invariant
         # but this is not checked.
@@ -335,6 +341,8 @@ class MultiBlockFBlockCircularConvolveSolver(LinearMultiBlockSubproblemSolver):
 
         assert isinstance(self.admm.f, SquaredL2Loss)
         assert isinstance(self.admm.f.A, ComposedLinearOperator)
+
+        _, self._loss_rhs = squaredl2loss_lhs_rhs(admm.f)
 
         # All of the C operators are assumed to be linear and shift invariant
         # but this is not checked.
