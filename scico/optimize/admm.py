@@ -15,6 +15,11 @@ from ._admmaux import (
     GenericSubproblemSolver,
     ProxSubproblemSolver,
     LinearSubproblemSolver,
+    MatrixSubproblemSolver,
+)
+from ._admmauxconv import (
+    CircularConvolveSolver,
+    CircularConvolve3DSolver,
 )
 from ._admm import ADMM
 from ._mbadmmaux import (
@@ -36,6 +41,9 @@ __all__ = [
     "GenericSubproblemSolver",
     "ProxSubproblemSolver",
     "LinearSubproblemSolver",
+    "MatrixSubproblemSolver",
+    "CircularConvolveSolver",
+    "CircularConvolve3DSolver",
     "ADMM",
     "MultiBlockSubproblemSolver",
     "GenericMultiBlockSubproblemSolver",

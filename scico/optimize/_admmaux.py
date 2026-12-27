@@ -21,9 +21,10 @@ from jax.sharding import Sharding
 
 import scico.numpy as snp
 from scico.functional import Functional
-from scico.linop import LinearOperator, ScaledIdentity
+from scico.linop import Diagonal, LinearOperator, MatrixOperator, ScaledIdentity
 from scico.loss import SquaredL2Loss
 from scico.numpy import Array, BlockArray
+from scico.solver import MatrixATADSolver
 from scico.solver import cg as scico_cg
 from scico.solver import minimize
 
@@ -422,6 +423,109 @@ class LinearSubproblemSolver(SubproblemSolver):
         """
         rhs = self.compute_rhs(v)
         u, self.info = self.cg(self.lhs_op, rhs, u0, **self.cg_kwargs)  # type: ignore
+        return u
+
+
+class MatrixSubproblemSolver(LinearSubproblemSolver):
+    r"""Solver for quadratic functionals involving matrix operators.
+
+    Solver for the case in which the functional :math:`h` of the
+    subproblem is a quadratic function of :math:`\mb{u}`, and both
+    :math:`A` (the forward operator of :math:`h`) and :math:`D` are
+    diagonal or matrix operators. It is a specialization of
+    :class:`.LinearSubproblemSolver`.
+
+    As for :class:`.LinearSubproblemSolver`, the update step is
+
+    ..  math::
+
+        \argmin_{\mb{u}} \; \frac{1}{2} \norm{\mb{y} - A \mb{u}}_W^2 +
+        \frac{\rho}{2} \norm{D \mb{u} - \mb{v}}_2^2 \;,
+
+    which reduces to the solution of the linear system
+
+    ..  math::
+
+        \left(A^H W A + \rho D^H D \right) \mb{u} =
+        A^H W \mb{y} + \rho D^H \mb{v} \;,
+
+    which is solved by factorization of the left hand side of the
+    equation, using :class:`.MatrixATADSolver`.
+
+    Attributes:
+        functional (:class:`.SquaredL2Loss`): Functional :math:`h` of
+            the subproblem to which this solver is attached.
+        operator (:class:`.LinearOperator`): Linear operator :math:`D`
+            of the subproblem to which this solver is attached.
+        rho (scalar): Penalty parameter :math:`\\rho` of the subproblem
+            to which this solver is attached.
+        solve_kwargs (dict): Dictionary of arguments for solver
+            :class:`.MatrixATADSolver` initialization.
+    """
+
+    def __init__(
+        self,
+        check_solve: bool = False,
+        solve_kwargs: Optional[dict[str, Any]] = None,
+        device: Optional[Union[Device, Sharding]] = None,
+    ):
+        """Initialize a :class:`MatrixSubproblemSolver` object.
+
+        Args:
+            check_solve: If ``True``, compute solver accuracy after each
+                solve.
+            solve_kwargs: Dictionary of arguments for solver
+                :class:`.MatrixATADSolver` initialization.
+            device: Device or sharding for array constructed in
+                :meth:`compute_rhs`.
+        """
+        self.check_solve = check_solve
+        default_solve_kwargs = {"cho_factor": False}
+        if solve_kwargs:
+            default_solve_kwargs.update(solve_kwargs)
+        self.solve_kwargs = default_solve_kwargs
+        self.device = device
+
+    def attach(self, functional: Functional, operator: LinearOperator, rho: float) -> None:
+        check_squaredl2loss(
+            functional,
+            (Diagonal, MatrixOperator),
+            "MatrixSubproblemSolver",
+            "functional",
+            "a Diagonal or MatrixOperator",
+        )
+        check_operator_type(
+            operator,
+            (Diagonal, MatrixOperator),
+            "MatrixSubproblemSolver",
+            "operator",
+            "a Diagonal or MatrixOperator",
+        )
+
+        SubproblemSolver.attach(self, functional, operator, rho)
+
+        _, self._loss_rhs = squaredl2loss_lhs_rhs(functional)
+        A = functional.A
+        W = 2.0 * functional.scale * functional.W  # type: ignore
+        self.solver = MatrixATADSolver(A, rho * operator.gram_op, W, **self.solve_kwargs)
+
+    # This solver is backed by MatrixATADSolver, which handles arrays only, so it
+    # narrows the Union[Array, BlockArray] declared by LinearSubproblemSolver.solve.
+    def solve(self, v: Array, u0: Array) -> Array:  # type: ignore[override]
+        """Solve the subproblem to which this solver is attached.
+
+        Args:
+            v: Point in the quadratic penalty term.
+            u0: Initial value (ignored).
+
+        Returns:
+            Computed solution.
+        """
+        rhs = self.compute_rhs(v)
+        u = self.solver.solve(rhs)
+        if self.check_solve:
+            self.accuracy = self.solver.accuracy(u, rhs)
+
         return u
 
 
