@@ -21,7 +21,7 @@ from jax.sharding import Sharding
 
 import scico.numpy as snp
 from scico.functional import Functional, ZeroFunctional
-from scico.linop import LinearOperator
+from scico.linop import LinearOperator, ScaledIdentity
 from scico.numpy import Array, BlockArray
 from scico.solver import cg as scico_cg
 from scico.solver import minimize
@@ -146,6 +146,70 @@ class GenericConsensusSubproblemSolver(ConsensusSubproblemSolver):
             self.info[attrib] = getattr(res, attrib, None)
 
         return res.x
+
+
+class ProxConsensusSubproblemSolver(ConsensusSubproblemSolver):
+    r"""Solver exploiting a proximal operator for scaled identity operators.
+
+    Solver for the case in which every :math:`B_i` of the z-update is a
+    :class:`.ScaledIdentity`, :math:`B_i = s_i I` for scalars
+    :math:`s_i`. In this case the z-update
+
+    ..  math::
+
+        \argmin_{\mb{z}} \; g(\mb{z}) + \sum_i \frac{\rho_i}{2}
+        \norm{s_i \mb{z} - \mb{v}_i}_2^2 =
+        \argmin_{\mb{z}} \; g(\mb{z}) + \frac{W}{2}
+        \norm{\mb{z} - \overline{\mb{z}}}_2^2
+
+    has the closed-form solution :math:`\mathrm{prox}_{g / W}
+    (\overline{\mb{z}})`, avoiding the cost of an iterative solver,
+    where
+
+    ..  math::
+
+        W = \sum_i \rho_i s_i^2 \qquad \overline{\mb{z}} =
+        \frac{1}{W} \sum_i \rho_i s_i \mb{v}_i \;.
+
+    Attributes:
+        g (:class:`.Functional`): Functional :math:`g` of the subproblem
+            to which this solver is attached.
+        B_list (list of :class:`.ScaledIdentity`): List of :math:`B_i`
+            operators of the subproblem to which this solver is
+            attached.
+        rho_list (list of scalars): List of :math:`\\rho_i` penalty
+            parameters of the subproblem to which this solver is
+            attached.
+    """
+
+    def attach(self, g: Functional, B_list: List[LinearOperator], rho_list: List[float]) -> None:
+        for i, Bi in enumerate(B_list):
+            if not isinstance(Bi, ScaledIdentity):
+                raise TypeError(
+                    f"ProxConsensusSubproblemSolver requires B[{i}] to be a "
+                    f"scico.linop.ScaledIdentity; got {type(Bi)}."
+                )
+        super().attach(g, B_list, rho_list)
+        self.scalar_list = [Bi.scalar for Bi in B_list]
+        self.weight = sum(rhoi * si**2 for rhoi, si in zip(rho_list, self.scalar_list))
+
+    def solve(
+        self, v_list: List[Union[Array, BlockArray]], z0: Union[Array, BlockArray]
+    ) -> Union[Array, BlockArray]:
+        """Solve the z-update to which this solver is attached.
+
+        Args:
+            v_list: List of per-block target values :math:`\\mb{v}_i`.
+            z0: Initial value.
+
+        Returns:
+            Computed solution.
+        """
+        zbar = (
+            sum(rhoi * si * vi for rhoi, si, vi in zip(self.rho_list, self.scalar_list, v_list))
+            / self.weight
+        )
+        return self.g.prox(zbar, 1.0 / self.weight, v0=z0)
 
 
 class LinearConsensusSubproblemSolver(ConsensusSubproblemSolver):

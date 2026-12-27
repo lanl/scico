@@ -272,6 +272,14 @@ problem are:
   makes use of :func:`.solver.minimize`, which wraps
   :func:`scipy.optimize.minimize`.
 
+* :class:`.admm.ProxConsensusSubproblemSolver`
+
+  This subproblem solver can be used when every :math:`B_i` is a scaled
+  identity operator (:class:`.ScaledIdentity`, which includes
+  :class:`.Identity` as the unit-scale case), in which case the
+  :math:`\mb{z}`-update reduces to a direct call to
+  :meth:`.Functional.prox`.
+
 * :class:`.admm.LinearConsensusSubproblemSolver`
 
   This subproblem solver can be used when :math:`g` takes the form

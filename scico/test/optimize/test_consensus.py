@@ -9,6 +9,7 @@ from scico.optimize.admm import (
     GenericConsensusSubproblemSolver,
     LinearConsensusSubproblemSolver,
     LinearSubproblemSolver,
+    ProxConsensusSubproblemSolver,
 )
 
 
@@ -58,6 +59,20 @@ class TestMisc:
                 g=functional.L1Norm(),
                 maxiter=1,
                 z_subproblem_solver=LinearConsensusSubproblemSolver(),
+            )
+
+    def test_prox_solver_type_error(self):
+        # B is not a ScaledIdentity
+        n = self.B_list[0].input_shape[0]
+        B_list = [linop.MatrixOperator(np.eye(n, dtype=np.float32))]
+        with pytest.raises(TypeError):
+            ConsensusADMM(
+                f_list=self.f_list,
+                B_list=B_list,
+                rho_list=self.rho_list,
+                g=self.g,
+                maxiter=1,
+                z_subproblem_solver=ProxConsensusSubproblemSolver(),
             )
 
     def test_itstat_fields(self):
@@ -207,6 +222,23 @@ class TestGlobalConsensus:
         z = cons.solve()
         np.testing.assert_allclose(z, z_true, atol=1e-4, rtol=0)
 
+    def test_prox_solver(self):
+        # B_i = Identity is a ScaledIdentity with unit scale.
+        g = functional.ZeroFunctional()
+        z_true = self.closed_form()
+        cons = ConsensusADMM(
+            f_list=self.f_list,
+            B_list=self.B_list,
+            rho_list=self.rho_list,
+            g=g,
+            z0=snp.zeros((self.n,), dtype=np.float32),
+            maxiter=200,
+            z_subproblem_solver=ProxConsensusSubproblemSolver(),
+            itstat_options={"display": False},
+        )
+        z = cons.solve()
+        np.testing.assert_allclose(z, z_true, atol=1e-4, rtol=0)
+
     def test_linear_solver_with_g(self):
         np.random.seed(54321)
         y_g = np.random.randn(self.n).astype(np.float32)
@@ -225,6 +257,77 @@ class TestGlobalConsensus:
         )
         z = cons.solve()
         np.testing.assert_allclose(z, z_true, atol=1e-4, rtol=0)
+
+
+class TestProxConsensusScaled:
+    """Consensus with non-unit-scale B_i = ScaledIdentity(s_i), exercising
+    ProxConsensusSubproblemSolver's closed-form weighting."""
+
+    def setup_method(self, method):
+        np.random.seed(13579)
+        n = 5
+        N = 3
+        self.n, self.N = n, N
+        self.s_list = [1.0, 2.0, 0.5]
+        A_arrays = [(np.eye(n) + 0.2 * np.random.randn(n, n)).astype(np.float32) for _ in range(N)]
+        y_arrays = [np.random.randn(n).astype(np.float32) for _ in range(N)]
+        self.A_arrays = A_arrays
+        self.y_arrays = y_arrays
+        self.f_list = [
+            loss.SquaredL2Loss(y=snp.array(y_arrays[i]), A=linop.MatrixOperator(A_arrays[i]))
+            for i in range(N)
+        ]
+        self.B_list = [
+            linop.ScaledIdentity(s, input_shape=(n,), input_dtype=np.float32) for s in self.s_list
+        ]
+        self.rho_list = [1.0] * N
+
+    def closed_form(self):
+        AtA = sum((s**2) * a.T @ a for a, s in zip(self.A_arrays, self.s_list))
+        Aty = sum(s * a.T @ y for a, y, s in zip(self.A_arrays, self.y_arrays, self.s_list))
+        return np.linalg.solve(AtA, Aty)
+
+    def test_prox_solver_scaled(self):
+        g = functional.ZeroFunctional()
+        z_true = self.closed_form()
+        cons = ConsensusADMM(
+            f_list=self.f_list,
+            B_list=self.B_list,
+            rho_list=self.rho_list,
+            g=g,
+            z0=snp.zeros((self.n,), dtype=np.float32),
+            maxiter=200,
+            z_subproblem_solver=ProxConsensusSubproblemSolver(),
+            itstat_options={"display": False},
+        )
+        z = cons.solve()
+        np.testing.assert_allclose(z, z_true, atol=1e-4, rtol=0)
+
+    def test_prox_solver_matches_linear_solver(self):
+        g = functional.ZeroFunctional()
+        cons_linear = ConsensusADMM(
+            f_list=self.f_list,
+            B_list=self.B_list,
+            rho_list=self.rho_list,
+            g=g,
+            z0=snp.zeros((self.n,), dtype=np.float32),
+            maxiter=200,
+            z_subproblem_solver=LinearConsensusSubproblemSolver(cg_kwargs={"tol": 1e-10}),
+            itstat_options={"display": False},
+        )
+        z_linear = cons_linear.solve()
+        cons_prox = ConsensusADMM(
+            f_list=self.f_list,
+            B_list=self.B_list,
+            rho_list=self.rho_list,
+            g=g,
+            z0=snp.zeros((self.n,), dtype=np.float32),
+            maxiter=200,
+            z_subproblem_solver=ProxConsensusSubproblemSolver(),
+            itstat_options={"display": False},
+        )
+        z_prox = cons_prox.solve()
+        np.testing.assert_allclose(z_prox, z_linear, atol=1e-4, rtol=0)
 
 
 class TestGeneralFormConsensus:

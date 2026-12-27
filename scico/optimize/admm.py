@@ -38,6 +38,7 @@ from ._mbadmm import MultiBlockADMM
 from ._consensusaux import (
     ConsensusSubproblemSolver,
     GenericConsensusSubproblemSolver,
+    ProxConsensusSubproblemSolver,
     LinearConsensusSubproblemSolver,
 )
 from ._consensus import ConsensusADMM
@@ -62,6 +63,7 @@ __all__ = [
     "MultiBlockADMM",
     "ConsensusSubproblemSolver",
     "GenericConsensusSubproblemSolver",
+    "ProxConsensusSubproblemSolver",
     "LinearConsensusSubproblemSolver",
     "ConsensusADMM",
 ]
