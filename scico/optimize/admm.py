@@ -35,6 +35,12 @@ from ._mbadmmauxconv import (
     MultiBlockG0BlockCircularConvolveSolver,
 )
 from ._mbadmm import MultiBlockADMM
+from ._consensusaux import (
+    ConsensusSubproblemSolver,
+    GenericConsensusSubproblemSolver,
+    LinearConsensusSubproblemSolver,
+)
+from ._consensus import ConsensusADMM
 
 __all__ = [
     "SubproblemSolver",
@@ -54,6 +60,10 @@ __all__ = [
     "MultiBlockFBlockCircularConvolveSolver",
     "MultiBlockG0BlockCircularConvolveSolver",
     "MultiBlockADMM",
+    "ConsensusSubproblemSolver",
+    "GenericConsensusSubproblemSolver",
+    "LinearConsensusSubproblemSolver",
+    "ConsensusADMM",
 ]
 
 # Imported items in __all__ appear to originate in top-level linop module
