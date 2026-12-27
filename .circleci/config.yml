@@ -1,0 +1,83 @@
+version: 2.1
+
+# macOS testing lives here instead of in .github/workflows/pytest_macos.yml
+# because GitHub-hosted macOS runners have been hitting persistent capacity
+# shortfalls. Linux and Windows/other testing remains on GitHub Actions.
+#
+# This runs as a single unsplit job (unlike the 5-way pytest-split matrix
+# used for the equivalent GitHub Actions workflow) because CircleCI's
+# free/open-source plan limits macOS to a single concurrent job: splitting
+# across multiple jobs would not run them in parallel, it would just queue
+# them and pay the environment setup cost once per job instead of once
+# overall.
+#
+# Bump CACHE_VERSION below to force a cache reset.
+
+jobs:
+  test:
+    macos:
+      xcode: "16.4.0"
+    resource_class: m4pro.medium
+    environment:
+      CACHE_VERSION: "0"
+    steps:
+      - checkout
+      - run:
+          name: Initialize submodules and fetch Git LFS files
+          command: |
+            git submodule update --init --recursive
+            if ! command -v git-lfs >/dev/null 2>&1; then
+              brew install git-lfs
+            fi
+            git -C data lfs install
+            git -C data lfs pull
+      - restore_cache:
+          keys:
+            - conda-env-v{{ .Environment.CACHE_VERSION }}-{{ checksum "requirements.txt" }}-{{ checksum "dev_requirements.txt" }}
+      - run:
+          name: Install Miniconda and create conda environment
+          command: |
+            export PATH="$HOME/miniconda/bin:$PATH"
+            if [ ! -d "$HOME/miniconda" ]; then
+              curl -fsSL -o miniconda.sh \
+                https://repo.anaconda.com/miniconda/Miniconda3-latest-MacOSX-arm64.sh
+              bash miniconda.sh -b -p "$HOME/miniconda"
+            fi
+            if [ ! -d "$HOME/miniconda/envs/test-env" ]; then
+              conda create -y -n test-env python=3.14
+              source "$HOME/miniconda/bin/activate" test-env
+              conda install -y -c conda-forge pytest pytest-cov
+              python -m pip install --upgrade pip
+              pip install -r requirements.txt
+              pip install -r dev_requirements.txt
+              pip install "bm3d>=4.0.0"
+              pip install "bm4d>=4.0.0"
+              pip install "ray[tune]>=2.44"
+              pip install hyperopt
+              pip install pydantic
+              pip install "orbax-checkpoint>=0.5.0"
+              pip install "xdesign>=0.5.5"
+              conda install -y -c astra-toolbox astra-toolbox
+              conda install -y -c conda-forge pyyaml
+            fi
+      - save_cache:
+          key: conda-env-v{{ .Environment.CACHE_VERSION }}-{{ checksum "requirements.txt" }}-{{ checksum "dev_requirements.txt" }}
+          paths:
+            - ~/miniconda
+      - run:
+          name: Install package to be tested
+          command: |
+            export PATH="$HOME/miniconda/bin:$PATH"
+            source "$HOME/miniconda/bin/activate" test-env
+            pip install -e .
+      - run:
+          name: Run unit tests
+          command: |
+            export PATH="$HOME/miniconda/bin:$PATH"
+            source "$HOME/miniconda/bin/activate" test-env
+            pytest -x --level=1 --pyargs scico
+
+workflows:
+  test:
+    jobs:
+      - test
