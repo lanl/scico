@@ -12,6 +12,10 @@ Version 0.0.8   (unreleased)
 • Fix ``linop.MatrixOperator``, which did not retain the ``input_cols``
   parameter in operators derived from one constructed with it (e.g. via
   ``.T``, ``.H``, ``.conj()``, ``.gram_op``, or arithmetic operations).
+• Fix arithmetic operations on ``linop.CircularConvolve`` and
+  ``linop.CircularConvolve3D``, which discarded the imaginary part of
+  the output of the derived operator when a real input was combined with
+  a complex filter or a complex scalar.
 • Computational improvement in ``linop.xray.XRayTransform3D``.
 • Computational improvement in ``functional.Functional.grad``, which
   particularly benefits the ``optimize.PGM`` and
