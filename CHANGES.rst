@@ -16,6 +16,8 @@ Version 0.0.8   (unreleased)
   ``linop.CircularConvolve3D``, which discarded the imaginary part of
   the output of the derived operator when a real input was combined with
   a complex filter or a complex scalar.
+• Fix adjoint of ``linop.CircularConvolve`` when a singleton axis of the
+  input is broadcast against multiple filters.
 • Computational improvement in ``linop.xray.XRayTransform3D``.
 • Computational improvement in ``functional.Functional.grad``, which
   particularly benefits the ``optimize.PGM`` and
