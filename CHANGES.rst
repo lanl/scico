@@ -5,6 +5,19 @@ SCICO Release Notes
 Version 0.0.8   (unreleased)
 ----------------------------
 
+• Fix example script ``deconv_microscopy_tv_admm_shard.py``, which could
+  hang or crash with an out-of-memory error on GPUs with limited memory,
+  by automatically disabling memory preallocation by JAX's default
+  allocator on such GPUs.
+• Fix ``linop.MatrixOperator``, which did not retain the ``input_cols``
+  parameter in operators derived from one constructed with it (e.g. via
+  ``.T``, ``.H``, ``.conj()``, ``.gram_op``, or arithmetic operations).
+• Fix arithmetic operations on ``linop.CircularConvolve`` and
+  ``linop.CircularConvolve3D``, which discarded the imaginary part of
+  the output of the derived operator when a real input was combined with
+  a complex filter or a complex scalar.
+• Fix adjoint of ``linop.CircularConvolve`` when a singleton axis of the
+  input is broadcast against multiple filters.
 • Computational improvement in ``linop.xray.XRayTransform3D``.
 • Computational improvement in ``functional.Functional.grad``, which
   particularly benefits the ``optimize.PGM`` and
@@ -87,6 +100,15 @@ Version 0.0.8   (unreleased)
   download attempt was present but did not contain the expected data
   file. Also make the ``.npz`` files written by this and other example
   data downloaders immune to corruption by an interrupted write.
+• Fix ``linop.xray.astra`` classes, which raised a ``ValueError`` on a
+  CUDA GPU host when the ASTRA toolbox internals required a writable
+  buffer, by reverting the read-only, zero-copy host array views
+  introduced in #723 back to array copies. Also fix an example script
+  that accessed a private, unexported ``linop.xray.astra`` function.
+• Fix ``functional.Functional.grad``, which could return a result with
+  an incorrect, unusable array sharding when the functional depends on
+  a sharded ``LinearOperator`` implemented via a host callback, such as
+  ``linop.xray.astra.XRayTransform3D``.
 • Various bug fixes and minor improvements.
 
 
