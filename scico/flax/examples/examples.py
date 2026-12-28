@@ -888,14 +888,17 @@ def load_image_data(
 
             return train_ds, test_ds
 
-    # Check if BSDS folder exists if not create and download BSDS data.
+    # Check if BSDS data file exists, and if not, create the BSDS folder
+    # (if necessary) and download the data. The data file, rather than
+    # the folder, is checked for existence, since the folder may exist
+    # without the data file if a previous download attempt failed.
     bsds_cache_path = os.path.join(cache_path, "BSDS")
-    if not os.path.isdir(bsds_cache_path):
-        os.makedirs(bsds_cache_path)
+    npz_file = os.path.join(bsds_cache_path, "bsds500.npz")
+    if not os.path.isfile(npz_file):
+        os.makedirs(bsds_cache_path, exist_ok=True)
         get_bsds_data(path=bsds_cache_path, verbose=verbose)
     # Load data, convert arrays to float32 and return
     # after pre-processing for specified data_mode.
-    npz_file = os.path.join(bsds_cache_path, "bsds500.npz")
     npz = np.load(npz_file)
     imgs_train = npz["imgstr"].astype(np.float32)
     imgs_test = npz["imgstt"].astype(np.float32)
@@ -1085,6 +1088,23 @@ def print_data_warning(idstring: str, requested: int, available: int) -> None:  
         f"Not enough images sampled in {idstring} file. "
         f"Requested: {requested}  Available: {available}"
     )
+
+
+def retrain_requested() -> bool:
+    """Determine whether forced retraining has been requested.
+
+    Checks the ``SCICO_ML_RETRAIN`` environment variable, intended to let
+    a script such as :mod:`examples.makenotebooks` signal that cached
+    trained models should be ignored and training performed from
+    scratch, e.g. so that a regenerated notebook includes the training
+    run details rather than silently reusing a previous result.
+
+    Returns:
+        ``True`` if ``SCICO_ML_RETRAIN`` is set to ``1``, ``true``, or
+        ``yes`` (case insensitive), ``False`` otherwise, including when
+        it is unset.
+    """
+    return os.environ.get("SCICO_ML_RETRAIN", "").lower() in ("1", "true", "yes")
 
 
 def runtime_error_scalar(

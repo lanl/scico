@@ -34,11 +34,11 @@ This problem is represented in the form above by taking $H(\mb{x},
 \mb{z}) = C(\mb{x}) - \mb{z}$. The standard TV solution, which is
 also computed for comparison purposes, gives very poor results since
 the difference is applied independently to real and imaginary
-components of the complex image.
+components of the complex image. The same problem is also solved via
+non-linear PDHG in a [companion example](denoise_cplx_tv_pdhg.rst).
 """
 
 import komplot as kplt
-from mpl_toolkits.axes_grid1 import make_axes_locatable
 
 import scico.numpy as snp
 import scico.random
@@ -156,36 +156,30 @@ kplt.plot(
 fig.show()
 
 
-fig, ax = kplt.subplots(nrows=2, ncols=4, figsize=(20, 10))
+fig, ax = kplt.subplots(nrows=2, ncols=4, cbar="row", figsize=(20, 10))
 norm = kplt.colors.Normalize(
     vmin=min(snp.abs(x_gt).min(), snp.abs(y).min(), snp.abs(x_tv).min(), snp.abs(x_nltv).min()),
     vmax=max(snp.abs(x_gt).max(), snp.abs(y).max(), snp.abs(x_tv).max(), snp.abs(x_nltv).max()),
 )
-kplt.imview(snp.abs(x_gt), title="Ground truth", show_cbar=None, ax=ax[0, 0], norm=norm)
+kplt.imview(snp.abs(x_gt), title="Ground truth", ax=ax[0, 0], norm=norm)
 kplt.imview(
     snp.abs(y),
     title="Measured: PSNR %.2f (dB)" % metric.psnr(snp.abs(x_gt), snp.abs(y)),
-    show_cbar=None,
     ax=ax[0, 1],
     norm=norm,
 )
 kplt.imview(
     snp.abs(x_tv),
     title="Standard TV: PSNR %.2f (dB)" % metric.psnr(snp.abs(x_gt), snp.abs(x_tv)),
-    show_cbar=None,
     ax=ax[0, 2],
     norm=norm,
 )
 kplt.imview(
     snp.abs(x_nltv),
     title="Magnitude TV: PSNR %.2f (dB)" % metric.psnr(snp.abs(x_gt), snp.abs(x_nltv)),
-    show_cbar=None,
     ax=ax[0, 3],
     norm=norm,
 )
-divider = make_axes_locatable(ax[0, 3])
-cax = divider.append_axes("right", size="5%", pad=0.2)
-fig.colorbar(ax[0, 3].get_images()[0], cax=cax)
 norm = kplt.colors.Normalize(
     vmin=min(snp.angle(x_gt).min(), snp.angle(x_tv).min(), snp.angle(x_nltv).min()),
     vmax=max(snp.angle(x_gt).max(), snp.angle(x_tv).max(), snp.angle(x_nltv).max()),
@@ -193,14 +187,12 @@ norm = kplt.colors.Normalize(
 kplt.imview(
     snp.angle(x_gt),
     title="Ground truth",
-    show_cbar=None,
     ax=ax[1, 0],
     norm=norm,
 )
 kplt.imview(
     snp.angle(y),
     title="Measured: Mean phase diff. %.2f" % phase_diff(snp.angle(x_gt), snp.angle(y)).mean(),
-    show_cbar=None,
     ax=ax[1, 1],
     norm=norm,
 )
@@ -208,7 +200,6 @@ kplt.imview(
     snp.angle(x_tv),
     title="Standard TV: Mean phase diff. %.2f"
     % phase_diff(snp.angle(x_gt), snp.angle(x_tv)).mean(),
-    show_cbar=None,
     ax=ax[1, 2],
     norm=norm,
 )
@@ -216,16 +207,11 @@ kplt.imview(
     snp.angle(x_nltv),
     title="Magnitude TV: Mean phase diff. %.2f"
     % phase_diff(snp.angle(x_gt), snp.angle(x_nltv)).mean(),
-    show_cbar=None,
     ax=ax[1, 3],
     norm=norm,
 )
-divider = make_axes_locatable(ax[1, 3])
-cax = divider.append_axes("right", size="5%", pad=0.2)
-fig.colorbar(ax[1, 3].get_images()[0], cax=cax)
 ax[0, 0].set_ylabel("Magnitude")
 ax[1, 0].set_ylabel("Phase")
-fig.tight_layout()
 fig.show()
 
 
