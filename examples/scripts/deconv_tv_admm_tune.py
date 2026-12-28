@@ -32,7 +32,7 @@ import os
 os.environ["JAX_PLATFORM_NAME"] = "cpu"
 os.environ["JAX_PLATFORMS"] = "cpu"
 
-from xdesign import SiemensStar, discrete_phantom
+from scico.xdesign import SiemensStar, discrete_phantom
 
 import logging
 import ray

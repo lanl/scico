@@ -21,8 +21,12 @@ class TestCheckAttrs:
         functional.ComposedFunctional,
         functional.ProximalAverage,
     ]
+    # Iterate over __all__ rather than __dict__ so that functionals resolved
+    # lazily by the module __getattr__ (BM3D, BM4D and DnCNN) are included;
+    # they are absent from __dict__ until first accessed.
     to_check = []
-    for name, cls in functional.__dict__.items():
+    for name in functional.__all__:
+        cls = getattr(functional, name)
         if isinstance(cls, type):
             if issubclass(cls, functional.Functional):
                 if cls not in ignore:
@@ -51,8 +55,10 @@ class TestJit:
         functional.BM3D,
         functional.BM4D,
     ]
+    # See the comment on the corresponding loop in TestCheckAttrs.
     to_check = []
-    for name, cls in functional.__dict__.items():
+    for name in functional.__all__:
+        cls = getattr(functional, name)
         if isinstance(cls, type):
             if issubclass(cls, functional.Functional):
                 if cls not in ignore:

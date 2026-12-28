@@ -155,6 +155,10 @@ class XRayTransform2D(LinearOperator):
         # apply the forward projector and generate a sinogram
 
         def f(x):
+            # astra.data2d.create (called by astra.create_sino) requires a
+            # writable buffer; np.asarray on the array jax.pure_callback
+            # passes here returns a read-only zero-copy view, so np.array
+            # is used instead to make a writable copy.
             x = np.array(x)
             proj_id, result = astra.create_sino(x, self.proj_id)
             astra.data2d.delete(proj_id)

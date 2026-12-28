@@ -9,8 +9,10 @@ r"""
 2D X-ray Transform Comparison
 =============================
 
-This example compares SCICO's native 2D X-ray transform algorithm
-to that of the ASTRA toolbox.
+This example compares SCICO's native 2D X-ray transform algorithm to
+that of the ASTRA toolbox, in terms of the time required for projector
+initialization, forward projection, and back projection, and of the
+visual appearance of the forward and back projections each produces.
 """
 
 import numpy as np
@@ -19,11 +21,11 @@ import jax
 import jax.numpy as jnp
 
 import komplot as kplt
-from xdesign import Foam, discrete_phantom
 
 import scico.linop.xray.astra as astra
 from scico.linop.xray import XRayTransform2D
 from scico.util import Timer
+from scico.xdesign import Foam, discrete_phantom
 
 """
 Create a ground truth image.

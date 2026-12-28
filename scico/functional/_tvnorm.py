@@ -86,6 +86,8 @@ class TVNorm(Functional):
                 input_shape, input_dtype
             )
 
+        super().__init__()
+
     def _call_operator(self, input_shape: Shape, input_dtype: DType) -> LinearOperator:
         """Construct operator required by __call__ method."""
         G = FiniteDifference(

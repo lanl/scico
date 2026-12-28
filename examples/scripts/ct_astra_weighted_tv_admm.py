@@ -26,13 +26,13 @@ import warnings
 import numpy as np
 
 import komplot as kplt
-from xdesign import Soil, discrete_phantom
 
 import scico.numpy as snp
 from scico import functional, linop, loss, metric
 from scico.linop.xray.astra import XRayTransform2D
 from scico.optimize.admm import ADMM, LinearSubproblemSolver
 from scico.util import device_info
+from scico.xdesign import Soil, discrete_phantom
 
 """
 Create a ground truth image.

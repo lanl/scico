@@ -36,7 +36,7 @@ jobs:
         shell: bash -l {0}
     steps:
       # Check-out the repository under $GITHUB_WORKSPACE
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
           lfs: true
@@ -88,10 +88,10 @@ jobs:
           pip install "bm3d>=4.0.0"
           pip install "ray[tune]>=2.44"
           pip install hyperopt
-          pip install "setuptools<82.0.0"  # workaround for hyperopt 0.2.7
           pip install pydantic
           pip install "orbax-checkpoint>=0.5.0"
           pip install jaxdecomp
+          pip install "xdesign>=0.5.5"
           conda install -c conda-forge "svmbir>=0.4.0"
           conda install -c conda-forge astra-toolbox
           conda install -c conda-forge pyyaml
@@ -110,7 +110,7 @@ jobs:
           pytest -x --cov --level=2 --durations-path=$DURATIONS_FILE --splits=5 --group=${{ matrix.group }} --pyargs scico
       # Upload coverage data
       - name: Upload coverage
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           include-hidden-files: true
           name: coverage${{ matrix.group }}
@@ -119,16 +119,16 @@ jobs:
       - name: Run doc tests
         if: matrix.group == 1
         run: |
-          pytest --ignore-glob="*test_*.py" --ignore=scico/linop/xray --doctest-modules scico
+          pytest --ignore-glob="*test_*.py" --ignore=scico/linop/xray --ignore=scico/xdesign.py --doctest-modules scico
           pytest --doctest-glob="*.rst" docs
 
   coverage:
     needs: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Set up Python 3.14
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: "3.14"
       - name: Install deps
@@ -143,7 +143,7 @@ jobs:
           coverage combine coverage?/.coverage
           coverage report
           coverage xml
-      - uses: codecov/codecov-action@v4
+      - uses: codecov/codecov-action@v6
         env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
         with:

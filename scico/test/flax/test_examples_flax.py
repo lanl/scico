@@ -47,6 +47,7 @@ from scico.flax.examples.examples import (
     pool_missing_indices,
     pool_positions,
     read_data_pool,
+    retrain_requested,
     runtime_error_array,
     runtime_error_scalar,
     write_data_cache_params,
@@ -473,6 +474,23 @@ def test_runtime_error_scalar():
 def test_runtime_error_array():
     with pytest.raises(RuntimeError):
         runtime_error_array("channels", "testing ", 1e-2)
+
+
+@pytest.mark.parametrize("value", ["1", "true", "yes", "TRUE", "Yes"])
+def test_retrain_requested_accepted(monkeypatch, value):
+    monkeypatch.setenv("SCICO_ML_RETRAIN", value)
+    assert retrain_requested()
+
+
+@pytest.mark.parametrize("value", ["0", "false", "no", "", "retrain", "2"])
+def test_retrain_requested_rejected(monkeypatch, value):
+    monkeypatch.setenv("SCICO_ML_RETRAIN", value)
+    assert not retrain_requested()
+
+
+def test_retrain_requested_unset(monkeypatch):
+    monkeypatch.delenv("SCICO_ML_RETRAIN", raising=False)
+    assert not retrain_requested()
 
 
 def test_default_cache_path():

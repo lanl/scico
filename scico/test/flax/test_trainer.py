@@ -262,6 +262,7 @@ def test_class_train_set_reporting(testobj):
     train_conf["log"] = True
     train_conf["workdir"] = "./out/"
     train_conf["checkpointing"] = False
+    train_conf["retrain"] = True
     train_conf["return_state"] = True
     try:
         trainer = sflax.BasicFlaxTrainer(
@@ -275,8 +276,10 @@ def test_class_train_set_reporting(testobj):
         assert 0
     else:
         assert trainer.logflag == train_conf["log"]
+        # checkpointing is disabled, so workdir is unaffected by retrain
         assert trainer.workdir == train_conf["workdir"]
         assert trainer.checkpointing == train_conf["checkpointing"]
+        assert trainer.retrain == train_conf["retrain"]
         assert trainer.return_state == train_conf["return_state"]
 
 

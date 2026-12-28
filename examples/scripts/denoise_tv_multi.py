@@ -21,7 +21,6 @@ vectors at each point in the image $\mathbf{x}$.
 """
 
 import komplot as kplt
-from xdesign import SiemensStar, discrete_phantom
 
 import scico.numpy as snp
 import scico.random
@@ -29,6 +28,7 @@ from scico import functional, linop, loss
 from scico.optimize import PDHG, LinearizedADMM, ProximalADMM
 from scico.optimize.admm import ADMM, LinearSubproblemSolver
 from scico.util import device_info
+from scico.xdesign import SiemensStar, discrete_phantom
 
 """
 Create a ground truth image.

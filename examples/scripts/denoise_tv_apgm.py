@@ -5,8 +5,8 @@
 # with the package.
 
 r"""
-Total Variation Denoising with Constraint (APGM)
-================================================
+Total Variation Denoising with Constraint
+=========================================
 
 This example demonstrates the solution of the isotropic total variation
 (TV) denoising problem
@@ -32,7 +32,6 @@ from typing import Callable, Optional, Union
 import jax.numpy as jnp
 
 import komplot as kplt
-from xdesign import SiemensStar, discrete_phantom
 
 import scico.numpy as snp
 import scico.random
@@ -40,6 +39,7 @@ from scico import functional, linop, loss, operator
 from scico.numpy import Array, BlockArray
 from scico.optimize.pgm import AcceleratedPGM, RobustLineSearchStepSize
 from scico.util import device_info
+from scico.xdesign import SiemensStar, discrete_phantom
 
 """
 Create a ground truth image.

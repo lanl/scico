@@ -298,6 +298,10 @@ class XRayTransform3DCone(LinearOperator):  # pragma: no cover
         """Apply the forward projector and generate a sinogram."""
 
         def f(x):
+            # astra.data3d.create (called by astra.create_sino3d_gpu) requires
+            # a writable buffer; np.asarray on the array jax.pure_callback
+            # passes here returns a read-only zero-copy view, so np.array is
+            # used instead to make a writable copy.
             x = np.array(x)
             proj_id, result = astra.create_sino3d_gpu(x, self.proj_geom, self.vol_geom)
             astra.data3d.delete(proj_id)
