@@ -128,6 +128,16 @@ def test_slice_length(length, start, stop, stride):
     assert x[slc].size == slice_length(length, slc)
 
 
+@pytest.mark.parametrize("length", (4, 5, 8, 17))
+@pytest.mark.parametrize("start", (None, 0, 1, 3, -1, -2))
+@pytest.mark.parametrize("stop", (None, 0, 1, 3, -1, -2))
+@pytest.mark.parametrize("stride", (-1, -2, -3))
+def test_slice_length_negative_stride(length, start, stop, stride):
+    x = np.zeros(length)
+    slc = slice(start, stop, stride)
+    assert x[slc].size == slice_length(length, slc)
+
+
 @pytest.mark.parametrize("length", (4, 5))
 @pytest.mark.parametrize("slc", (0, 1, -4, Ellipsis))
 def test_slice_length_other(length, slc):
@@ -170,6 +180,9 @@ def test_slice_length_other(length, slc):
         np.s_[..., np.newaxis],
         np.s_[np.newaxis, 0, np.newaxis],
         np.s_[np.newaxis, :, :, :],
+        np.s_[::-1],
+        np.s_[1::2, ::-1],
+        np.s_[..., 3:0:-1],
     ),
 )
 def test_indexed_shape(shape, slc):

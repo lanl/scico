@@ -19,7 +19,11 @@ $\mathbf{x}$ is the sparse representation, and $\iota_{\mathrm{NN}}$ is
 the indicator function of the non-negativity constraint.
 
 In this example the problem is solved via ADMM, while Accelerated PGM is
-used in a [companion example](sparsecode_nn_apgm.rst).
+used in a [companion example](sparsecode_nn_apgm.rst). ADMM's multi-block
+splitting allows the $\ell_1$ norm and non-negativity indicator terms to
+be handled as separate blocks, each via its own exact proximal operator,
+avoiding the need for an approximation of the proximal operator of their
+sum.
 """
 
 import numpy as np

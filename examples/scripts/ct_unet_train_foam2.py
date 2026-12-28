@@ -34,12 +34,11 @@ except ImportError:
 
 import numpy as np
 
-from mpl_toolkits.axes_grid1 import make_axes_locatable
 import komplot as kplt
 
 from scico import flax as sflax
 from scico import metric
-from scico.flax.examples import load_ct_data
+from scico.flax.examples import load_ct_data, retrain_requested
 
 platform = get_backend().platform
 print("Platform: ", platform)
@@ -96,6 +95,7 @@ train_conf: sflax.ConfigDict = {
     "log_every_steps": 1000,
     "log": True,
     "checkpointing": True,
+    "retrain": retrain_requested(),
 }
 
 
@@ -165,8 +165,8 @@ Plot comparison.
 key = jax.random.key(123)
 indx = jax.random.randint(key, shape=(1,), minval=0, maxval=maxn)[0]
 
-fig, ax = kplt.subplots(nrows=1, ncols=3, figsize=(15, 5))
-kplt.imview(test_ds["label"][indx, ..., 0], title="Ground truth", show_cbar=None, ax=ax[0])
+fig, ax = kplt.subplots(nrows=1, ncols=3, cbar=[False, False, True], figsize=(15, 5))
+kplt.imview(test_ds["label"][indx, ..., 0], title="Ground truth", ax=ax[0])
 kplt.imview(
     test_ds["image"][indx, ..., 0],
     title="FBP Reconstruction: \nSNR: %.2f (dB), MAE: %.3f"
@@ -174,10 +174,9 @@ kplt.imview(
         metric.snr(test_ds["label"][indx, ..., 0], test_ds["image"][indx, ..., 0]),
         metric.mae(test_ds["label"][indx, ..., 0], test_ds["image"][indx, ..., 0]),
     ),
-    show_cbar=None,
     ax=ax[1],
 )
-kplt.imview(
+imv = kplt.imview(
     output[indx, ..., 0],
     title="UNet Reconstruction\nSNR: %.2f (dB), MAE: %.3f"
     % (
@@ -186,9 +185,7 @@ kplt.imview(
     ),
     ax=ax[2],
 )
-divider = make_axes_locatable(ax[2])
-cax = divider.append_axes("right", size="5%", pad=0.2)
-fig.colorbar(ax[2].get_images()[0], cax=cax, label="arbitrary units")
+imv.cbar_axes.set_ylabel("arbitrary units")
 fig.show()
 
 

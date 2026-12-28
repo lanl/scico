@@ -16,7 +16,7 @@ import numpy as np
 
 import imageio.v3 as iio
 
-from scico.util import url_get
+from scico.util import savez_atomic, url_get
 from scipy.io import loadmat
 
 from ._examples import volume_read
@@ -77,7 +77,7 @@ def get_epfl_deconv_data(
     npz_file = os.path.join(path, f"epfl_big_deconv_{channel}.npz")
     if verbose:
         print(f"Saving as {npz_file}")
-    np.savez(npz_file, y=y, psf=psf)
+    savez_atomic(npz_file, y=y, psf=psf)
 
 
 def epfl_deconv_data(
@@ -170,7 +170,7 @@ def get_ucb_diffusercam_data(path: str, verbose: bool = False) -> None:  # pragm
     npz_file = os.path.join(path, "ucb_diffcam_data.npz")
     if verbose:
         print(f"Saving as {npz_file}")
-    np.savez(npz_file, y=y, psf=psf)
+    savez_atomic(npz_file, y=y, psf=psf)
 
 
 def ucb_diffusercam_data(

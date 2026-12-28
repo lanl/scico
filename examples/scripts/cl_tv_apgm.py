@@ -25,7 +25,6 @@ import numpy as np
 import jax
 
 import komplot as kplt
-from mpl_toolkits.axes_grid1 import make_axes_locatable
 
 import scico.numpy as snp
 from scico import functional, linop, loss, metric, optimize
@@ -113,26 +112,25 @@ hist = solver.itstat_object.history(transpose=True)
 Show the recovered image.
 """
 slice_index = vol_shape[0] // 2
-fig, ax = kplt.subplots(nrows=1, ncols=3, layout="constrained", figsize=(15, 5))
-kplt.imview(x_gt[slice_index], title="Ground truth", show_cbar=None, cmap="viridis", ax=ax[0])
+fig, ax = kplt.subplots(
+    nrows=1, ncols=3, cbar=[False, False, True], layout="constrained", figsize=(15, 5)
+)
+kplt.imview(x_gt[slice_index], title="Ground truth", cmap="viridis", ax=ax[0])
 kplt.imview(
     x_fbp[slice_index],
     title="FBP Reconstruction: \nSNR: %.2f (dB), MAE: %.3f"
     % (metric.snr(x_gt, x_fbp), metric.mae(x_gt, x_fbp)),
-    show_cbar=None,
     cmap="viridis",
     ax=ax[1],
 )
-kplt.imview(
+imv = kplt.imview(
     x_rec[slice_index],
     title="TV Reconstruction\nSNR: %.2f (dB), MAE: %.3f"
     % (metric.snr(x_gt, x_rec), metric.mae(x_gt, x_rec)),
     cmap="viridis",
     ax=ax[2],
 )
-divider = make_axes_locatable(ax[2])
-cax = divider.append_axes("right", size="5%", pad=0.2)
-fig.colorbar(ax[2].get_images()[0], cax=cax, label="arbitrary units")
+imv.cbar_axes.set_ylabel("arbitrary units")
 fig.set_constrained_layout_pads(w_pad=0.55, wspace=0)
 fig.show()
 

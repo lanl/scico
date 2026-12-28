@@ -7,6 +7,7 @@ import pytest
 import scico.numpy as snp
 from scico.linop import (
     Convolve,
+    Diagonal,
     DiagonalReplicated,
     DiagonalStack,
     Identity,
@@ -152,6 +153,22 @@ class TestBlockDiagonalLinearOperator:
 
         assert x == x_expected
 
+    @pytest.mark.parametrize("collapse", [False, True])
+    def test_adjoint_complex(self, collapse):
+        # The adjoint of a stack of complex operators must be the
+        # conjugate transpose of each component, not the transpose.
+        key = jax.random.key(12345)
+        d1, key = randn((3,), dtype=snp.complex64, key=key)
+        d2, key = randn((3,), dtype=snp.complex64, key=key)
+        A1 = Diagonal(d1)
+        A2 = Diagonal(d2)
+        H = DiagonalStack((A1, A2), collapse_input=collapse, collapse_output=collapse)
+        adjoint_test(H, key=key)
+        y, key = randn(H.output_shape, dtype=snp.complex64, key=key)
+        x = H.H @ y
+        np.testing.assert_allclose(x[0], A1.H @ y[0], rtol=1e-6)
+        np.testing.assert_allclose(x[1], A2.H @ y[1], rtol=1e-6)
+
     def test_input_collapse(self):
         S = (3, 4)
         A1 = Identity(S)
@@ -187,3 +204,26 @@ class TestDiagonalReplicated:
         y = D.T(D(x))
         np.testing.assert_allclose(y[0], A.T(A(x[0])))
         np.testing.assert_allclose(y[1], A.T(A(x[1])))
+
+    @pytest.mark.parametrize(
+        "input_axis, output_axis", [(0, 1), (1, 0), (0, 2), (2, 0), (1, 2), (2, 1)]
+    )
+    def test_adjoint_distinct_axes(self, input_axis, output_axis):
+        # The adjoint maps from the output space to the input space, so it
+        # must map over the output replication axis and place the result
+        # on the input replication axis.
+        x, key = randn((3, 4), key=self.key)
+        A = Diagonal(x)
+        D = DiagonalReplicated(A, 2, input_axis=input_axis, output_axis=output_axis)
+        adjoint_test(D, key=key)
+
+    def test_adjoint_distinct_axes_square(self):
+        # With a square component operator, swapped axes do not raise an
+        # error but give a wrong result.
+        d, key = randn((2, 2), key=self.key)
+        A = Diagonal(d)
+        D = DiagonalReplicated(A, 2, input_axis=0, output_axis=1)
+        y, key = randn(D.output_shape, key=key)
+        x = D.T @ y
+        np.testing.assert_allclose(x[0], A.T @ y[:, 0], rtol=1e-6)
+        np.testing.assert_allclose(x[1], A.T @ y[:, 1], rtol=1e-6)

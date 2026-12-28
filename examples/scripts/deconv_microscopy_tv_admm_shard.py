@@ -35,9 +35,46 @@ sharding.
 
 # isort: off
 import os
+import subprocess
 
 # Configure 4 devices if running on CPU (no effect if GPUs available).
 os.environ["XLA_FLAGS"] = "--xla_force_host_platform_device_count=4"
+
+
+def _avoid_memory_preallocation_if_gpu_memory_limited(threshold_mib: int = 24000) -> None:
+    """Avoid memory preallocation by JAX's default allocator on GPUs with
+    limited memory. jaxdecomp's distributed FFT (used by
+    [CircularConvolve3D](../_autosummary/scico.linop.rst#scico.linop.CircularConvolve3D))
+    sets up NCCL communication between devices, which can deadlock, or
+    later fail with an out-of-memory error, if JAX's default allocator
+    has preallocated most of the GPU's memory, leaving insufficient
+    memory for NCCL's own buffers. This has been observed on GPUs with
+    11 GB of memory, but not on GPUs with 80 GB, so the environment
+    variables are set only if the smallest GPU found has less than
+    `threshold_mib` MiB of memory. Must be called before jax is
+    imported. Even with these variables set, an out-of-memory failure
+    has occasionally (observed in roughly 1 in 13 trial runs) still
+    occurred late in a solve on 11 GB GPUs, apparently due to a
+    collective memory allocation internal to jaxdecomp/XLA that is not
+    fully avoided by these settings.
+    """
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
+        min_mem_mib = min(int(m) for m in out.stdout.split())
+    except Exception:
+        return
+    if min_mem_mib < threshold_mib:
+        os.environ.setdefault("XLA_PYTHON_CLIENT_ALLOCATOR", "platform")
+        os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
+
+
+_avoid_memory_preallocation_if_gpu_memory_limited()
 # isort: on
 
 import numpy as np
@@ -65,12 +102,15 @@ except ImportError:
 """
 Get and preprocess data. The data may be downsampled to limit the memory
 requirements and run time of the example. Reducing the downsampling rate
-will make the example slower and more memory-intensive. To run this
-example on a GPU it may be necessary to set environment variables
-`XLA_PYTHON_CLIENT_ALLOCATOR=platform` and
-`XLA_PYTHON_CLIENT_PREALLOCATE=false`. If your GPUs do not have enough
-memory, try setting the environment variable `JAX_PLATFORM_NAME=cpu` to
-run on CPU.
+will make the example slower and more memory-intensive. On GPUs with
+limited memory, memory preallocation by JAX's default allocator is
+disabled automatically (see top of script) to avoid an NCCL deadlock, or
+later out-of-memory failure, between jaxdecomp and JAX's default
+memory-preallocating allocator; this greatly reduces, but, at least on
+11 GB GPUs, does not entirely eliminate, the chance of this failure mode.
+If your GPUs do not have enough memory even with this allocator
+configuration, try setting the environment variable
+`JAX_PLATFORM_NAME=cpu` to run on CPU.
 """
 channel = 0
 downsampling_rate = 1
