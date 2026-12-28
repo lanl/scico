@@ -21,8 +21,11 @@ the indicator function of the non-negativity constraint.
 In this example the problem is solved via Accelerated PGM, using the
 proximal averaging method :cite:`yu-2013-better` to approximate the
 proximal operator of the sum of the $\ell_1$ norm and an indicator
-function, while ADMM is used in a
-[companion example](sparsecode_nn_admm.rst).
+function, since Accelerated PGM requires a single proximal operator for
+the combined non-smooth term, while ADMM is used in a
+[companion example](sparsecode_nn_admm.rst), where the two terms are
+instead handled as separate blocks, each with its own exact proximal
+operator.
 """
 
 import numpy as np

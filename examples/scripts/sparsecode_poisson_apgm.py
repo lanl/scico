@@ -5,8 +5,8 @@
 # with the package.
 
 r"""
-Non-negative Poisson Loss Reconstruction (APGM)
-===============================================
+Non-negative Poisson Loss Reconstruction
+========================================
 
 This example demonstrates the use of class
 [pgm.PGMStepSize](../_autosummary/scico.optimize.pgm.rst#scico.optimize.pgm.PGMStepSize)
