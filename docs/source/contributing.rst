@@ -186,6 +186,33 @@ A feature development workflow might look like this:
 11. Delete the branch after it has been merged.
 
 
+Avoiding Unnecessary CI Runs While Iterating
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Pushing to an open pull request re-runs the full CI suite (``mypy``,
+``lint``, the ``pytest`` splits, ``checkfiles``, and ``test examples``)
+on every push. While still iterating on a pull request, this can be
+avoided in a few ways:
+
+- **Open it as a draft.** CI is skipped automatically for as long as a
+  pull request is a draft, and runs again once it is marked "Ready for
+  review" (or on the next push after that).
+- **Add the** ``skip-ci`` **label.** This has the same effect as draft
+  status, but is independent of it, so it can also be used on a
+  non-draft pull request. Remove the label (or push again) to resume
+  normal CI.
+- **Include** ``[skip ci]`` **in a commit message.** Both GitHub Actions
+  and CircleCI skip all CI for that specific commit; this is the only
+  option that also covers the CircleCI macOS job, which is not affected
+  by draft status or the ``skip-ci`` label. Unlike the other two
+  options, a commit tagged this way does not report any status for the
+  required checks, so a pull request cannot be merged until a
+  subsequent push without the tag actually runs them.
+
+None of these affect the ReadTheDocs or CodeFactor checks, which run
+independently of GitHub Actions and CircleCI.
+
+
 Adding Data
 -----------
 
