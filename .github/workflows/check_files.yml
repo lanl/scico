@@ -31,4 +31,3 @@ jobs:
        for f in ${{ steps.files.outputs.added }}; do
            ${GITHUB_WORKSPACE}/.github/./isbin.sh $f
        done
-# trigger test 1798485329
