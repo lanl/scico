@@ -295,10 +295,11 @@ version of ``scico`` by
 
 When any significant changes are made to the test suite, the ``pytest-split``
 test time database for Ubuntu CI,
-``.github/pytest-durations/ubuntu/.test_durations``, should be updated. The
-preferred way to do this is to manually trigger the "update pytest durations
-(ubuntu)" workflow from the "Actions" tab of the ``scico`` GitHub repository;
-it runs the update on an actual ``ubuntu-latest`` runner (so the recorded
+``.github/pytest-durations/ubuntu.test_durations.bz2.b64``, should be
+updated. The preferred way to do this is to manually trigger the "update
+pytest durations (ubuntu)" workflow from the "Actions" tab of the
+``scico`` GitHub repository; it runs the update on an actual
+``ubuntu-latest`` runner (so the recorded
 durations match the real CI environment) and opens a pull request with the
 result.
 
@@ -308,7 +309,7 @@ test dependencies installed, using
 ::
 
    pytest --store-durations --durations-path durations.json --level 2
-   bzip2 -9 -c durations.json | base64 > .github/pytest-durations/ubuntu/.test_durations
+   bzip2 -9 -c durations.json | base64 > .github/pytest-durations/ubuntu.test_durations.bz2.b64
 
 This file is stored directly in the ``scico`` repository, rather than in
 the ``scico-data`` repository, since it is small and changes rarely; see

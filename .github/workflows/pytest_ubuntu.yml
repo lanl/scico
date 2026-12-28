@@ -108,7 +108,7 @@ jobs:
       - name: Run main unit tests
         run: |
           DURATIONS_FILE=$(mktemp)
-          base64 -d .github/pytest-durations/ubuntu/.test_durations | bzcat > $DURATIONS_FILE
+          base64 -d .github/pytest-durations/ubuntu.test_durations.bz2.b64 | bzcat > $DURATIONS_FILE
           pytest -x --cov --level=2 --durations-path=$DURATIONS_FILE --splits=5 --group=${{ matrix.group }} --pyargs scico
       # Upload coverage data
       - name: Upload coverage
