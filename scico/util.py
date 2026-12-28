@@ -10,12 +10,16 @@
 from __future__ import annotations
 
 import io
+import os
 import socket
+import tempfile
 import urllib.error as urlerror
 import urllib.request as urlrequest
 from functools import reduce, wraps
 from timeit import default_timer as timer
 from typing import Any, Callable, Dict, List, Optional, Sequence, Union
+
+import numpy as np
 
 import jax
 from jax import Device
@@ -237,6 +241,32 @@ def url_get(
                 raise
 
     return io.BytesIO(cntnt)
+
+
+def savez_atomic(file: str, **kwargs: Any) -> None:
+    """Save arrays to a ``.npz`` file without ever leaving a partial file.
+
+    Equivalent to :func:`numpy.savez`, except that the data is written
+    to a temporary file in the same directory as `file`, which is
+    renamed to `file` only once writing has completed successfully.
+    This ensures that an interrupted write (e.g. due to a killed
+    process or a full disk) cannot leave a corrupt or truncated file
+    at `file`, which could otherwise be mistaken for a valid cache
+    entry by code that checks for the existence of `file` alone.
+
+    Args:
+        file: Path of the ``.npz`` file to write.
+        **kwargs: Arrays to save, as in :func:`numpy.savez`.
+    """
+    directory = os.path.dirname(file) or "."
+    fd, tmp_file = tempfile.mkstemp(dir=directory, suffix=".npz")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            np.savez(f, **kwargs)
+        os.replace(tmp_file, file)
+    except Exception:
+        os.remove(tmp_file)
+        raise
 
 
 # Timer classes are copied from https://github.com/bwohlberg/sporco

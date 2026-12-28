@@ -5,8 +5,8 @@
 # with the package.
 
 r"""
-Basis Pursuit DeNoising (APGM)
-==============================
+Basis Pursuit DeNoising
+=======================
 
 This example demonstrates the solution of the the sparse coding problem
 

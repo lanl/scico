@@ -129,6 +129,25 @@ def test_call_operator_operator(testobj):
         A(testobj.S)
 
 
+def test_call_operator_operator_dtype():
+    # The composition A(B) maps the input of B to the output of A, so it
+    # must take its input dtype from B and its output dtype from A. Use
+    # operators whose input and output dtypes differ to check this.
+    B = Exp(input_shape=(4,), input_dtype=np.float64)  # float64 -> float64
+    A = Abs(input_shape=(4,), input_dtype=np.complex128)  # complex128 -> float64
+    C = Angle(input_shape=(4,), input_dtype=np.complex128)  # complex128 -> float64
+    D = operator_from_function(lambda x: x * (1.0 + 1.0j), "ToComplex")(
+        input_shape=(4,), input_dtype=np.float64
+    )  # float64 -> complex128
+    x = np.arange(1.0, 5.0)
+    for outer, inner in ((A, D), (C, D), (D, B)):
+        comp = outer(inner)
+        res = comp(x)
+        assert comp.input_dtype == inner.input_dtype
+        assert comp.output_dtype == outer.output_dtype
+        assert comp.output_dtype == res.dtype
+
+
 def test_shape_call_vec(testobj):
     # evaluate operator on an array of incompatible size
     with pytest.raises(ValueError):
