@@ -320,21 +320,41 @@ version of ``scico`` by
 
    pytest --pyargs scico
 
-When any significant changes are made to the test suite, the ``pytest-split`` test
-time database files in ``data/pytest`` should be updated using
+When any significant changes are made to the test suite, the ``pytest-split``
+test time database for Ubuntu CI,
+``.github/pytest-durations/ubuntu.test_durations.bz2.b64``, should be
+updated. The preferred way to do this is to manually trigger the "update
+pytest durations (ubuntu)" workflow from the "Actions" tab of the
+``scico`` GitHub repository; it runs the update on an actual
+``ubuntu-latest`` runner (so the recorded
+durations match the real CI environment) and opens a pull request with the
+result.
+
+Alternatively, it can be updated manually, in a ``scico`` checkout with all
+test dependencies installed, using
 
 ::
 
-   pytest --store-durations --durations-path data/pytest/durations_ubuntu --level 2
+   pytest --store-durations --durations-path durations.json --level 2
+   bzip2 -9 -c durations.json | base64 > .github/pytest-durations/ubuntu.test_durations.bz2.b64
 
-(for Ubuntu CI), and
+This file is stored directly in the ``scico`` repository, rather than in
+the ``scico-data`` repository, since it is small and changes rarely; see
+``.github/pytest-durations/README.rst`` for why it is base64(bz2)-encoded
+rather than plain JSON (in short: compressed beats uncompressed here even
+accounting for git's own delta compression across successive updates, but
+``.github/isbin.sh`` rejects binary files, so the compressed data is
+base64-encoded to keep it plain text).
 
-::
-
-   pytest --store-durations --durations-path data/pytest/durations_macos --level 1
-
-(for MacOS CI). These updated files should be bzipped and committed into the
-``scico-data`` repository, replacing the current versions.
+There is currently no equivalent durations database, or automated update
+workflow, for MacOS CI, which now runs on CircleCI (see
+``.circleci/config.yml``) as a single job rather than a ``pytest-split``
+matrix, because CircleCI's free/open-source plan limits MacOS to a single
+concurrent job. If a MacOS durations database is ever reinstated (e.g. if
+GitHub Actions MacOS testing in ``pytest_macos.yml`` is re-enabled), it
+should follow the same convention as the Ubuntu one above (stored directly
+in ``scico``, not in ``scico-data``), rather than the compressed,
+submodule-based convention previously used for both platforms.
 
 
 Test Coverage

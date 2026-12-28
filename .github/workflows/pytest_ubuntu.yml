@@ -129,12 +129,14 @@ jobs:
       - name: Setup tmate session
         uses: mxschmitt/action-tmate@v3
         if: ${{ env.CI_ACTIVE == 'true' && github.event_name == 'workflow_dispatch' && inputs.debug_enabled }}
-      # Run unit tests
+      # Run unit tests. The durations file is stored base64(bz2)-encoded
+      # (see .github/pytest-durations/README.rst), so decode it to a
+      # temporary plain-JSON file first.
       - name: Run main unit tests
         if: ${{ env.CI_ACTIVE == 'true' }}
         run: |
           DURATIONS_FILE=$(mktemp)
-          bzcat data/pytest/durations_ubuntu.bz2 > $DURATIONS_FILE
+          base64 -d .github/pytest-durations/ubuntu.test_durations.bz2.b64 | bzcat > $DURATIONS_FILE
           pytest -x --cov --level=2 --durations-path=$DURATIONS_FILE --splits=5 --group=${{ matrix.group }} --pyargs scico
       # Upload coverage data
       - name: Upload coverage
