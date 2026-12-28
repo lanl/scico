@@ -90,24 +90,27 @@ class MultiBlockCircularConvolveSolver(LinearMultiBlockSubproblemSolver):
         self.device = device
 
     def internal_init(self, admm: soa.MultiBlockADMM) -> None:
-        if isinstance(admm.f, ZeroFunctional):
-            is_cc = [isinstance(C, self.conv_class) for C in admm.C_list]
-            if any(is_cc):
-                auto_ndims = admm.C_list[is_cc.index(True)].ndims
-            else:
-                auto_ndims = None
+        f = admm.f
+        auto_ndims: Optional[int] = None
+        fA: Optional[Union[CircularConvolve, Identity]] = None
+        if isinstance(f, ZeroFunctional):
+            for C in admm.C_list:
+                if isinstance(C, self.conv_class):
+                    auto_ndims = C.ndims
+                    break
         else:
-            if not isinstance(admm.f, SquaredL2Loss):
+            if not isinstance(f, SquaredL2Loss):
                 raise TypeError(
                     "MultiBlockCircularConvolveSolver requires f to be a scico.loss.SquaredL2Loss; "
-                    f"got {type(admm.f)}."
+                    f"got {type(f)}."
                 )
-            if not isinstance(admm.f.A, (self.conv_class, Identity)):
+            if not isinstance(f.A, (self.conv_class, Identity)):
                 raise TypeError(
                     "CircularConvoleSolver requires f.A to be a scico.linop.self.conv_class "
-                    f"or scico.linop.Identity; got {type(admm.f.A)}."
+                    f"or scico.linop.Identity; got {type(f.A)}."
                 )
-            auto_ndims = admm.f.A.ndims if isinstance(admm.f.A, self.conv_class) else None
+            fA = f.A
+            auto_ndims = fA.ndims if isinstance(fA, self.conv_class) else None
 
         if self.ndims is None:
             self.ndims = auto_ndims
@@ -116,10 +119,11 @@ class MultiBlockCircularConvolveSolver(LinearMultiBlockSubproblemSolver):
 
         self.real_result = is_real_dtype(admm.C_list[0].input_dtype)
 
-        if isinstance(admm.f, ZeroFunctional):
+        if isinstance(f, ZeroFunctional):
             self._loss_rhs = None
         else:
-            _, self._loss_rhs = squaredl2loss_lhs_rhs(admm.f)
+            assert isinstance(f, SquaredL2Loss)
+            _, self._loss_rhs = squaredl2loss_lhs_rhs(f)
 
         # All of the C operators are assumed to be linear and shift invariant
         # but this is not checked.
@@ -128,13 +132,12 @@ class MultiBlockCircularConvolveSolver(LinearMultiBlockSubproblemSolver):
             for rho, C in zip(admm.rho_list, admm.C_list)
         ]
         A_lhs = reduce(lambda a, b: a + b, lhs_op_list)
-        if not isinstance(self.admm.f, ZeroFunctional):
+        if not isinstance(f, ZeroFunctional):
+            assert fA is not None
             A_lhs += (
                 2.0
-                * admm.f.scale
-                * self.conv_class.from_operator(
-                    admm.f.A.gram_op, ndims=self.ndims, device=self.device
-                )
+                * f.scale
+                * self.conv_class.from_operator(fA.gram_op, ndims=self.ndims, device=self.device)
             )
 
         self.A_lhs = A_lhs

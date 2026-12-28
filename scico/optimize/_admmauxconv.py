@@ -32,6 +32,7 @@ from scico.linop import (
     Identity,
     LinearOperator,
 )
+from scico.loss import SquaredL2Loss
 from scico.numpy import Array, BlockArray
 from scico.numpy.util import is_real_dtype
 from scico.solver import ConvATADSolver
@@ -126,14 +127,16 @@ class CircularConvolveSolver(LinearSubproblemSolver):
             "a scico.linop.Identity, a scico.linop.CircularConvolve (or subclass), "
             "or a composition of Sum and CircularConvolve linear operators",
         )
+        assert isinstance(functional, SquaredL2Loss)
         SubproblemSolver.attach(self, functional, operator, rho)
 
         self.real_result = is_real_dtype(operator.input_dtype)
         _, self._loss_rhs = squaredl2loss_lhs_rhs(functional)
 
-        self.woodbury = isinstance(functional.A, ComposedLinearOperator)
+        A = functional.A
+        self.woodbury = isinstance(A, ComposedLinearOperator)
 
-        if self.woodbury:
+        if isinstance(A, ComposedLinearOperator):
             D = (
                 rho
                 * self.conv_class.from_operator(
@@ -141,19 +144,18 @@ class CircularConvolveSolver(LinearSubproblemSolver):
                 )
                 / (2.0 * functional.scale)
             )
-            self.solver = ConvATADSolver(functional.A, D)
+            self.solver = ConvATADSolver(A, D)
         else:
-            if self.ndims is None and isinstance(functional.A, self.conv_class):
-                self.ndims = functional.A.ndims
+            assert isinstance(A, (self.conv_class, Identity))
+            if self.ndims is None and isinstance(A, self.conv_class):
+                self.ndims = A.ndims
             A_lhs = rho * self.conv_class.from_operator(
                 operator.gram_op, ndims=self.ndims, device=self.device
             )
             A_lhs += (
                 2.0
                 * functional.scale
-                * self.conv_class.from_operator(
-                    functional.A.gram_op, ndims=self.ndims, device=self.device
-                )
+                * self.conv_class.from_operator(A.gram_op, ndims=self.ndims, device=self.device)
             )
             self.A_lhs = A_lhs
 
