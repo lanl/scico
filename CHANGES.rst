@@ -20,8 +20,11 @@ Version 0.0.8   (unreleased)
   diagonal (e.g. an ``Identity``) to every entry of :math:`A^T W A`
   rather than to its diagonal when :math:`A` has at least as many rows
   as columns, and which failed for such a ``D`` with a matrix right hand
-  side. This gave wrong solutions in ``optimize.admm.MatrixSubproblemSolver``
-  when the ``C_i`` are ``Identity`` (or scalar ``Diagonal``) operators.
+  side. Also fix ``MatrixATADSolver.accuracy``, which failed for a 0D
+  ``W`` (e.g. an ``Identity``) regardless of right hand side shape. These
+  gave wrong solutions, or raised exceptions, in
+  ``optimize.admm.MatrixSubproblemSolver`` when the ``C_i`` (or the loss
+  weighting) are ``Identity`` (or scalar ``Diagonal``) operators.
 • Computational improvement in ``linop.xray.XRayTransform3D``.
 • Computational improvement in ``functional.Functional.grad``, which
   particularly benefits the ``optimize.PGM`` and

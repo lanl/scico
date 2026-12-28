@@ -863,11 +863,12 @@ class MatrixATADSolver:
         Returns:
            Relative residual of solution.
         """
-        if b.ndim == 1:
+        if b.ndim <= 1 or self.D.ndim == 0:
             D = self.D
         else:
             D = self.D[:, snp.newaxis]
-        return rel_res(self.A.T.conj() @ (self.W[:, snp.newaxis] * self.A) @ x + D * x, b)
+        W2 = self.W if self.W.ndim == 0 else self.W[:, snp.newaxis]
+        return rel_res(self.A.T.conj() @ (W2 * self.A) @ x + D * x, b)
 
 
 class ConvATADSolver:

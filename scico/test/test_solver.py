@@ -394,3 +394,33 @@ def test_solve_atad_scalar_d(cho_factor, wide, vector, D_type):
     slv = solver.MatrixATADSolver(A, D, cho_factor=cho_factor)
     x1 = slv.solve(b)
     assert metric.rel_res(x0, x1) < 5e-5
+    assert slv.accuracy(x1, b) < 5e-5
+
+
+@pytest.mark.parametrize("cho_factor", [True, False])
+@pytest.mark.parametrize("wide", [True, False])
+@pytest.mark.parametrize("vector", [True, False])
+@pytest.mark.parametrize("W_type", ["identity", "scalar_diagonal"])
+def test_solve_atad_scalar_w(cho_factor, wide, vector, W_type):
+    # W with a 0D diagonal, e.g. an Identity, represents beta * I. This is
+    # the default W of a SquaredL2Loss with no explicit weighting, so this
+    # case is hit whenever MatrixSubproblemSolver.accuracy is used without
+    # an explicitly-weighted loss.
+    A, key = random.randn((5, 8), dtype=snp.float32)
+    if not wide:
+        A = A.T
+    M, N = A.shape
+    x0, key = random.randn((N,) if vector else (N, 3), key=key)
+    D, key = random.randn((N,), key=key)
+    D = snp.abs(D)  # only required for Cholesky, but improved accuracy for LU
+    beta = 1.0 if W_type == "identity" else 2.0
+    if W_type == "identity":
+        W = linop.Identity((M,))
+    else:
+        W = linop.Diagonal(snp.array(beta), input_shape=(M,))
+    ATAD = beta * (A.T @ A) + snp.diag(D)
+    b = ATAD @ x0
+    slv = solver.MatrixATADSolver(A, D, W=W, cho_factor=cho_factor)
+    x1 = slv.solve(b)
+    assert metric.rel_res(x0, x1) < 5e-5
+    assert slv.accuracy(x1, b) < 5e-5
