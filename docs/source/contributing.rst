@@ -293,21 +293,36 @@ version of ``scico`` by
 
    pytest --pyargs scico
 
-When any significant changes are made to the test suite, the ``pytest-split`` test
-time database files in ``data/pytest`` should be updated using
+When any significant changes are made to the test suite, the ``pytest-split``
+test time database for Ubuntu CI,
+``.github/pytest-durations/ubuntu/.test_durations``, should be updated. The
+preferred way to do this is to manually trigger the "update pytest durations
+(ubuntu)" workflow from the "Actions" tab of the ``scico`` GitHub repository;
+it runs the update on an actual ``ubuntu-latest`` runner (so the recorded
+durations match the real CI environment) and opens a pull request with the
+result.
+
+Alternatively, it can be updated manually, in a ``scico`` checkout with all
+test dependencies installed, using
 
 ::
 
-   pytest --store-durations --durations-path data/pytest/durations_ubuntu --level 2
+   pytest --store-durations --durations-path .github/pytest-durations/ubuntu/.test_durations --level 2
 
-(for Ubuntu CI), and
+This file is stored directly in the ``scico`` repository, uncompressed,
+rather than in the ``scico-data`` repository: it is small, plain-text JSON,
+and ``.github/isbin.sh`` already exempts files named ``.test_durations``
+from the size limit that otherwise applies to files committed here.
 
-::
-
-   pytest --store-durations --durations-path data/pytest/durations_macos --level 1
-
-(for MacOS CI). These updated files should be bzipped and committed into the
-``scico-data`` repository, replacing the current versions.
+There is currently no equivalent durations database, or automated update
+workflow, for MacOS CI, which now runs on CircleCI (see
+``.circleci/config.yml``) as a single job rather than a ``pytest-split``
+matrix, because CircleCI's free/open-source plan limits MacOS to a single
+concurrent job. If a MacOS durations database is ever reinstated (e.g. if
+GitHub Actions MacOS testing in ``pytest_macos.yml`` is re-enabled), it
+should follow the same convention as the Ubuntu one above (stored directly
+in ``scico``, not in ``scico-data``), rather than the compressed,
+submodule-based convention previously used for both platforms.
 
 
 Test Coverage
