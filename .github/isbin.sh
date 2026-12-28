@@ -15,8 +15,9 @@ for f in $@; do
         Darwin) size=$(stat -f "%z" $f);;
         *)      echo "Error: unsupported operating system $OS" >&2; exit 1;;
     esac
-    # Exception on maximum size for pytest-split .test_durations file
-    if [ $size -gt $size_threshold ] && [ "$(basename $f)" != ".test_durations" ]; then
+    # Exception on maximum size for pytest-split durations files, e.g.
+    # ubuntu.test_durations.bz2.b64
+    if [ $size -gt $size_threshold ] && [[ "$(basename $f)" != *.test_durations.bz2.b64 ]]; then
         echo "file exceeds maximum allowable size of $size_threshold bytes"
         echo "raw data and ipynb files should go in scico-data"
         exit 2

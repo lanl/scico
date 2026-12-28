@@ -30,7 +30,7 @@ from scico.solver import minimize
 
 
 def check_operator_type(
-    operator: LinearOperator,
+    operator: object,
     allowed_types: Union[Type, Tuple[Type, ...]],
     solver_name: str,
     attr_name: str,
@@ -43,7 +43,9 @@ def check_operator_type(
     type, to standardize the resulting error message.
 
     Args:
-        operator: Linear operator to check.
+        operator: Object to check (typically a linear operator, but not
+            type-constrained as such since one caller may pass a value
+            of a looser type pending the check performed here).
         allowed_types: Allowed type or tuple of allowed types.
         solver_name: Name of the solver class performing the check, for
             the error message.
@@ -386,6 +388,7 @@ class LinearSubproblemSolver(SubproblemSolver):
             "functional",
             "a scico.linop.LinearOperator",
         )
+        assert isinstance(functional, SquaredL2Loss)
         super().attach(functional, operator, rho)
 
         # lhs_op = A^H W A + rho * D^H D
@@ -501,6 +504,7 @@ class MatrixSubproblemSolver(LinearSubproblemSolver):
             "operator",
             "a Diagonal or MatrixOperator",
         )
+        assert isinstance(functional, SquaredL2Loss)
 
         SubproblemSolver.attach(self, functional, operator, rho)
 
