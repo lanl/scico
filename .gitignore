@@ -57,6 +57,10 @@ coverage.xml
 *.py,cover
 .hypothesis/
 .pytest_cache/
+# pytest-split's default --store-durations output path, in case it is ever
+# run locally without --durations-path; the tracked copy lives under
+# .github/pytest-durations/
+/.test_durations
 
 # Translations
 *.mo
