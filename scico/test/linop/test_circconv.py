@@ -18,6 +18,8 @@ SHAPE_SPECS = [
     ((2, 12, 8), 2, (3, 2)),  # batching x
     ((12, 8), None, (2, 3, 2)),  # batching h
     ((2, 12, 8), 2, (2, 3, 2)),  # batching both
+    ((1, 12, 8), 2, (2, 3, 2)),  # batching h, singleton x
+    ((2, 1, 12, 8), 2, (2, 3, 3, 2)),  # batching both, singleton x on one axis
     # (M, N, b) x (H, W, 1)  # this was the old way
     # (M, N, b) x (H, W)  # this won't work: Luke, firm-no
     # (M, b, N) x (H, W)  # do we even want this?
@@ -69,6 +71,9 @@ class TestCircularConvolve:
 
         adjoint_test(A, self.key)
 
+        y, key = randn(A.output_shape, dtype=input_dtype, key=key)
+        assert A.adj(y).shape == A.input_shape
+
     @pytest.mark.parametrize("jit", [True, False])
     @pytest.mark.parametrize("axes_shape_spec", SHAPE_SPECS)
     @pytest.mark.parametrize("operator", [op.mul, op.truediv])
@@ -117,6 +122,26 @@ class TestCircularConvolve:
 
         np.testing.assert_allclose(A.h_dft + B.h_dft, (A + B).h_dft, rtol=5e-5)
         np.testing.assert_allclose(A.h_dft - B.h_dft, (A - B).h_dft, rtol=5e-5)
+
+    @pytest.mark.parametrize("jit", [True, False])
+    @pytest.mark.parametrize("h_dtype, scalar", [(np.complex64, 2.0), (np.float32, 1.0 + 2.0j)])
+    def test_arithmetic_complex_output(self, h_dtype, scalar, jit):
+        h, key = randn((3, 4), dtype=h_dtype, key=self.key)
+        g, key = randn((3, 4), dtype=np.complex64, key=key)
+        x, key = randn((6, 7), dtype=np.float32, key=key)
+
+        A = CircularConvolve(h, x.shape, jit=jit)
+        B = CircularConvolve(g, x.shape, jit=jit)
+
+        for actual, desired in (
+            (scalar * A, scalar * A(x)),
+            (A / scalar, A(x) / scalar),
+            (-B, -B(x)),
+            (A + B, A(x) + B(x)),
+            (A - B, A(x) - B(x)),
+        ):
+            assert actual.output_dtype == np.complex64
+            np.testing.assert_allclose(actual(x), desired, atol=1e-5)
 
     @pytest.mark.parametrize("input_dtype", [np.float32, np.complex64])
     @pytest.mark.parametrize("jit", [True, False])
