@@ -152,9 +152,10 @@ class CircularConvolve(LinearOperator):
                 f"for broadcasting with {input_shape}."
             )
 
-        self.batch_axes = tuple(
-            range(0, len(output_shape) - len(input_shape))
-        )  # used in adjoint to undo broadcasting
+        # used in adjoint to undo broadcasting
+        batch_ndims = len(output_shape) - self.ndims
+        batch_shape = (1,) * (len(output_shape) - len(input_shape)) + tuple(input_shape)
+        self.batch_axes = tuple(i for i in range(batch_ndims) if batch_shape[i] != output_shape[i])
 
         self.ifft_axes = list(range(len(output_shape) - self.ndims, len(output_shape)))
         self.x_fft_axes = list(range(len(input_shape) - self.ndims, len(input_shape)))
@@ -218,7 +219,8 @@ class CircularConvolve(LinearOperator):
             axes=self.ifft_axes,
             s=self.input_shape[-self.ndims :],
         )
-        H_adj_x = snp.sum(H_adj_x, axis=self.batch_axes)  # adjoint of the broadcast
+        # adjoint of the broadcast
+        H_adj_x = snp.sum(H_adj_x, axis=self.batch_axes, keepdims=True).reshape(self.input_shape)
         if self.real:
             H_adj_x = H_adj_x.real
         return H_adj_x

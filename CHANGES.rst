@@ -16,6 +16,8 @@ Version 0.0.8   (unreleased)
   ``linop.CircularConvolve3D``, which discarded the imaginary part of
   the output of the derived operator when a real input was combined with
   a complex filter or a complex scalar.
+• Fix adjoint of ``linop.CircularConvolve`` when a singleton axis of the
+  input is broadcast against multiple filters.
 • Fix ``solver.MatrixATADSolver``, which added a ``D`` with a 0D
   diagonal (e.g. an ``Identity``) to every entry of :math:`A^T W A`
   rather than to its diagonal when :math:`A` has at least as many rows

@@ -18,6 +18,8 @@ SHAPE_SPECS = [
     ((2, 12, 8), 2, (3, 2)),  # batching x
     ((12, 8), None, (2, 3, 2)),  # batching h
     ((2, 12, 8), 2, (2, 3, 2)),  # batching both
+    ((1, 12, 8), 2, (2, 3, 2)),  # batching h, singleton x
+    ((2, 1, 12, 8), 2, (2, 3, 3, 2)),  # batching both, singleton x on one axis
     # (M, N, b) x (H, W, 1)  # this was the old way
     # (M, N, b) x (H, W)  # this won't work: Luke, firm-no
     # (M, b, N) x (H, W)  # do we even want this?
@@ -68,6 +70,9 @@ class TestCircularConvolve:
         A = CircularConvolve(h, x_shape, ndims, input_dtype, jit=jit)
 
         adjoint_test(A, self.key)
+
+        y, key = randn(A.output_shape, dtype=input_dtype, key=key)
+        assert A.adj(y).shape == A.input_shape
 
     @pytest.mark.parametrize("jit", [True, False])
     @pytest.mark.parametrize("axes_shape_spec", SHAPE_SPECS)
