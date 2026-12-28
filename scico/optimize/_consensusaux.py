@@ -22,6 +22,7 @@ from jax.sharding import Sharding
 import scico.numpy as snp
 from scico.functional import Functional, ZeroFunctional
 from scico.linop import LinearOperator, ScaledIdentity
+from scico.loss import SquaredL2Loss
 from scico.numpy import Array, BlockArray
 from scico.solver import cg as scico_cg
 from scico.solver import minimize
@@ -183,14 +184,16 @@ class ProxConsensusSubproblemSolver(ConsensusSubproblemSolver):
     """
 
     def attach(self, g: Functional, B_list: List[LinearOperator], rho_list: List[float]) -> None:
+        scalar_list = []
         for i, Bi in enumerate(B_list):
             if not isinstance(Bi, ScaledIdentity):
                 raise TypeError(
                     f"ProxConsensusSubproblemSolver requires B[{i}] to be a "
                     f"scico.linop.ScaledIdentity; got {type(Bi)}."
                 )
+            scalar_list.append(Bi.scalar)
         super().attach(g, B_list, rho_list)
-        self.scalar_list = [Bi.scalar for Bi in B_list]
+        self.scalar_list = scalar_list
         self.weight = sum(rhoi * si**2 for rhoi, si in zip(rho_list, self.scalar_list))
 
     def solve(
@@ -298,6 +301,7 @@ class LinearConsensusSubproblemSolver(ConsensusSubproblemSolver):
                 "g",
                 "a scico.linop.LinearOperator",
             )
+            assert isinstance(g, SquaredL2Loss)
         super().attach(g, B_list, rho_list)
 
         # lhs_op = sum_i rho_i * Bi.H @ Bi [+ A^H W A when g is a SquaredL2Loss]
