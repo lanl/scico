@@ -717,14 +717,14 @@ class TestBlockCircularConvolveSolve:
 
 def test_admm_quadratic_matrix_identity_constraint():
     # A has more rows than columns and C is an Identity, so that the
-    # MatrixSubproblemSolver factorizes A^T W A + rho I
+    # MatrixMultiBlockSubproblemSolver factorizes A^T W A + rho I
     np.random.seed(12345)
     Amx = np.random.randn(8, 6).astype(np.float32)
     y = np.random.randn(8).astype(np.float32)
     𝛼 = 1.0 / 3.0
     λ = 1e0
     f = loss.SquaredL2Loss(y=y, A=linop.MatrixOperator(Amx), scale=𝛼 / 2.0)
-    admm_ = ADMM(
+    admm_ = MultiBlockADMM(
         f=f,
         g_list=[(λ / 2) * functional.SquaredL2Norm()],
         C_list=[linop.Identity((6,))],
@@ -732,7 +732,7 @@ def test_admm_quadratic_matrix_identity_constraint():
         maxiter=100,
         itstat_options={"display": False},
         x0=snp.zeros((6,), dtype=snp.float32),
-        subproblem_solver=MatrixSubproblemSolver(),
+        subproblem_solver=MatrixMultiBlockSubproblemSolver(),
     )
     x = admm_.solve()
     xref = np.linalg.solve(𝛼 * Amx.T @ Amx + λ * np.identity(6), 𝛼 * Amx.T @ y)
