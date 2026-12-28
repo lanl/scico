@@ -307,12 +307,16 @@ test dependencies installed, using
 
 ::
 
-   pytest --store-durations --durations-path .github/pytest-durations/ubuntu/.test_durations --level 2
+   pytest --store-durations --durations-path durations.json --level 2
+   bzip2 -9 -c durations.json | base64 > .github/pytest-durations/ubuntu/.test_durations
 
-This file is stored directly in the ``scico`` repository, uncompressed,
-rather than in the ``scico-data`` repository: it is small, plain-text JSON,
-and ``.github/isbin.sh`` already exempts files named ``.test_durations``
-from the size limit that otherwise applies to files committed here.
+This file is stored directly in the ``scico`` repository, rather than in
+the ``scico-data`` repository, since it is small and changes rarely; see
+``.github/pytest-durations/README.rst`` for why it is base64(bz2)-encoded
+rather than plain JSON (in short: compressed beats uncompressed here even
+accounting for git's own delta compression across successive updates, but
+``.github/isbin.sh`` rejects binary files, so the compressed data is
+base64-encoded to keep it plain text).
 
 There is currently no equivalent durations database, or automated update
 workflow, for MacOS CI, which now runs on CircleCI (see

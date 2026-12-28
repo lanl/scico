@@ -2,11 +2,11 @@
 # open a pull request with the result.
 #
 # The durations file lives directly in this repository (not in the
-# lanl/scico-data submodule: it is small, plain-text JSON, and
-# .github/isbin.sh already exempts files named '.test_durations' from the
-# usual size limit on files committed here), so this can commit the
-# regenerated file itself rather than only producing a downloadable
-# artifact for a maintainer to handle by hand.
+# lanl/scico-data submodule, which would need it as a binary, LFS-backed
+# blob): it is stored base64(bz2)-encoded, which keeps it a plain text
+# file (see .github/pytest-durations/README.rst for why), so this can
+# commit the regenerated file itself rather than only producing a
+# downloadable artifact for a maintainer to handle by hand.
 
 name: update pytest durations (ubuntu)
 
@@ -89,8 +89,9 @@ jobs:
       # rest), no --splits/--group (a single full pass, not a split).
       - name: Record test durations
         run: |
-          pytest --level=2 --store-durations \
-            --durations-path=.github/pytest-durations/ubuntu/.test_durations --pyargs scico
+          DURATIONS_FILE=$(mktemp)
+          pytest --level=2 --store-durations --durations-path=$DURATIONS_FILE --pyargs scico
+          bzip2 -9 -c $DURATIONS_FILE | base64 > .github/pytest-durations/ubuntu/.test_durations
       - name: Open pull request with updated durations
         uses: peter-evans/create-pull-request@v8
         with:
