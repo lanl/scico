@@ -28,6 +28,10 @@ Version 0.0.8   (unreleased)
 • New example script ``video_rpca_admm_separable.py``, a companion to
   ``video_rpca_admm.py`` solving the same Robust PCA problem via the new
   two-block ``optimize.ADMM`` class and ``functional.SeparableFunctional``.
+• Convert 19 example scripts from ``optimize.MultiBlockADMM`` to the
+  simpler two-block ``optimize.ADMM`` class where the latter suffices,
+  avoiding the implication that the multi-block form is required even
+  when solving a problem with only two terms.
 • Fix example script ``deconv_microscopy_tv_admm_shard.py``, which could
   hang or crash with an out-of-memory error on GPUs with limited memory,
   by automatically disabling memory preallocation by JAX's default

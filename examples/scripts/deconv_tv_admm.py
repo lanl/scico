@@ -27,7 +27,8 @@ import komplot as kplt
 import scico.numpy as snp
 import scico.random
 from scico import functional, linop, loss, metric
-from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
+from scico.optimize import ADMM
+from scico.optimize.admm import LinearSubproblemSolver
 from scico.util import device_info
 from scico.xdesign import SiemensStar, discrete_phantom
 
@@ -91,14 +92,14 @@ Set up an ADMM solver object.
 ρ = 1.0e-1  # ADMM penalty parameter
 maxiter = 50  # number of ADMM iterations
 
-solver = MultiBlockADMM(
+solver = ADMM(
     f=f,
-    g_list=[g],
-    C_list=[D],
-    rho_list=[ρ],
+    g=g,
+    A=D,
+    rho=ρ,
     x0=C.adj(y),
     maxiter=maxiter,
-    subproblem_solver=LinearMultiBlockSubproblemSolver(),
+    x_subproblem_solver=LinearSubproblemSolver(),
     itstat_options={"display": True, "period": 10},
 )
 

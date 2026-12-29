@@ -25,8 +25,8 @@ import komplot as kplt
 import scico.numpy as snp
 import scico.random
 from scico import functional, linop, loss
-from scico.optimize import PDHG, LinearizedADMM, ProximalADMM
-from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
+from scico.optimize import ADMM, PDHG, LinearizedADMM, ProximalADMM
+from scico.optimize.admm import LinearSubproblemSolver
 from scico.util import device_info
 from scico.xdesign import SiemensStar, discrete_phantom
 
@@ -68,14 +68,14 @@ but it is worth noting that this difference becomes negligible when
 just-in-time compilation is disabled (e.g. via the `JAX_DISABLE_JIT`
 environment variable).
 """
-solver_admm = MultiBlockADMM(
+solver_admm = ADMM(
     f=f,
-    g_list=[g],
-    C_list=[C],
-    rho_list=[1e1],
+    g=g,
+    A=C,
+    rho=1e1,
     x0=y,
     maxiter=1,
-    subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"maxiter": 1}),
+    x_subproblem_solver=LinearSubproblemSolver(cg_kwargs={"maxiter": 1}),
 )
 solver_admm.solve();  # fmt: skip
 # trailing semi-colon suppresses output in notebook
@@ -84,14 +84,14 @@ solver_admm.solve();  # fmt: skip
 """
 Solve via ADMM with a maximum of 2 CG iterations.
 """
-solver_admm = MultiBlockADMM(
+solver_admm = ADMM(
     f=f,
-    g_list=[g],
-    C_list=[C],
-    rho_list=[1e1],
+    g=g,
+    A=C,
+    rho=1e1,
     x0=y,
     maxiter=200,
-    subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"maxiter": 2}),
+    x_subproblem_solver=LinearSubproblemSolver(cg_kwargs={"maxiter": 2}),
     itstat_options={"display": True, "period": 10},
 )
 print(f"Solving on {device_info()}\n")

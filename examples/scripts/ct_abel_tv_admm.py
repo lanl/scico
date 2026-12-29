@@ -28,7 +28,8 @@ import scico.numpy as snp
 from scico import functional, linop, loss, metric
 from scico.examples import create_circular_phantom
 from scico.linop.xray.abel import AbelTransform
-from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
+from scico.optimize import ADMM
+from scico.optimize.admm import LinearSubproblemSolver
 from scico.util import device_info
 
 """
@@ -71,16 +72,14 @@ maxiter = 100  # number of ADMM iterations
 cg_tol = 1e-4  # CG relative tolerance
 cg_maxiter = 25  # maximum CG iterations per ADMM iteration
 
-solver = MultiBlockADMM(
+solver = ADMM(
     f=f,
-    g_list=[g],
-    C_list=[C],
-    rho_list=[ρ],
+    g=g,
+    A=C,
+    rho=ρ,
     x0=snp.clip(x_inv, 0.0, 1.0),
     maxiter=maxiter,
-    subproblem_solver=LinearMultiBlockSubproblemSolver(
-        cg_kwargs={"tol": cg_tol, "maxiter": cg_maxiter}
-    ),
+    x_subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": cg_tol, "maxiter": cg_maxiter}),
     itstat_options={"display": True, "period": 10},
 )
 

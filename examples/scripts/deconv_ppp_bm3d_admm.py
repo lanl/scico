@@ -33,7 +33,8 @@ import komplot as kplt
 
 import scico.numpy as snp
 from scico import functional, linop, loss, metric, random
-from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
+from scico.optimize import ADMM
+from scico.optimize.admm import LinearSubproblemSolver
 from scico.util import device_info
 from scico.xdesign import Foam, discrete_phantom
 
@@ -73,14 +74,14 @@ g = λ * functional.BM3D()
 ρ = 1.0  # ADMM penalty parameter
 maxiter = 10  # number of ADMM iterations
 
-solver = MultiBlockADMM(
+solver = ADMM(
     f=f,
-    g_list=[g],
-    C_list=[C],
-    rho_list=[ρ],
+    g=g,
+    A=C,
+    rho=ρ,
     x0=A.T @ y,
     maxiter=maxiter,
-    subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 100}),
+    x_subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 100}),
     itstat_options={"display": True},
 )
 
