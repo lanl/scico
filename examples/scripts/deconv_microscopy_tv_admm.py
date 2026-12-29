@@ -97,7 +97,7 @@ g2 = functional.NonNegativeIndicator()  # non-negativity constraint
 Set up ADMM solver object and solve problem.
 """
 solver = MultiBlockADMM(
-    f=None,
+    f=functional.ZeroFunctional(),
     g_list=[g0, g1, g2],
     C_list=[C0, C1, C2],
     rho_list=[ρ0, ρ1, ρ2],

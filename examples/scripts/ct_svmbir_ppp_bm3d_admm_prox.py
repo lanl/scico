@@ -50,7 +50,7 @@ from matplotlib.ticker import MaxNLocator
 
 import scico.numpy as snp
 from scico import metric
-from scico.functional import BM3D, NonNegativeIndicator
+from scico.functional import BM3D, NonNegativeIndicator, ZeroFunctional
 from scico.linop import Diagonal, Identity
 from scico.linop.xray.svmbir import (
     SVMBIRExtendedLoss,
@@ -134,7 +134,7 @@ f_l2loss = SVMBIRSquaredL2Loss(
 g1 = NonNegativeIndicator()
 
 solver_l2loss = MultiBlockADMM(
-    f=None,
+    f=ZeroFunctional(),
     g_list=[f_l2loss, g0, g1],
     C_list=[Identity(x_mrf.shape), Identity(x_mrf.shape), Identity(x_mrf.shape)],
     rho_list=[ρ, ρ, ρ],
@@ -166,7 +166,7 @@ f_extloss = SVMBIRExtendedLoss(
 )
 
 solver_extloss = MultiBlockADMM(
-    f=None,
+    f=ZeroFunctional(),
     g_list=[f_extloss, g0],
     C_list=[Identity(x_mrf.shape), Identity(x_mrf.shape)],
     rho_list=[ρ, ρ],

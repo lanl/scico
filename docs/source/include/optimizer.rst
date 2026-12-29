@@ -52,9 +52,9 @@ In :class:`.MultiBlockADMM`, :math:`f` is a :class:`.Functional`, typically a
 :class:`.Loss`, corresponding to the forward model of an imaging
 problem, and the :math:`g_i` are :class:`.Functional`, typically
 corresponding to a regularization term or constraint. Each of the
-:math:`g_i` must have a proximal operator defined. It is also possible
-to set ``f = None``, which corresponds to defining :math:`f = 0`,
-i.e. the zero function.
+:math:`g_i` must have a proximal operator defined. The zero function,
+:math:`f = 0`, can be specified by setting :math:`f` to an instance of
+:class:`.ZeroFunctional`.
 
 
 Subproblem Solvers

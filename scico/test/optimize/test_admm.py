@@ -565,7 +565,7 @@ class TestSpecialCaseCircularConvolveSolve:
         ρ = 1e-1
         rho_list = [ρ, ρ]
         admm_lin = MultiBlockADMM(
-            f=None,
+            f=functional.ZeroFunctional(),
             g_list=self.g_list,
             C_list=self.C_list,
             rho_list=rho_list,
@@ -577,7 +577,7 @@ class TestSpecialCaseCircularConvolveSolve:
         x_lin = admm_lin.solve()
         ndims = None if self.with_cconv else 2
         admm_dft = MultiBlockADMM(
-            f=None,
+            f=functional.ZeroFunctional(),
             g_list=self.g_list,
             C_list=self.C_list,
             rho_list=rho_list,
@@ -615,7 +615,7 @@ class TestBlockCircularConvolveSolve:
     def test_fblock_init(self):
         with pytest.raises(ValueError):
             slvr = MultiBlockADMM(
-                f=None,
+                f=functional.ZeroFunctional(),
                 g_list=self.g_list,
                 C_list=self.C_list,
                 rho_list=[1.0],
