@@ -17,6 +17,17 @@ with isotropic total variation (TV) regularization
 where $A$ is a circular convolution operator, $\mathbf{y}$ is the blurred
 image, $C$ is a 2D finite difference operator, and $\mathbf{x}$ is the
 deconvolved image.
+
+This problem could also be solved via the simpler two-block
+[optimize.ADMM](../_autosummary/scico.optimize.rst#scico.optimize.ADMM)
+class instead of
+[optimize.MultiBlockADMM](../_autosummary/scico.optimize.rst#scico.optimize.MultiBlockADMM),
+as demonstrated in the companion
+[example script](deconv_circ_tv_admm_simple.rst). The multi-block
+approach used in this script is nonetheless a useful illustration of
+[optimize.admm.MultiBlockCircularConvolveSolver](../_autosummary/scico.optimize.admm.rst#scico.optimize.admm.MultiBlockCircularConvolveSolver),
+which exploits the shift invariance of both $A$ and $C$ in the DFT
+domain.
 """
 
 import komplot as kplt

@@ -52,6 +52,7 @@ Deconvolution
    :maxdepth: 1
 
    examples/deconv_circ_tv_admm
+   examples/deconv_circ_tv_admm_simple
    examples/deconv_tv_admm
    examples/deconv_tv_padmm
    examples/deconv_tv_admm_tune
@@ -159,6 +160,7 @@ Total Variation
    examples/ct_tv_consensus_admm
    examples/ct_svmbir_tv_multi
    examples/deconv_circ_tv_admm
+   examples/deconv_circ_tv_admm_simple
    examples/deconv_tv_admm
    examples/deconv_tv_admm_tune
    examples/deconv_tv_padmm
@@ -238,6 +240,7 @@ ADMM
    examples/ct_svmbir_ppp_bm3d_admm_cg
    examples/ct_svmbir_ppp_bm3d_admm_prox
    examples/deconv_circ_tv_admm
+   examples/deconv_circ_tv_admm_simple
    examples/deconv_tv_admm
    examples/deconv_tv_admm_tune
    examples/deconv_microscopy_tv_admm

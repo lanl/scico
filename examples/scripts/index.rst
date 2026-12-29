@@ -36,6 +36,7 @@ Deconvolution
 ^^^^^^^^^^^^^
 
    - deconv_circ_tv_admm.py
+   - deconv_circ_tv_admm_simple.py
    - deconv_tv_admm.py
    - deconv_tv_padmm.py
    - deconv_tv_admm_tune.py
@@ -125,6 +126,7 @@ Total Variation
    - ct_tv_consensus_admm.py
    - ct_svmbir_tv_multi.py
    - deconv_circ_tv_admm.py
+   - deconv_circ_tv_admm_simple.py
    - deconv_tv_admm.py
    - deconv_tv_admm_tune.py
    - deconv_tv_padmm.py
@@ -192,6 +194,7 @@ ADMM
    - ct_svmbir_ppp_bm3d_admm_cg.py
    - ct_svmbir_ppp_bm3d_admm_prox.py
    - deconv_circ_tv_admm.py
+   - deconv_circ_tv_admm_simple.py
    - deconv_tv_admm.py
    - deconv_tv_admm_tune.py
    - deconv_microscopy_tv_admm.py

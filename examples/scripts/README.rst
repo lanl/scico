@@ -59,6 +59,8 @@ Deconvolution
 
    `deconv_circ_tv_admm.py <deconv_circ_tv_admm.py>`_
       Circulant Blur Image Deconvolution with TV Regularization
+   `deconv_circ_tv_admm_simple.py <deconv_circ_tv_admm_simple.py>`_
+      Circulant Blur Image Deconvolution with TV Regularization (Two-Block ADMM)
    `deconv_tv_admm.py <deconv_tv_admm.py>`_
       Image Deconvolution with TV Regularization (ADMM Solver)
    `deconv_tv_padmm.py <deconv_tv_padmm.py>`_
@@ -209,6 +211,8 @@ Total Variation
       TV-Regularized CT Reconstruction (Multiple Algorithms)
    `deconv_circ_tv_admm.py <deconv_circ_tv_admm.py>`_
       Circulant Blur Image Deconvolution with TV Regularization
+   `deconv_circ_tv_admm_simple.py <deconv_circ_tv_admm_simple.py>`_
+      Circulant Blur Image Deconvolution with TV Regularization (Two-Block ADMM)
    `deconv_tv_admm.py <deconv_tv_admm.py>`_
       Image Deconvolution with TV Regularization (ADMM Solver)
    `deconv_tv_admm_tune.py <deconv_tv_admm_tune.py>`_
@@ -324,6 +328,8 @@ ADMM
       PPP (with BM3D) CT Reconstruction (ADMM with Fast SVMBIR Prox)
    `deconv_circ_tv_admm.py <deconv_circ_tv_admm.py>`_
       Circulant Blur Image Deconvolution with TV Regularization
+   `deconv_circ_tv_admm_simple.py <deconv_circ_tv_admm_simple.py>`_
+      Circulant Blur Image Deconvolution with TV Regularization (Two-Block ADMM)
    `deconv_tv_admm.py <deconv_tv_admm.py>`_
       Image Deconvolution with TV Regularization (ADMM Solver)
    `deconv_tv_admm_tune.py <deconv_tv_admm_tune.py>`_
