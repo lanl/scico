@@ -59,14 +59,16 @@ From conda-forge
 SCICO can also be installed from `conda-forge <https://anaconda.org/conda-forge/scico>`_
 ::
 
-  conda install -c conda-forge "scico>0.0.5"
+  conda install -c conda-forge "scico>0.0.5" "python<3.14"
 
-where the version constraint is required to avoid installation of an old
-package with broken dependencies.
-
-Note, however, that installation from conda forge is only possible on a Linux
-platform since there is no conda package for the secondary dependency
-``tensorstore`` under MacOS.
+where the version constraint on ``scico`` is required to avoid installation
+of an old package with broken dependencies, and the constraint on
+``python`` is required because the most recent SCICO conda-forge package
+(``0.0.7``) cannot currently be solved with Python 3.14, on any of the
+Linux, MacOS (Intel), or MacOS (ARM) platforms, due to conflicting
+``jax``/``jaxlib`` and ``libabseil`` version requirements. Until this is
+resolved, Python 3.11-3.13 should be used instead of the Python 3.14
+recommended elsewhere in this guide.
 
 The most recent SCICO conda forge package also includes dependencies for
 the example scripts, except for ``bm3d``, ``bm4d``, and
