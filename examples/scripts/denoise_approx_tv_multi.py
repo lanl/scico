@@ -33,7 +33,7 @@ import scico.numpy as snp
 import scico.random
 from scico import functional, linop, loss, metric
 from scico.optimize import AcceleratedPGM
-from scico.optimize.admm import ADMM, LinearSubproblemSolver
+from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 from scico.xdesign import SiemensStar, discrete_phantom
 
@@ -62,14 +62,14 @@ f = loss.SquaredL2Loss(y=y)
 g_iso = λ_iso * functional.L21Norm()
 C = linop.FiniteDifference(input_shape=x_gt.shape, circular=True)
 
-solver = ADMM(
+solver = MultiBlockADMM(
     f=f,
     g_list=[g_iso],
     C_list=[C],
     rho_list=[1e1],
     x0=y,
     maxiter=200,
-    subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-4, "maxiter": 25}),
+    subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-4, "maxiter": 25}),
     itstat_options={"display": True, "period": 25},
 )
 print(f"Solving on {device_info()}\n")
@@ -84,14 +84,14 @@ Denoise with anisotropic total variation, solved via ADMM.
 λ_aniso = 8.68e-1
 g_aniso = λ_aniso * functional.L1Norm()
 
-solver = ADMM(
+solver = MultiBlockADMM(
     f=f,
     g_list=[g_aniso],
     C_list=[C],
     rho_list=[1e1],
     x0=y,
     maxiter=200,
-    subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-4, "maxiter": 25}),
+    subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-4, "maxiter": 25}),
     itstat_options={"display": True, "period": 25},
 )
 x_aniso = solver.solve()

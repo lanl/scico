@@ -57,7 +57,7 @@ from scico.linop.xray.svmbir import (
     SVMBIRSquaredL2Loss,
     XRayTransform,
 )
-from scico.optimize.admm import ADMM, LinearSubproblemSolver
+from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 from scico.xdesign import Foam, discrete_phantom
 
@@ -133,14 +133,14 @@ f_l2loss = SVMBIRSquaredL2Loss(
 )
 g1 = NonNegativeIndicator()
 
-solver_l2loss = ADMM(
+solver_l2loss = MultiBlockADMM(
     f=None,
     g_list=[f_l2loss, g0, g1],
     C_list=[Identity(x_mrf.shape), Identity(x_mrf.shape), Identity(x_mrf.shape)],
     rho_list=[ρ, ρ, ρ],
     x0=x0,
     maxiter=20,
-    subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 100}),
+    subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 100}),
     itstat_options={"display": True, "period": 5},
 )
 
@@ -165,14 +165,14 @@ f_extloss = SVMBIRExtendedLoss(
     prox_kwargs={"maxiter": 5, "ctol": 0.0},
 )
 
-solver_extloss = ADMM(
+solver_extloss = MultiBlockADMM(
     f=None,
     g_list=[f_extloss, g0],
     C_list=[Identity(x_mrf.shape), Identity(x_mrf.shape)],
     rho_list=[ρ, ρ],
     x0=x0,
     maxiter=20,
-    subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 100}),
+    subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 100}),
     itstat_options={"display": True, "period": 5},
 )
 

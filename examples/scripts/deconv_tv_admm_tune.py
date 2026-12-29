@@ -43,7 +43,7 @@ import komplot as kplt
 import scico.numpy as snp
 import scico.random
 from scico import functional, linop, loss, metric
-from scico.optimize.admm import ADMM, LinearSubproblemSolver
+from scico.optimize.admm import MultiBlockADMM, LinearMultiBlockSubproblemSolver
 from scico.ray import report, tune
 
 """
@@ -89,14 +89,14 @@ def eval_params(config, x_gt, psf, y):
     g = λ * functional.L21Norm()
     C = linop.FiniteDifference(input_shape=x_gt.shape, append=0)
     # Define solver.
-    solver = ADMM(
+    solver = MultiBlockADMM(
         f=f,
         g_list=[g],
         C_list=[C],
         rho_list=[ρ],
         x0=A.adj(y),
         maxiter=10,
-        subproblem_solver=LinearSubproblemSolver(),
+        subproblem_solver=LinearMultiBlockSubproblemSolver(),
     )
     # Perform 50 iterations, reporting performance to ray.tune every 10 iterations.
     for step in range(5):

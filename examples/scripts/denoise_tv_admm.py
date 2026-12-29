@@ -30,7 +30,7 @@ import komplot as kplt
 import scico.numpy as snp
 import scico.random
 from scico import functional, linop, loss
-from scico.optimize.admm import ADMM, LinearSubproblemSolver
+from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 from scico.xdesign import SiemensStar, discrete_phantom
 
@@ -61,14 +61,14 @@ g_iso = λ_iso * functional.L21Norm()
 # The append=0 option makes the results of horizontal and vertical finite
 # differences the same shape, which is required for the L21Norm.
 C = linop.FiniteDifference(input_shape=x_gt.shape, append=0)
-solver = ADMM(
+solver = MultiBlockADMM(
     f=f,
     g_list=[g_iso],
     C_list=[C],
     rho_list=[1e1],
     x0=y,
     maxiter=100,
-    subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 20}),
+    subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 20}),
     itstat_options={"display": True, "period": 10},
 )
 
@@ -84,14 +84,14 @@ Denoise with anisotropic total variation for comparison.
 λ_aniso = 1.2e0
 g_aniso = λ_aniso * functional.L1Norm()
 
-solver = ADMM(
+solver = MultiBlockADMM(
     f=f,
     g_list=[g_aniso],
     C_list=[C],
     rho_list=[1e1],
     x0=y,
     maxiter=100,
-    subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 20}),
+    subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 20}),
     itstat_options={"display": True, "period": 10},
 )
 

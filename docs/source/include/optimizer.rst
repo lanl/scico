@@ -21,7 +21,7 @@ functionals, :math:`\acute{A}` and :math:`\acute{B}` are linear operators,
 and :math:`\mb{c}` is a constant vector. (For a thorough introduction and
 overview, see :cite:`boyd-2010-distributed`.)
 
-The SCICO ADMM solver, :class:`.ADMM`, solves problems of the form
+The SCICO ADMM solver, :class:`.MultiBlockADMM`, solves problems of the form
 
 .. math::
    \argmin_{\mb{x}} \; f(\mb{x}) + \sum_{i=1}^N g_i(C_i \mb{x}) \;,
@@ -48,7 +48,7 @@ in :eq:`eq:admm_prob`, corresponding to defining
   \mb{c} = \left( \begin{array}{c} 0 \\ 0 \\ 0 \\
               \vdots \end{array} \right) \;.
 
-In :class:`.ADMM`, :math:`f` is a :class:`.Functional`, typically a
+In :class:`.MultiBlockADMM`, :math:`f` is a :class:`.Functional`, typically a
 :class:`.Loss`, corresponding to the forward model of an imaging
 problem, and the :math:`g_i` are :class:`.Functional`, typically
 corresponding to a regularization term or constraint. Each of the
@@ -72,20 +72,20 @@ the :math:`\mb{x}`-update,
 
 The available solvers for this problem are:
 
-* :class:`.admm.GenericSubproblemSolver`
+* :class:`.admm.GenericMultiBlockSubproblemSolver`
 
   This is the default subproblem solver as it is applicable in all cases. It
   it is only suitable for relatively small-scale problems as it makes use of
   :func:`.solver.minimize`, which wraps :func:`scipy.optimize.minimize`.
 
-* :class:`.admm.LinearSubproblemSolver`
+* :class:`.admm.LinearMultiBlockSubproblemSolver`
 
   This subproblem solver can be used when :math:`f` takes the form
   :math:`\norm{\mb{A} \mb{x} - \mb{y}}^2_W`. It makes use of the conjugate
   gradient method, and is significantly more efficient than
-  :class:`.admm.GenericSubproblemSolver` when it can be used.
+  :class:`.admm.GenericMultiBlockSubproblemSolver` when it can be used.
 
-* :class:`.admm.MatrixSubproblemSolver`
+* :class:`.admm.MatrixMultiBlockSubproblemSolver`
 
   This subproblem solver can be used when :math:`f` takes the form
   :math:`\norm{\mb{A} \mb{x} - \mb{y}}^2_W`, and :math:`A` and all of the

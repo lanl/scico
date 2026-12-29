@@ -14,7 +14,7 @@ using the [microscopy data](http://bigwww.epfl.ch/deconvolution/bio/)
 provided by the EPFL Biomedical Imaging Group.
 
 The deconvolution problem is solved using class
-[admm.ADMM](../_autosummary/scico.optimize.rst#scico.optimize.ADMM) to
+[admm.MultiBlockADMM](../_autosummary/scico.optimize.rst#scico.optimize.MultiBlockADMM) to
 solve an image deconvolution problem with isotropic total variation (TV)
 regularization
 
@@ -34,7 +34,7 @@ import scico.numpy as snp
 from scico import functional, linop, loss, util
 from scico.data import epfl_deconv_data
 from scico.examples import downsample_volume, tile_volume_slices
-from scico.optimize.admm import ADMM, CircularConvolveSolver
+from scico.optimize.admm import CircularConvolveSolver, MultiBlockADMM
 
 """
 Get and preprocess data. The data is downsampled to limit the memory
@@ -96,7 +96,7 @@ g2 = functional.NonNegativeIndicator()  # non-negativity constraint
 """
 Set up ADMM solver object and solve problem.
 """
-solver = ADMM(
+solver = MultiBlockADMM(
     f=None,
     g_list=[g0, g1, g2],
     C_list=[C0, C1, C2],

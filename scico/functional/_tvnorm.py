@@ -266,7 +266,7 @@ class AnisotropicTVNorm(TVNorm):
     the parameter of the proximal operator. For example, in :class:`.PGM`
     and :class:`.AcceleratedPGM`, the scaled proximal operator parameter
     is the regularization parameter divided by the `L0` algorithm
-    parameter, and for :class:`.ADMM`, the scaled proximal operator
+    parameter, and for :class:`.MultiBlockADMM`, the scaled proximal operator
     parameters are the regularization parameters divided by the entries
     in the `rho_list` algorithm parameter.
     """
@@ -324,7 +324,7 @@ class IsotropicTVNorm(TVNorm):
     the parameter of the proximal operator. For example, in :class:`.PGM`
     and :class:`.AcceleratedPGM`, the scaled proximal operator parameter
     is the regularization parameter divided by the `L0` algorithm
-    parameter, and for :class:`.ADMM`, the scaled proximal operator
+    parameter, and for :class:`.MultiBlockADMM`, the scaled proximal operator
     parameters are the regularization parameters divided by the entries
     in the `rho_list` algorithm parameter.
     """

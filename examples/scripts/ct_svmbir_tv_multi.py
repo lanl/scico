@@ -30,7 +30,7 @@ from scico import functional, linop, metric
 from scico.linop import Diagonal
 from scico.linop.xray.svmbir import SVMBIRSquaredL2Loss, XRayTransform
 from scico.optimize import PDHG, LinearizedADMM
-from scico.optimize.admm import ADMM, LinearSubproblemSolver
+from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 from scico.xdesign import Foam, discrete_phantom
 
@@ -98,14 +98,14 @@ C = linop.FiniteDifference(input_shape=x_gt.shape, append=0)
 """
 Solve via ADMM.
 """
-solve_admm = ADMM(
+solve_admm = MultiBlockADMM(
     f=f,
     g_list=[g],
     C_list=[C],
     rho_list=[2e1],
     x0=x0,
     maxiter=50,
-    subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-4, "maxiter": 10}),
+    subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-4, "maxiter": 10}),
     itstat_options={"display": True, "period": 10},
 )
 print(f"Solving on {device_info()}\n")

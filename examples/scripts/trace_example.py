@@ -19,7 +19,7 @@ import jax
 
 import scico.numpy as snp
 from scico import functional, linop, loss, metric
-from scico.optimize.admm import ADMM, MatrixSubproblemSolver
+from scico.optimize.admm import MatrixMultiBlockSubproblemSolver, MultiBlockADMM
 from scico.trace import register_variable, trace_scico_calls
 from scico.util import device_info
 
@@ -87,14 +87,14 @@ register_variable(g_list[1], "g_list[1]")
 register_variable(C_list[0], "C_list[0]")
 register_variable(C_list[1], "C_list[1]")
 
-solver = ADMM(
+solver = MultiBlockADMM(
     f=f,
     g_list=g_list,
     C_list=C_list,
     rho_list=rho_list,
     x0=A.adj(y),
     maxiter=maxiter,
-    subproblem_solver=MatrixSubproblemSolver(),
+    subproblem_solver=MatrixMultiBlockSubproblemSolver(),
     itstat_options={"display": True, "period": 5},
 )
 

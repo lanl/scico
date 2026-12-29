@@ -32,7 +32,7 @@ import komplot as kplt
 
 import scico.numpy as snp
 from scico import functional, linop, loss
-from scico.optimize.admm import ADMM, MatrixSubproblemSolver
+from scico.optimize.admm import MatrixMultiBlockSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 
 """
@@ -68,14 +68,14 @@ C_list = [linop.Identity((n)), linop.Identity((n))]
 rho_list = [1.0, 1.0]
 maxiter = 100  # number of ADMM iterations
 
-solver = ADMM(
+solver = MultiBlockADMM(
     f=f,
     g_list=g_list,
     C_list=C_list,
     rho_list=rho_list,
     x0=A.adj(y),
     maxiter=maxiter,
-    subproblem_solver=MatrixSubproblemSolver(),
+    subproblem_solver=MatrixMultiBlockSubproblemSolver(),
     itstat_options={"display": True, "period": 10},
 )
 

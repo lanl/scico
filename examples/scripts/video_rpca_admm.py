@@ -31,7 +31,7 @@ import komplot as kplt
 import scico.numpy as snp
 from scico import functional, linop, loss
 from scico.examples import rgb2gray
-from scico.optimize.admm import ADMM, LinearSubproblemSolver
+from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 
 """
@@ -68,14 +68,14 @@ Set up an ADMM solver object.
 ρ1 = 2e1  # ADMM penalty parameter
 maxiter = 50  # number of ADMM iterations
 
-solver = ADMM(
+solver = MultiBlockADMM(
     f=f,
     g_list=[λ0 * g0, λ1 * g1],
     C_list=[C0, C1],
     rho_list=[ρ0, ρ1],
     x0=A.adj(y),
     maxiter=maxiter,
-    subproblem_solver=LinearSubproblemSolver(),
+    subproblem_solver=LinearMultiBlockSubproblemSolver(),
     itstat_options={"display": True, "period": 10},
 )
 

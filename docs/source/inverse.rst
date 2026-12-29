@@ -357,14 +357,14 @@ operator, :math:`A`.
        g2 = scico.functional.NonNegativeIndicator()
        C = scico.linop.Identity(A.input_shape)
 
-       solver = scico.optimize.admm.ADMM(
+       solver = scico.optimize.admm.MultiBlockADMM(
          f=f,
          g_list=[g1, g2],
          C_list=[C, C],
          rho_list=[ρ, ρ],
          x0=A.T @ y,
          maxiter=maxiter,
-         subproblem_solver=scico.optimize.admm.LinearSubproblemSolver(),
+         subproblem_solver=scico.optimize.admm.LinearMultiBlockSubproblemSolver(),
          itstat_options={"display": True, "period": 5},
        )
 

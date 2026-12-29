@@ -1,18 +1,17 @@
 # -*- coding: utf-8 -*-
-# Copyright (C) 2020-2026 by SCICO Developers
+# Copyright (C) 2026 by SCICO Developers
 # All rights reserved. BSD 3-clause License.
 # This file is part of the SCICO package. Details of the copyright and
 # user license can be found in the 'LICENSE' file distributed with the
 # package.
 
-"""ADMM auxiliary classes (base class, generic, linear, and matrix
+"""ADMM auxiliary classes (base class, generic, prox, and linear
 subproblem solvers)."""
 
 # Needed to annotate a class method that returns the encapsulating class;
 # see https://www.python.org/dev/peps/pep-0563/
 from __future__ import annotations
 
-from functools import reduce
 from typing import Any, Optional, Union
 
 import jax
@@ -21,59 +20,72 @@ from jax.scipy.sparse.linalg import cg as jax_cg
 from jax.sharding import Sharding
 
 import scico.numpy as snp
-import scico.optimize.admm as soa
-from scico.linop import (
-    Diagonal,
-    LinearOperator,
-    MatrixOperator,
-)
+from scico.functional import Functional
+from scico.linop import LinearOperator, ScaledIdentity
 from scico.loss import SquaredL2Loss
 from scico.numpy import Array, BlockArray
-from scico.solver import MatrixATADSolver
 from scico.solver import cg as scico_cg
 from scico.solver import minimize
 
 
 class SubproblemSolver:
-    r"""Base class for solvers for the non-separable ADMM step.
+    r"""Base class for solvers for the :class:`.ADMM` subproblems.
 
-    The ADMM solver implemented by :class:`.ADMM` addresses a general
-    problem form for which one of the corresponding ADMM algorithm
-    subproblems is separable into distinct subproblems for each of the
-    :math:`g_i`, and another that is non-separable, involving function
-    :math:`f` and a sum over :math:`\ell_2` norm terms involving all
-    operators :math:`C_i`. This class is a base class for solvers of
-    the latter subproblem
+    The :math:`\mb{x}`- and :math:`\mb{z}`-update steps of
+    :class:`.ADMM` are both of the form
 
     ..  math::
 
-        \argmin_{\mb{x}} \; f(\mb{x}) + \sum_i \frac{\rho_i}{2}
-        \norm{\mb{z}^{(k)}_i - \mb{u}^{(k)}_i - C_i \mb{x}}_2^2 \;.
+        \argmin_{\mb{u}} \; h(\mb{u}) + \frac{\rho}{2}
+        \norm{D \mb{u} - \mb{v}}_2^2 \;,
+
+    for some functional :math:`h` and linear operator :math:`D` (the
+    :math:`\mb{x}`-update has :math:`h = f`, :math:`D = A`, while the
+    :math:`\mb{z}`-update has :math:`h = g`, :math:`D = B`). This class
+    is a base class for solvers of that subproblem, usable for either
+    update step; :class:`.ADMM` holds two separate instances, one
+    attached to :math:`(f, A, \rho)` and the other to :math:`(g, B,
+    \rho)`.
 
     Attributes:
-        admm (:class:`.ADMM`): ADMM solver object to which the
-            solver is attached.
+        functional (:class:`.Functional`): Functional :math:`h` of the
+            subproblem to which this solver is attached.
+        operator (:class:`.LinearOperator`): Linear operator :math:`D`
+            of the subproblem to which this solver is attached.
+        rho (scalar): Penalty parameter :math:`\rho` of the subproblem
+            to which this solver is attached.
     """
 
-    #: True if the solver computes its accuracy after each solve. Declared, but
-    #: not given a value, because :class:`.ADMM` reads it while only the solvers
-    #: that support an accuracy check set it in their initializers.
-    check_solve: bool
-
-    def internal_init(self, admm: soa.ADMM) -> None:
-        """Second stage initializer to be called by :meth:`.ADMM.__init__`.
+    def attach(self, functional: Functional, operator: LinearOperator, rho: float) -> None:
+        """Attach this solver to a specific ADMM subproblem.
 
         Args:
-            admm: Reference to :class:`.ADMM` object to which the
-               :class:`.SubproblemSolver` object is to be attached.
+            functional: Functional :math:`h` of the subproblem.
+            operator: Linear operator :math:`D` of the subproblem.
+            rho: Penalty parameter :math:`\\rho` of the subproblem.
         """
-        self.admm = admm
+        self.functional = functional
+        self.operator = operator
+        self.rho = rho
 
-    def solve(self, x0: Union[Array, BlockArray]) -> Union[Array, BlockArray]:
-        """Solve the ADMM step.
+    def solve(
+        self, v: Union[Array, BlockArray], u0: Union[Array, BlockArray]
+    ) -> Union[Array, BlockArray]:
+        r"""Solve the subproblem to which this solver is attached.
+
+        Solve
+
+        ..  math::
+
+            \argmin_{\mb{u}} \; h(\mb{u}) + \frac{\rho}{2}
+            \norm{D \mb{u} - \mb{v}}_2^2 \;,
+
+        for the :math:`h`, :math:`D`, and :math:`\rho` passed to
+        :meth:`attach`.
 
         Args:
-            x0: Initial value.
+            v: Point :math:`\mb{v}` in the quadratic penalty term.
+            u0: Initial value, used to warm-start iterative solvers.
 
         Returns:
             Computed solution.
@@ -84,15 +96,19 @@ class SubproblemSolver:
 
 
 class GenericSubproblemSolver(SubproblemSolver):
-    """Solver for generic problem without special structure.
+    """Solver for a subproblem without special structure.
 
     Note that this solver is only suitable for small-scale problems.
 
     Attributes:
-        admm (:class:`.ADMM`): ADMM solver object to which the solver is
-           attached.
+        functional (:class:`.Functional`): Functional :math:`h` of the
+            subproblem to which this solver is attached.
+        operator (:class:`.LinearOperator`): Linear operator :math:`D`
+            of the subproblem to which this solver is attached.
+        rho (scalar): Penalty parameter :math:`\\rho` of the subproblem
+            to which this solver is attached.
         minimize_kwargs (dict): Dictionary of arguments for
-           :func:`scico.solver.minimize`.
+            :func:`scico.solver.minimize`.
     """
 
     def __init__(self, minimize_kwargs: dict = {"options": {"maxiter": 100}}):
@@ -105,74 +121,120 @@ class GenericSubproblemSolver(SubproblemSolver):
         self.minimize_kwargs = minimize_kwargs
         self.info: dict = {}
 
-    def solve(self, x0: Union[Array, BlockArray]) -> Union[Array, BlockArray]:
-        """Solve the ADMM step.
+    def solve(
+        self, v: Union[Array, BlockArray], u0: Union[Array, BlockArray]
+    ) -> Union[Array, BlockArray]:
+        """Solve the subproblem to which this solver is attached.
 
         Args:
-           x0: Initial value.
+            v: Point in the quadratic penalty term.
+            u0: Initial value.
 
         Returns:
             Computed solution.
         """
 
         @jax.jit
-        def obj(x):
-            out = 0.0
-            for rhoi, Ci, zi, ui in zip(
-                self.admm.rho_list, self.admm.C_list, self.admm.z_list, self.admm.u_list
-            ):
-                out += 0.5 * rhoi * snp.sum(snp.abs(zi - ui - Ci(x)) ** 2)
-            if self.admm.f is not None:
-                out += self.admm.f(x)
-            return out
+        def obj(u):
+            return self.functional(u) + 0.5 * self.rho * snp.sum(snp.abs(self.operator(u) - v) ** 2)
 
-        res = minimize(obj, x0, **self.minimize_kwargs)
+        res = minimize(obj, u0, **self.minimize_kwargs)
         for attrib in ("success", "status", "message", "nfev", "njev", "nhev", "nit", "maxcv"):
             self.info[attrib] = getattr(res, attrib, None)
 
         return res.x
 
 
+class ProxSubproblemSolver(SubproblemSolver):
+    r"""Solver exploiting a proximal operator for a scaled identity operator.
+
+    Solver for the case in which the linear operator :math:`D` of the
+    subproblem is a :class:`.ScaledIdentity`, :math:`D = s I` for some
+    scalar :math:`s`. In this case the subproblem
+
+    ..  math::
+
+        \argmin_{\mb{u}} \; h(\mb{u}) + \frac{\rho}{2}
+        \norm{s \mb{u} - \mb{v}}_2^2 =
+        \argmin_{\mb{u}} \; h(\mb{u}) + \frac{\rho s^2}{2}
+        \norm{\mb{u} - \mb{v}/s}_2^2
+
+    has the closed-form solution :math:`\mathrm{prox}_{h / (\rho s^2)}
+    (\mb{v}/s)`, avoiding the cost of an iterative solver.
+
+    Attributes:
+        functional (:class:`.Functional`): Functional :math:`h` of the
+            subproblem to which this solver is attached.
+        operator (:class:`.ScaledIdentity`): Linear operator :math:`D`
+            of the subproblem to which this solver is attached.
+        rho (scalar): Penalty parameter :math:`\\rho` of the subproblem
+            to which this solver is attached.
+    """
+
+    def attach(self, functional: Functional, operator: LinearOperator, rho: float) -> None:
+        if not isinstance(operator, ScaledIdentity):
+            raise TypeError(
+                "ProxSubproblemSolver requires operator to be a scico.linop.ScaledIdentity; "
+                f"got {type(operator)}."
+            )
+        super().attach(functional, operator, rho)
+        self.scalar = operator.scalar
+
+    def solve(
+        self, v: Union[Array, BlockArray], u0: Union[Array, BlockArray]
+    ) -> Union[Array, BlockArray]:
+        """Solve the subproblem to which this solver is attached.
+
+        Args:
+            v: Point in the quadratic penalty term.
+            u0: Initial value.
+
+        Returns:
+            Computed solution.
+        """
+        s = self.scalar
+        return self.functional.prox(v / s, 1.0 / (self.rho * s**2), v0=u0)
+
+
 class LinearSubproblemSolver(SubproblemSolver):
     r"""Solver for quadratic functionals.
 
-    Solver for the case in which `f` is a quadratic function of
-    :math:`\mb{x}`. It is a specialization of :class:`.SubproblemSolver`
-    for the case where `f` is an :math:`\ell_2` or weighted
-    :math:`\ell_2` norm, and `f.A` is a linear operator, so that
-    the subproblem involves solving a linear equation. This requires that
-    `f.functional` be an instance of :class:`.SquaredL2Loss` and
-    for the forward operator `f.A` to be an instance of
-    :class:`.LinearOperator`.
+    Solver for the case in which the functional :math:`h` of the
+    subproblem is a quadratic function of :math:`\mb{u}`. It is a
+    specialization of :class:`.SubproblemSolver` for the case where
+    :math:`h` is an :math:`\ell_2` or weighted :math:`\ell_2` norm, and
+    `h.A` is a linear operator, so that the subproblem involves solving
+    a linear equation. This requires `h` to be an instance of
+    :class:`.SquaredL2Loss`, and its forward operator `h.A` to be an
+    instance of :class:`.LinearOperator`.
 
-    The :math:`\mb{x}`-update step is
-
-    ..  math::
-
-        \mb{x}^{(k+1)} = \argmin_{\mb{x}} \; \frac{1}{2}
-        \norm{\mb{y} - A \mb{x}}_W^2 + \sum_i \frac{\rho_i}{2}
-        \norm{\mb{z}^{(k)}_i - \mb{u}^{(k)}_i - C_i \mb{x}}_2^2 \;,
-
-    where :math:`W` a weighting :class:`.Diagonal` operator
-    or an :class:`.Identity` operator (i.e., no weighting).
-    This update step reduces to the solution of the linear system
+    The update step is
 
     ..  math::
 
-        \left(A^H W A + \sum_{i=1}^N \rho_i C_i^H C_i \right)
-        \mb{x}^{(k+1)} = \;
-        A^H W \mb{y} + \sum_{i=1}^N \rho_i C_i^H ( \mb{z}^{(k)}_i -
-        \mb{u}^{(k)}_i) \;.
+        \argmin_{\mb{u}} \; \frac{1}{2} \norm{\mb{y} - A \mb{u}}_W^2 +
+        \frac{\rho}{2} \norm{D \mb{u} - \mb{v}}_2^2 \;,
 
+    where :math:`W` is a weighting :class:`.Diagonal` operator or an
+    :class:`.Identity` operator (i.e., no weighting), and :math:`A` is
+    the forward operator of :math:`h`. This update step reduces to the
+    solution of the linear system
+
+    ..  math::
+
+        \left(A^H W A + \rho D^H D \right) \mb{u} =
+        A^H W \mb{y} + \rho D^H \mb{v} \;.
 
     Attributes:
-        admm (:class:`.ADMM`): ADMM solver object to which the solver is
-            attached.
+        functional (:class:`.SquaredL2Loss`): Functional :math:`h` of
+            the subproblem to which this solver is attached.
+        operator (:class:`.LinearOperator`): Linear operator :math:`D`
+            of the subproblem to which this solver is attached.
+        rho (scalar): Penalty parameter :math:`\\rho` of the subproblem
+            to which this solver is attached.
         cg_kwargs (dict): Dictionary of arguments for CG solver.
         cg (func): CG solver function (:func:`scico.solver.cg` or
-            :func:`jax.scipy.sparse.linalg.cg`) lhs (type): Function
-            implementing the linear operator needed for the
-            :math:`\mb{x}` update step.
+            :func:`jax.scipy.sparse.linalg.cg`).
     """
 
     def __init__(
@@ -200,10 +262,9 @@ class LinearSubproblemSolver(SubproblemSolver):
                 The "scico" option is faster on small-scale problems, but
                 slower on large-scale problems where the forward
                 operator is written entirely in jax.
-           device: Device or sharding for array constructed in
+            device: Device or sharding for array constructed in
                 :meth:`compute_rhs`.
         """
-
         default_cg_kwargs = {"tol": 1e-4, "maxiter": 100}
         if cg_kwargs:
             default_cg_kwargs.update(cg_kwargs)
@@ -220,183 +281,74 @@ class LinearSubproblemSolver(SubproblemSolver):
         self.info = None
         self.device = device
 
-    def internal_init(self, admm: soa.ADMM) -> None:
-        if admm.f is not None:
-            if not isinstance(admm.f, SquaredL2Loss):
-                raise TypeError(
-                    "LinearSubproblemSolver requires f to be a scico.loss.SquaredL2Loss; "
-                    f"got {type(admm.f)}."
-                )
-            if not isinstance(admm.f.A, LinearOperator):
-                raise TypeError(
-                    "LinearSubproblemSolver requires f.A to be a scico.linop.LinearOperator; "
-                    f"got {type(admm.f.A)}."
-                )
+    def attach(self, functional: Functional, operator: LinearOperator, rho: float) -> None:
+        if not isinstance(functional, SquaredL2Loss):
+            raise TypeError(
+                "LinearSubproblemSolver requires functional to be a scico.loss.SquaredL2Loss; "
+                f"got {type(functional)}."
+            )
+        if not isinstance(functional.A, LinearOperator):
+            raise TypeError(
+                "LinearSubproblemSolver requires functional.A to be a scico.linop.LinearOperator; "
+                f"got {type(functional.A)}."
+            )
+        super().attach(functional, operator, rho)
 
-        super().internal_init(admm)  # call method of SubproblemSolver via GenericSubproblemSolver
+        # lhs_op = A^H W A + rho * D^H D
+        self.lhs_op = functional.hessian + rho * operator.gram_op
 
-        # Set lhs_op =  \sum_i rho_i * Ci.H @ Ci
-        # Use reduce as the initialization of this sum is messy otherwise
-        lhs_op = reduce(
-            lambda a, b: a + b, [rhoi * Ci.gram_op for rhoi, Ci in zip(admm.rho_list, admm.C_list)]
-        )
-        if admm.f is not None:
-            # hessian = A.T @ W @ A; W may be identity
-            lhs_op += admm.f.hessian
-
-        self.lhs_op = lhs_op
-
-    def compute_rhs(self) -> Union[Array, BlockArray]:
+    def compute_rhs(self, v: Union[Array, BlockArray]) -> Union[Array, BlockArray]:
         r"""Compute the right hand side of the linear equation to be solved.
 
         Compute
 
         .. math::
 
-            A^H W \mb{y} + \sum_{i=1}^N \rho_i C_i^H ( \mb{z}^{(k)}_i -
-            \mb{u}^{(k)}_i) \;.
+            A^H W \mb{y} + \rho D^H \mb{v} \;.
+
+        Args:
+            v: Point in the quadratic penalty term.
 
         Returns:
-            Computed solution.
+            Computed right hand side.
         """
-
-        C0 = self.admm.C_list[0]
-        rhs = snp.zeros(C0.input_shape, C0.input_dtype, device=self.device)
-
-        if self.admm.f is not None:
-            ATWy = self.admm.f.A.adj(self.admm.f.W.diagonal * self.admm.f.y)  # type: ignore
-            rhs += 2.0 * self.admm.f.scale * ATWy  # type: ignore
-
-        for rhoi, Ci, zi, ui in zip(
-            self.admm.rho_list, self.admm.C_list, self.admm.z_list, self.admm.u_list
-        ):
-            rhs += rhoi * Ci.adj(zi - ui)
+        ATWy = self.functional.A.adj(self.functional.W.diagonal * self.functional.y)  # type: ignore
+        rhs = 2.0 * self.functional.scale * ATWy  # type: ignore
+        rhs += self.rho * self.operator.adj(v)
         return rhs
 
-    def solve(self, x0: Union[Array, BlockArray]) -> Union[Array, BlockArray]:
-        """Solve the ADMM step.
+    def solve(
+        self, v: Union[Array, BlockArray], u0: Union[Array, BlockArray]
+    ) -> Union[Array, BlockArray]:
+        """Solve the subproblem to which this solver is attached.
 
         Args:
-            x0: Initial value.
+            v: Point in the quadratic penalty term.
+            u0: Initial value.
 
         Returns:
             Computed solution.
         """
-        rhs = self.compute_rhs()
-        x, self.info = self.cg(self.lhs_op, rhs, x0, **self.cg_kwargs)  # type: ignore
-        return x
+        rhs = self.compute_rhs(v)
+        u, self.info = self.cg(self.lhs_op, rhs, u0, **self.cg_kwargs)  # type: ignore
+        return u
 
 
-class MatrixSubproblemSolver(LinearSubproblemSolver):
-    r"""Solver for quadratic functionals involving matrix operators.
+def default_subproblem_solver(operator: LinearOperator) -> SubproblemSolver:
+    """Select a default :class:`SubproblemSolver` for a given operator.
 
-    Solver for the case in which :math:`f` is a quadratic function of
-    :math:`\mb{x}`, and :math:`A` and all the :math:`C_i` are diagonal
-    or matrix operators. It is a specialization of
-    :class:`.LinearSubproblemSolver`.
+    A :class:`ProxSubproblemSolver` is selected when `operator` is a
+    :class:`.ScaledIdentity` (the fast, closed-form path is always
+    applicable and cheaper in that case); otherwise a
+    :class:`GenericSubproblemSolver` is selected.
 
-    As for :class:`.LinearSubproblemSolver`, the :math:`\mb{x}`-update
-    step is
+    Args:
+        operator: Linear operator of the subproblem for which a solver
+            is to be selected.
 
-    ..  math::
-
-        \mb{x}^{(k+1)} = \argmin_{\mb{x}} \; \frac{1}{2}
-        \norm{\mb{y} - A \mb{x}}_W^2 + \sum_i \frac{\rho_i}{2}
-        \norm{\mb{z}^{(k)}_i - \mb{u}^{(k)}_i - C_i \mb{x}}_2^2 \;,
-
-    where :math:`W` is a weighting :class:`.Diagonal` operator
-    or an :class:`.Identity` operator (i.e., no weighting).
-    This update step reduces to the solution of the linear system
-
-    ..  math::
-
-        \left(A^H W A + \sum_{i=1}^N \rho_i C_i^H C_i \right)
-        \mb{x}^{(k+1)} = \;
-        A^H W \mb{y} + \sum_{i=1}^N \rho_i C_i^H ( \mb{z}^{(k)}_i -
-        \mb{u}^{(k)}_i) \;,
-
-    which is solved by factorization of the left hand side of the
-    equation, using :class:`.MatrixATADSolver`.
-
-
-    Attributes:
-        admm (:class:`.ADMM`): ADMM solver object to which the solver is
-            attached.
-        solve_kwargs (dict): Dictionary of arguments for solver
-            :class:`.MatrixATADSolver` initialization.
+    Returns:
+        A newly constructed subproblem solver instance.
     """
-
-    def __init__(
-        self,
-        check_solve: bool = False,
-        solve_kwargs: Optional[dict[str, Any]] = None,
-        device: Optional[Union[Device, Sharding]] = None,
-    ):
-        """Initialize a :class:`MatrixSubproblemSolver` object.
-
-        Args:
-            check_solve: If ``True``, compute solver accuracy after each
-                solve.
-            solve_kwargs: Dictionary of arguments for solver
-                :class:`.MatrixATADSolver` initialization.
-            device: Device or sharding for arrays constructed in
-                :meth:`internal_init` and :meth:`compute_rhs`.
-        """
-        self.check_solve = check_solve
-        default_solve_kwargs = {"cho_factor": False}
-        if solve_kwargs:
-            default_solve_kwargs.update(solve_kwargs)
-        self.solve_kwargs = default_solve_kwargs
-        self.device = device
-
-    def internal_init(self, admm: soa.ADMM) -> None:
-        if admm.f is not None:
-            if not isinstance(admm.f, SquaredL2Loss):
-                raise TypeError(
-                    "MatrixSubproblemSolver requires f to be a scico.loss.SquaredL2Loss; "
-                    f"got {type(admm.f)}."
-                )
-            if not isinstance(admm.f.A, (Diagonal, MatrixOperator)):
-                raise TypeError(
-                    "MatrixSubproblemSolver requires f.A to be a Diagonal or MatrixOperator; "
-                    f"got {type(admm.f.A)}."
-                )
-        for i, Ci in enumerate(admm.C_list):
-            if not isinstance(Ci, (Diagonal, MatrixOperator)):
-                raise TypeError(
-                    "MatrixSubproblemSolver requires C[{i}] to be a Diagonal or MatrixOperator; "
-                    f"got {type(Ci)}."
-                )
-
-        SubproblemSolver.internal_init(self, admm)
-
-        if admm.f is None:
-            C0 = self.admm.C_list[0]
-            A = snp.zeros(C0.input_shape[0], dtype=C0.input_dtype, device=self.device)
-            W = None
-        else:
-            A = admm.f.A
-            W = 2.0 * self.admm.f.scale * admm.f.W  # type: ignore
-
-        Csum = reduce(
-            lambda a, b: a + b, [rhoi * Ci.gram_op for rhoi, Ci in zip(admm.rho_list, admm.C_list)]
-        )
-        self.solver = MatrixATADSolver(A, Csum, W, **self.solve_kwargs)
-
-    # This solver is backed by MatrixATADSolver, which handles arrays only, so it
-    # narrows the Union[Array, BlockArray] declared by LinearSubproblemSolver.solve.
-    def solve(self, x0: Array) -> Array:  # type: ignore[override]
-        """Solve the ADMM step.
-
-        Args:
-            x0: Initial value (ignored).
-
-        Returns:
-            Computed solution.
-        """
-        rhs = self.compute_rhs()
-        x = self.solver.solve(rhs)
-        if self.check_solve:
-            self.accuracy = self.solver.accuracy(x, rhs)
-
-        return x
+    if isinstance(operator, ScaledIdentity):
+        return ProxSubproblemSolver()
+    return GenericSubproblemSolver()

@@ -50,7 +50,7 @@ from scico.data import ucb_diffusercam_data
 from scico.functional import L1Norm, L21Norm, ZeroFunctional
 from scico.linop import CircularConvolve, Crop, FiniteDifference, Identity, Sum
 from scico.loss import SquaredL2Loss
-from scico.optimize.admm import ADMM, G0BlockCircularConvolveSolver
+from scico.optimize.admm import G0BlockCircularConvolveSolver, MultiBlockADMM
 from scico.util import device_info
 
 """
@@ -126,7 +126,7 @@ C2 = Identity(input_shape=x_shape, input_dtype=dtype)
 """
 Set up ADMM solver object and solve problem.
 """
-solver = ADMM(
+solver = MultiBlockADMM(
     f=ZeroFunctional(),
     g_list=[g0, g1, g2],
     C_list=[C0, C1, C2],

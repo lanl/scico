@@ -13,27 +13,39 @@ import sys
 from ._admmaux import (
     SubproblemSolver,
     GenericSubproblemSolver,
+    ProxSubproblemSolver,
     LinearSubproblemSolver,
-    MatrixSubproblemSolver,
 )
-from ._admmauxconv import (
+from ._admm import ADMM
+from ._mbadmmaux import (
+    MultiBlockSubproblemSolver,
+    GenericMultiBlockSubproblemSolver,
+    LinearMultiBlockSubproblemSolver,
+    MatrixMultiBlockSubproblemSolver,
+)
+from ._mbadmmauxconv import (
     CircularConvolveSolver,
     CircularConvolve3DSolver,
     FBlockCircularConvolveSolver,
     G0BlockCircularConvolveSolver,
 )
-from ._admm import ADMM
+from ._mbadmm import MultiBlockADMM
 
 __all__ = [
     "SubproblemSolver",
     "GenericSubproblemSolver",
+    "ProxSubproblemSolver",
     "LinearSubproblemSolver",
-    "MatrixSubproblemSolver",
+    "ADMM",
+    "MultiBlockSubproblemSolver",
+    "GenericMultiBlockSubproblemSolver",
+    "LinearMultiBlockSubproblemSolver",
+    "MatrixMultiBlockSubproblemSolver",
     "CircularConvolveSolver",
     "CircularConvolve3DSolver",
     "FBlockCircularConvolveSolver",
     "G0BlockCircularConvolveSolver",
-    "ADMM",
+    "MultiBlockADMM",
 ]
 
 # Imported items in __all__ appear to originate in top-level linop module

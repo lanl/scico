@@ -29,7 +29,7 @@ import komplot as kplt
 import scico.numpy as snp
 from scico import functional, linop, loss, metric
 from scico.linop.xray import XRayTransform2D
-from scico.optimize.admm import ADMM, LinearSubproblemSolver
+from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
 from scico.util import device_info
 from scico.xdesign import Foam, discrete_phantom
 
@@ -71,14 +71,16 @@ g = λ * functional.L21Norm()
 f = loss.SquaredL2Loss(y=y, A=A)
 x0 = snp.clip(A.fbp(y), 0, 1.0)
 
-solver = ADMM(
+solver = MultiBlockADMM(
     f=f,
     g_list=[g],
     C_list=[C],
     rho_list=[ρ],
     x0=x0,
     maxiter=maxiter,
-    subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": cg_tol, "maxiter": cg_maxiter}),
+    subproblem_solver=LinearMultiBlockSubproblemSolver(
+        cg_kwargs={"tol": cg_tol, "maxiter": cg_maxiter}
+    ),
     itstat_options={"display": True, "period": 5},
 )
 

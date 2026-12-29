@@ -8,15 +8,15 @@ import pytest
 import scico.numpy as snp
 from scico import functional, linop, loss, metric, operator, random
 from scico.linop._circconv3d import have_jaxdecomp
-from scico.optimize import ADMM
+from scico.optimize import MultiBlockADMM
 from scico.optimize.admm import (
     CircularConvolve3DSolver,
     CircularConvolveSolver,
     FBlockCircularConvolveSolver,
     G0BlockCircularConvolveSolver,
-    GenericSubproblemSolver,
-    LinearSubproblemSolver,
-    MatrixSubproblemSolver,
+    GenericMultiBlockSubproblemSolver,
+    LinearMultiBlockSubproblemSolver,
+    MatrixMultiBlockSubproblemSolver,
 )
 
 
@@ -38,7 +38,7 @@ class TestMisc:
         def itstat_func(obj):
             return (obj.itnum, obj.timer.elapsed())
 
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=[g],
             C_list=[C],
@@ -49,7 +49,7 @@ class TestMisc:
         assert len(admm_.itstat_object.fieldname) == 6
         assert snp.sum(admm_.x) == 0.0
 
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=[g],
             C_list=[C],
@@ -68,16 +68,25 @@ class TestMisc:
         assert admm_.test_flag
 
         with pytest.raises(TypeError):
-            admm_ = ADMM(f=f, g_list=[g], C_list=[C], rho_list=[ρ], invalid_keyword_arg=None)
+            admm_ = MultiBlockADMM(
+                f=f, g_list=[g], C_list=[C], rho_list=[ρ], invalid_keyword_arg=None
+            )
 
-        admm_ = ADMM(f=f, g_list=[g], C_list=[C], rho_list=[ρ], maxiter=maxiter, nanstop=True)
+        admm_ = MultiBlockADMM(
+            f=f, g_list=[g], C_list=[C], rho_list=[ρ], maxiter=maxiter, nanstop=True
+        )
         admm_.step()
         admm_.x = admm_.x.at[0].set(np.nan)
         with pytest.raises(ValueError):
             admm_.solve()
 
     @pytest.mark.parametrize(
-        "solver", [LinearSubproblemSolver, MatrixSubproblemSolver, CircularConvolveSolver]
+        "solver",
+        [
+            LinearMultiBlockSubproblemSolver,
+            MatrixMultiBlockSubproblemSolver,
+            CircularConvolveSolver,
+        ],
     )
     def test_admm_aux(self, solver):
         maxiter = 2
@@ -88,7 +97,7 @@ class TestMisc:
         C = linop.Identity(self.y.shape)
 
         with pytest.raises(TypeError):
-            admm_ = ADMM(
+            admm_ = MultiBlockADMM(
                 f=f,
                 g_list=[g],
                 C_list=[C],
@@ -98,7 +107,7 @@ class TestMisc:
             )
 
         with pytest.raises(TypeError):
-            admm_ = ADMM(
+            admm_ = MultiBlockADMM(
                 f=g,
                 g_list=[g],
                 C_list=[C],
@@ -137,7 +146,7 @@ class TestReal:
         g_list = [(self.λ / 2) * functional.SquaredL2Norm()]
         C_list = [linop.MatrixOperator(self.Bmx)]
         rho_list = [ρ]
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=g_list,
             C_list=C_list,
@@ -145,7 +154,9 @@ class TestReal:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=A.adj(self.y),
-            subproblem_solver=GenericSubproblemSolver(minimize_kwargs={"options": {"maxiter": 50}}),
+            subproblem_solver=GenericMultiBlockSubproblemSolver(
+                minimize_kwargs={"options": {"maxiter": 50}}
+            ),
         )
         x = admm_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-3
@@ -163,7 +174,7 @@ class TestReal:
         f = loss.SquaredL2Loss(y=y, A=A)
         g = λ * functional.L21Norm()
         C = linop.FiniteDifference(x_ref.shape, circular=True)
-        admm0 = ADMM(
+        admm0 = MultiBlockADMM(
             f=f,
             g_list=[g],
             C_list=[C],
@@ -178,7 +189,7 @@ class TestReal:
             admm0.save_state(path)
             admm0.solve()
             h0 = admm0.history()
-            admm1 = ADMM(
+            admm1 = MultiBlockADMM(
                 f=f,
                 g_list=[g],
                 C_list=[C],
@@ -201,7 +212,7 @@ class TestReal:
         g_list = [(self.λ / 2) * functional.SquaredL2Norm()]
         C_list = [linop.MatrixOperator(self.Bmx)]
         rho_list = [ρ]
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=g_list,
             C_list=C_list,
@@ -209,7 +220,9 @@ class TestReal:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=A.adj(self.y),
-            subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-4}, cg_function="scico"),
+            subproblem_solver=LinearMultiBlockSubproblemSolver(
+                cg_kwargs={"tol": 1e-4}, cg_function="scico"
+            ),
         )
         x = admm_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-4
@@ -222,7 +235,7 @@ class TestReal:
         g_list = [(self.λ / 2) * functional.SquaredL2Norm()]
         C_list = [linop.MatrixOperator(self.Bmx)]
         rho_list = [ρ]
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=g_list,
             C_list=C_list,
@@ -230,7 +243,9 @@ class TestReal:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=A.adj(self.y),
-            subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-4}, cg_function="jax"),
+            subproblem_solver=LinearMultiBlockSubproblemSolver(
+                cg_kwargs={"tol": 1e-4}, cg_function="jax"
+            ),
         )
         x = admm_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-4
@@ -243,7 +258,7 @@ class TestReal:
         g_list = [(self.λ / 2) * functional.SquaredL2Norm()]
         C_list = [linop.MatrixOperator(self.Bmx)]
         rho_list = [ρ]
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=g_list,
             C_list=C_list,
@@ -252,7 +267,9 @@ class TestReal:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=A.adj(self.y),
-            subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-4}, cg_function="jax"),
+            subproblem_solver=LinearMultiBlockSubproblemSolver(
+                cg_kwargs={"tol": 1e-4}, cg_function="jax"
+            ),
         )
         x = admm_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-4
@@ -290,7 +307,7 @@ class TestRealWeighted:
         g_list = [(self.λ / 2) * functional.SquaredL2Norm()]
         C_list = [linop.MatrixOperator(self.Bmx)]
         rho_list = [ρ]
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=g_list,
             C_list=C_list,
@@ -298,7 +315,9 @@ class TestRealWeighted:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=A.adj(self.y),
-            subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-4}, cg_function="scico"),
+            subproblem_solver=LinearMultiBlockSubproblemSolver(
+                cg_kwargs={"tol": 1e-4}, cg_function="scico"
+            ),
         )
         x = admm_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-4
@@ -311,7 +330,7 @@ class TestRealWeighted:
         g_list = [(self.λ / 2) * functional.SquaredL2Norm()]
         C_list = [linop.MatrixOperator(self.Bmx)]
         rho_list = [ρ]
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=g_list,
             C_list=C_list,
@@ -319,7 +338,7 @@ class TestRealWeighted:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=A.adj(self.y),
-            subproblem_solver=MatrixSubproblemSolver(),
+            subproblem_solver=MatrixMultiBlockSubproblemSolver(),
         )
         x = admm_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-5
@@ -353,7 +372,7 @@ class TestComplex:
         g_list = [(self.λ / 2) * functional.SquaredL2Norm()]
         C_list = [linop.MatrixOperator(self.Bmx)]
         rho_list = [ρ]
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=g_list,
             C_list=C_list,
@@ -361,7 +380,9 @@ class TestComplex:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=A.adj(self.y),
-            subproblem_solver=GenericSubproblemSolver(minimize_kwargs={"options": {"maxiter": 50}}),
+            subproblem_solver=GenericMultiBlockSubproblemSolver(
+                minimize_kwargs={"options": {"maxiter": 50}}
+            ),
         )
         x = admm_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-3
@@ -374,7 +395,7 @@ class TestComplex:
         g_list = [(self.λ / 2) * functional.SquaredL2Norm()]
         C_list = [linop.MatrixOperator(self.Bmx)]
         rho_list = [ρ]
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=g_list,
             C_list=C_list,
@@ -382,7 +403,7 @@ class TestComplex:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=A.adj(self.y),
-            subproblem_solver=LinearSubproblemSolver(
+            subproblem_solver=LinearMultiBlockSubproblemSolver(
                 cg_kwargs={"tol": 1e-4},
             ),
         )
@@ -397,7 +418,7 @@ class TestComplex:
         g_list = [(self.λ / 2) * functional.SquaredL2Norm()]
         C_list = [linop.MatrixOperator(self.Bmx)]
         rho_list = [ρ]
-        admm_ = ADMM(
+        admm_ = MultiBlockADMM(
             f=f,
             g_list=g_list,
             C_list=C_list,
@@ -405,7 +426,7 @@ class TestComplex:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=A.adj(self.y),
-            subproblem_solver=MatrixSubproblemSolver(),
+            subproblem_solver=MatrixMultiBlockSubproblemSolver(),
         )
         x = admm_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-5
@@ -439,7 +460,7 @@ class TestCircularConvolveSolve:
         maxiter = 50
         ρ = 1e-1
         rho_list = [ρ]
-        admm_lin = ADMM(
+        admm_lin = MultiBlockADMM(
             f=self.f,
             g_list=self.g_list,
             C_list=self.C_list,
@@ -447,10 +468,10 @@ class TestCircularConvolveSolve:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=self.A.adj(self.y),
-            subproblem_solver=LinearSubproblemSolver(),
+            subproblem_solver=LinearMultiBlockSubproblemSolver(),
         )
         x_lin = admm_lin.solve()
-        admm_dft = ADMM(
+        admm_dft = MultiBlockADMM(
             f=self.f,
             g_list=self.g_list,
             C_list=self.C_list,
@@ -491,7 +512,7 @@ class TestCircularConvolve3DSolve:
         maxiter = 100
         ρ = 8e-2
         rho_list = [ρ]
-        admm_lin = ADMM(
+        admm_lin = MultiBlockADMM(
             f=self.f,
             g_list=self.g_list,
             C_list=self.C_list,
@@ -499,10 +520,10 @@ class TestCircularConvolve3DSolve:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=self.A.adj(self.y),
-            subproblem_solver=LinearSubproblemSolver(),
+            subproblem_solver=LinearMultiBlockSubproblemSolver(),
         )
         x_lin = admm_lin.solve()
-        admm_dft = ADMM(
+        admm_dft = MultiBlockADMM(
             f=self.f,
             g_list=self.g_list,
             C_list=self.C_list,
@@ -543,7 +564,7 @@ class TestSpecialCaseCircularConvolveSolve:
         maxiter = 50
         ρ = 1e-1
         rho_list = [ρ, ρ]
-        admm_lin = ADMM(
+        admm_lin = MultiBlockADMM(
             f=None,
             g_list=self.g_list,
             C_list=self.C_list,
@@ -551,11 +572,11 @@ class TestSpecialCaseCircularConvolveSolve:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=self.C_list[0].adj(self.y),
-            subproblem_solver=LinearSubproblemSolver(),
+            subproblem_solver=LinearMultiBlockSubproblemSolver(),
         )
         x_lin = admm_lin.solve()
         ndims = None if self.with_cconv else 2
-        admm_dft = ADMM(
+        admm_dft = MultiBlockADMM(
             f=None,
             g_list=self.g_list,
             C_list=self.C_list,
@@ -593,7 +614,7 @@ class TestBlockCircularConvolveSolve:
 
     def test_fblock_init(self):
         with pytest.raises(ValueError):
-            slvr = ADMM(
+            slvr = MultiBlockADMM(
                 f=None,
                 g_list=self.g_list,
                 C_list=self.C_list,
@@ -602,7 +623,7 @@ class TestBlockCircularConvolveSolve:
                 subproblem_solver=FBlockCircularConvolveSolver(),
             )
         with pytest.raises(TypeError):
-            slvr = ADMM(
+            slvr = MultiBlockADMM(
                 f=loss.PoissonLoss(y=self.y),
                 g_list=self.g_list,
                 C_list=self.C_list,
@@ -611,7 +632,7 @@ class TestBlockCircularConvolveSolve:
                 subproblem_solver=FBlockCircularConvolveSolver(),
             )
         with pytest.raises(TypeError):
-            slvr = ADMM(
+            slvr = MultiBlockADMM(
                 f=loss.SquaredL2Loss(y=self.y, A=self.A.A),
                 g_list=self.g_list,
                 C_list=self.C_list,
@@ -622,7 +643,7 @@ class TestBlockCircularConvolveSolve:
 
     def test_g0block_init(self):
         with pytest.raises(ValueError):
-            slvr = ADMM(
+            slvr = MultiBlockADMM(
                 f=self.f,
                 g_list=self.g_list,
                 C_list=self.C_list,
@@ -631,7 +652,7 @@ class TestBlockCircularConvolveSolve:
                 subproblem_solver=G0BlockCircularConvolveSolver(),
             )
         with pytest.raises(TypeError):
-            slvr = ADMM(
+            slvr = MultiBlockADMM(
                 f=functional.ZeroFunctional(),
                 g_list=[loss.PoissonLoss(y=self.y)],
                 C_list=self.C_list,
@@ -640,7 +661,7 @@ class TestBlockCircularConvolveSolve:
                 subproblem_solver=G0BlockCircularConvolveSolver(),
             )
         with pytest.raises(TypeError):
-            slvr = ADMM(
+            slvr = MultiBlockADMM(
                 f=functional.ZeroFunctional(),
                 g_list=[loss.SquaredL2Loss(y=self.y)] + self.g_list,
                 C_list=[self.A.A] + self.C_list,
@@ -653,18 +674,18 @@ class TestBlockCircularConvolveSolve:
         maxiter = 50
         ρ = 1e1
         rho_list = [ρ]
-        admm_lin = ADMM(
+        admm_lin = MultiBlockADMM(
             f=self.f,
             g_list=self.g_list,
             C_list=self.C_list,
             rho_list=rho_list,
             maxiter=maxiter,
             itstat_options={"display": False},
-            subproblem_solver=LinearSubproblemSolver(),
+            subproblem_solver=LinearMultiBlockSubproblemSolver(),
         )
         x_lin = admm_lin.solve()
 
-        admm_dft1 = ADMM(
+        admm_dft1 = MultiBlockADMM(
             f=self.f,
             g_list=self.g_list,
             C_list=self.C_list,
@@ -678,7 +699,7 @@ class TestBlockCircularConvolveSolve:
         assert metric.mse(x_lin, x_dft1) < 1e-9
         assert admm_dft1.subproblem_solver.accuracy <= 1e-6
 
-        admm_dft2 = ADMM(
+        admm_dft2 = MultiBlockADMM(
             f=functional.ZeroFunctional(),
             g_list=[loss.SquaredL2Loss(y=self.y)] + self.g_list,
             C_list=[self.A] + self.C_list,
@@ -696,14 +717,14 @@ class TestBlockCircularConvolveSolve:
 
 def test_admm_quadratic_matrix_identity_constraint():
     # A has more rows than columns and C is an Identity, so that the
-    # MatrixSubproblemSolver factorizes A^T W A + rho I
+    # MatrixMultiBlockSubproblemSolver factorizes A^T W A + rho I
     np.random.seed(12345)
     Amx = np.random.randn(8, 6).astype(np.float32)
     y = np.random.randn(8).astype(np.float32)
     𝛼 = 1.0 / 3.0
     λ = 1e0
     f = loss.SquaredL2Loss(y=y, A=linop.MatrixOperator(Amx), scale=𝛼 / 2.0)
-    admm_ = ADMM(
+    admm_ = MultiBlockADMM(
         f=f,
         g_list=[(λ / 2) * functional.SquaredL2Norm()],
         C_list=[linop.Identity((6,))],
@@ -711,7 +732,7 @@ def test_admm_quadratic_matrix_identity_constraint():
         maxiter=100,
         itstat_options={"display": False},
         x0=snp.zeros((6,), dtype=snp.float32),
-        subproblem_solver=MatrixSubproblemSolver(),
+        subproblem_solver=MatrixMultiBlockSubproblemSolver(),
     )
     x = admm_.solve()
     xref = np.linalg.solve(𝛼 * Amx.T @ Amx + λ * np.identity(6), 𝛼 * Amx.T @ y)

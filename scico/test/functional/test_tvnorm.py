@@ -6,7 +6,7 @@ import scico.random
 from scico import functional, linop, loss, metric
 from scico.examples import create_circular_phantom
 from scico.functional._tvnorm import HaarTransform, SingleAxisHaarTransform
-from scico.optimize.admm import ADMM, LinearSubproblemSolver
+from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
 from scico.optimize.pgm import AcceleratedPGM
 
 
@@ -41,14 +41,14 @@ def test_aniso_1d(circular):
         input_shape=x_gt.shape, circular=circular, append=None if circular else 0
     )
     g = λ * functional.L1Norm()
-    solver = ADMM(
+    solver = MultiBlockADMM(
         f=f,
         g_list=[g],
         C_list=[C],
         rho_list=[1e1],
         x0=y,
         maxiter=50,
-        subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-4, "maxiter": 25}),
+        subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-4, "maxiter": 25}),
     )
     x_tvdn = solver.solve()
 
@@ -90,14 +90,16 @@ class Test2D:
             input_shape=x_gt.shape, circular=circular, append=None if circular else 0
         )
 
-        solver = ADMM(
+        solver = MultiBlockADMM(
             f=f,
             g_list=[g],
             C_list=[C],
             rho_list=[1e1],
             x0=y,
             maxiter=150,
-            subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-4, "maxiter": 25}),
+            subproblem_solver=LinearMultiBlockSubproblemSolver(
+                cg_kwargs={"tol": 1e-4, "maxiter": 25}
+            ),
         )
         x_tvdn = solver.solve()
 
@@ -150,14 +152,16 @@ class Test3D:
             input_shape=x_gt.shape, axes=(1, 2), circular=circular, append=None if circular else 0
         )
 
-        solver = ADMM(
+        solver = MultiBlockADMM(
             f=f,
             g_list=[g],
             C_list=[C],
             rho_list=[5e0],
             x0=y,
             maxiter=150,
-            subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-4, "maxiter": 25}),
+            subproblem_solver=LinearMultiBlockSubproblemSolver(
+                cg_kwargs={"tol": 1e-4, "maxiter": 25}
+            ),
         )
         x_tvdn = solver.solve()
 
