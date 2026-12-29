@@ -34,7 +34,7 @@ import scico.numpy as snp
 from scico import functional, linop, loss, util
 from scico.data import epfl_deconv_data
 from scico.examples import downsample_volume, tile_volume_slices
-from scico.optimize.admm import CircularConvolveSolver, MultiBlockADMM
+from scico.optimize.admm import MultiBlockADMM, MultiBlockCircularConvolveSolver
 
 """
 Get and preprocess data. The data is downsampled to limit the memory
@@ -104,7 +104,7 @@ solver = MultiBlockADMM(
     maxiter=maxiter,
     itstat_options={"display": True, "period": 10},
     x0=y_pad,
-    subproblem_solver=CircularConvolveSolver(),
+    subproblem_solver=MultiBlockCircularConvolveSolver(),
 )
 
 print("Solving on %s\n" % util.device_info())

@@ -10,13 +10,13 @@ from scico import functional, linop, loss, metric, operator, random
 from scico.linop._circconv3d import have_jaxdecomp
 from scico.optimize import MultiBlockADMM
 from scico.optimize.admm import (
-    CircularConvolve3DSolver,
-    CircularConvolveSolver,
-    FBlockCircularConvolveSolver,
-    G0BlockCircularConvolveSolver,
     GenericMultiBlockSubproblemSolver,
     LinearMultiBlockSubproblemSolver,
     MatrixMultiBlockSubproblemSolver,
+    MultiBlockCircularConvolve3DSolver,
+    MultiBlockCircularConvolveSolver,
+    MultiBlockFBlockCircularConvolveSolver,
+    MultiBlockG0BlockCircularConvolveSolver,
 )
 
 
@@ -85,7 +85,7 @@ class TestMisc:
         [
             LinearMultiBlockSubproblemSolver,
             MatrixMultiBlockSubproblemSolver,
-            CircularConvolveSolver,
+            MultiBlockCircularConvolveSolver,
         ],
     )
     def test_admm_aux(self, solver):
@@ -181,7 +181,7 @@ class TestReal:
             rho_list=[ρ],
             x0=A.adj(y),
             maxiter=maxiter,
-            subproblem_solver=CircularConvolveSolver(),
+            subproblem_solver=MultiBlockCircularConvolveSolver(),
         )
         admm0.solve()
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -196,7 +196,7 @@ class TestReal:
                 rho_list=[ρ],
                 x0=A.adj(y),
                 maxiter=maxiter,
-                subproblem_solver=CircularConvolveSolver(),
+                subproblem_solver=MultiBlockCircularConvolveSolver(),
             )
             admm1.load_state(path)
             admm1.solve()
@@ -479,7 +479,7 @@ class TestCircularConvolveSolve:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=self.A.adj(self.y),
-            subproblem_solver=CircularConvolveSolver(),
+            subproblem_solver=MultiBlockCircularConvolveSolver(),
         )
         assert admm_dft.subproblem_solver.A_lhs.ndims == 2
         x_dft = admm_dft.solve()
@@ -531,7 +531,7 @@ class TestCircularConvolve3DSolve:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=self.A.adj(self.y),
-            subproblem_solver=CircularConvolve3DSolver(),
+            subproblem_solver=MultiBlockCircularConvolve3DSolver(),
         )
         assert admm_dft.subproblem_solver.A_lhs.ndims == 3
         x_dft = admm_dft.solve()
@@ -584,7 +584,7 @@ class TestSpecialCaseCircularConvolveSolve:
             maxiter=maxiter,
             itstat_options={"display": False},
             x0=self.C_list[0].adj(self.y),
-            subproblem_solver=CircularConvolveSolver(ndims=ndims),
+            subproblem_solver=MultiBlockCircularConvolveSolver(ndims=ndims),
         )
         assert admm_dft.subproblem_solver.A_lhs.ndims == 2
         x_dft = admm_dft.solve()
@@ -620,7 +620,7 @@ class TestBlockCircularConvolveSolve:
                 C_list=self.C_list,
                 rho_list=[1.0],
                 itstat_options={"display": False},
-                subproblem_solver=FBlockCircularConvolveSolver(),
+                subproblem_solver=MultiBlockFBlockCircularConvolveSolver(),
             )
         with pytest.raises(TypeError):
             slvr = MultiBlockADMM(
@@ -629,7 +629,7 @@ class TestBlockCircularConvolveSolve:
                 C_list=self.C_list,
                 rho_list=[1.0],
                 itstat_options={"display": False},
-                subproblem_solver=FBlockCircularConvolveSolver(),
+                subproblem_solver=MultiBlockFBlockCircularConvolveSolver(),
             )
         with pytest.raises(TypeError):
             slvr = MultiBlockADMM(
@@ -638,7 +638,7 @@ class TestBlockCircularConvolveSolve:
                 C_list=self.C_list,
                 rho_list=[1.0],
                 itstat_options={"display": False},
-                subproblem_solver=FBlockCircularConvolveSolver(),
+                subproblem_solver=MultiBlockFBlockCircularConvolveSolver(),
             )
 
     def test_g0block_init(self):
@@ -649,7 +649,7 @@ class TestBlockCircularConvolveSolve:
                 C_list=self.C_list,
                 rho_list=[1.0],
                 itstat_options={"display": False},
-                subproblem_solver=G0BlockCircularConvolveSolver(),
+                subproblem_solver=MultiBlockG0BlockCircularConvolveSolver(),
             )
         with pytest.raises(TypeError):
             slvr = MultiBlockADMM(
@@ -658,7 +658,7 @@ class TestBlockCircularConvolveSolve:
                 C_list=self.C_list,
                 rho_list=[1.0],
                 itstat_options={"display": False},
-                subproblem_solver=G0BlockCircularConvolveSolver(),
+                subproblem_solver=MultiBlockG0BlockCircularConvolveSolver(),
             )
         with pytest.raises(TypeError):
             slvr = MultiBlockADMM(
@@ -667,7 +667,7 @@ class TestBlockCircularConvolveSolve:
                 C_list=[self.A.A] + self.C_list,
                 rho_list=[1.0, 1.0],
                 itstat_options={"display": False},
-                subproblem_solver=G0BlockCircularConvolveSolver(),
+                subproblem_solver=MultiBlockG0BlockCircularConvolveSolver(),
             )
 
     def test_solve(self):
@@ -692,7 +692,7 @@ class TestBlockCircularConvolveSolve:
             rho_list=rho_list,
             maxiter=maxiter,
             itstat_options={"display": False},
-            subproblem_solver=FBlockCircularConvolveSolver(check_solve=True),
+            subproblem_solver=MultiBlockFBlockCircularConvolveSolver(check_solve=True),
         )
         x_dft1 = admm_dft1.solve()
         np.testing.assert_allclose(x_dft1, x_lin, atol=1e-4, rtol=0)
@@ -706,7 +706,7 @@ class TestBlockCircularConvolveSolve:
             rho_list=[1.0, ρ],
             maxiter=maxiter,
             itstat_options={"display": False},
-            subproblem_solver=G0BlockCircularConvolveSolver(check_solve=True),
+            subproblem_solver=MultiBlockG0BlockCircularConvolveSolver(check_solve=True),
         )
         admm_dft2.z_list[0] = self.y  # significantly improves convergence
         x_dft2 = admm_dft2.solve()

@@ -21,7 +21,121 @@ functionals, :math:`\acute{A}` and :math:`\acute{B}` are linear operators,
 and :math:`\mb{c}` is a constant vector. (For a thorough introduction and
 overview, see :cite:`boyd-2010-distributed`.)
 
-The SCICO ADMM solver, :class:`.MultiBlockADMM`, solves problems of the form
+The :mod:`scico.optimize` sub-package provides two ADMM solver classes:
+:class:`.ADMM`, which solves :eq:`eq:admm_prob` directly for general
+:math:`\acute{A}` and :math:`\acute{B}`, and :class:`.MultiBlockADMM`,
+which solves a specialization of :eq:`eq:admm_prob` in which :math:`g`
+is separable into a sum over a set of linear-operator compositions.
+
+
+Two-Block ADMM
+^^^^^^^^^^^^^^
+
+The SCICO two-block ADMM solver, :class:`.ADMM`, solves :eq:`eq:admm_prob`
+directly, with :math:`A = \acute{A}` and :math:`B = \acute{B}` general
+instances of :class:`.LinearOperator`, and :math:`\mb{c}` a general
+constant. :math:`A` and :math:`B` both default to the identity operator
+(:math:`B` to :math:`-1` times the identity) when not specified, and
+:math:`\mb{c}` defaults to zero, recovering the simpler problem
+
+.. math::
+   \argmin_{\mb{x}, \mb{z}} \; f(\mb{x}) + g(\mb{z}) \; \text{such that}
+   \; \mb{x} = \mb{z}
+
+as a special case. The algorithm consists of the iterations
+
+.. math::
+   \begin{aligned}
+   \mb{x}^{(k+1)} &= \argmin_{\mb{x}} \; f(\mb{x}) + \frac{\rho}{2}
+   \norm{A \mb{x} + B \mb{z}^{(k)} - \mb{c} + \mb{u}^{(k)}}_2^2 \\
+   \mb{z}^{(k+1)} &= \argmin_{\mb{z}} \; g(\mb{z}) + \frac{\rho}{2}
+   \norm{\widehat{A \mb{x}}^{(k+1)} + B \mb{z} - \mb{c} +
+   \mb{u}^{(k)}}_2^2 \\
+   \mb{u}^{(k+1)} &=  \mb{u}^{(k)} + \widehat{A \mb{x}}^{(k+1)} + B
+   \mb{z}^{(k+1)} - \mb{c} \;,
+   \end{aligned}
+
+where :math:`\widehat{A \mb{x}}^{(k+1)} = \alpha A \mb{x}^{(k+1)} -
+(1 - \alpha) \left( B \mb{z}^{(k)} - \mb{c} \right)` is a relaxation of
+:math:`A \mb{x}^{(k+1)}` with relaxation parameter :math:`\alpha`
+(no relaxation for the default :math:`\alpha = 1`). Unlike
+:class:`.MultiBlockADMM`, for which the :math:`\mb{z}`-update always
+reduces to a call to :meth:`.Functional.prox` since its constraint
+operator is implicitly the identity, a general :math:`B` means neither
+the :math:`\mb{x}`- nor the :math:`\mb{z}`-update generally reduces to
+a proximal operator evaluation: both are instead solved by an
+attachable :class:`.SubproblemSolver` (see below), one instance per
+update, since each has independent choice of :math:`A`/:math:`B` and is
+otherwise the same kind of subproblem.
+
+
+Subproblem Solvers
+~~~~~~~~~~~~~~~~~~
+
+Both the :math:`\mb{x}`- and the :math:`\mb{z}`-update of :class:`.ADMM`
+are of the form
+
+.. math::
+   :label: eq:admm2_subprob
+
+   \argmin_{\mb{u}} \; h(\mb{u}) + \frac{\rho}{2}
+   \norm{D \mb{u} - \mb{v}}_2^2 \;,
+
+for some functional :math:`h` and linear operator :math:`D` (:math:`h =
+f`, :math:`D = A` for the :math:`\mb{x}`-update; :math:`h = g`,
+:math:`D = B` for the :math:`\mb{z}`-update). The available solvers for
+this problem, each usable for either update, are:
+
+* :class:`.admm.GenericSubproblemSolver`
+
+  This is the default subproblem solver whenever none of the solvers
+  below apply, as it is applicable in all cases. It is only suitable
+  for relatively small-scale problems as it makes use of
+  :func:`.solver.minimize`, which wraps :func:`scipy.optimize.minimize`.
+
+* :class:`.admm.ProxSubproblemSolver`
+
+  This subproblem solver can be used when :math:`D` is a scaled identity
+  operator (:class:`.ScaledIdentity`, which includes :class:`.Identity`
+  as the unit-scale case), in which case :eq:`eq:admm2_subprob` reduces
+  to a direct call to :meth:`.Functional.prox`. It is automatically
+  selected whenever :math:`D` is a :class:`.ScaledIdentity`, including
+  via the default choices of :math:`A` and :math:`B`.
+
+* :class:`.admm.LinearSubproblemSolver`
+
+  This subproblem solver can be used when :math:`h` takes the form
+  :math:`\norm{\mb{A} \mb{u} - \mb{y}}^2_W`. It makes use of the
+  conjugate gradient method, and is significantly more efficient than
+  :class:`.admm.GenericSubproblemSolver` when it can be used.
+
+* :class:`.admm.MatrixSubproblemSolver`
+
+  This subproblem solver can be used when :math:`h` takes the form
+  :math:`\norm{\mb{A} \mb{u} - \mb{y}}^2_W`, and :math:`A` and :math:`D`
+  are diagonal (:class:`.Diagonal`) or matrix operators
+  (:class:`.MatrixOperator`). It exploits a pre-computed matrix
+  factorization for a significantly more efficient solution than
+  conjugate gradient.
+
+* :class:`.admm.CircularConvolveSolver` and :class:`.admm.CircularConvolve3DSolver`
+
+  These subproblem solvers can be used when :math:`h` takes the form
+  :math:`\norm{\mb{A} \mb{u} - \mb{y}}^2_W` and :math:`D` is circulant
+  (i.e., diagonalized by the DFT). :math:`A` may itself be circulant, in
+  which case the subproblem is solved directly in the DFT domain, or it
+  may be block-circulant (i.e. an operator with blocks that are
+  diagonalized by the DFT), in which case it is solved via the Woodbury
+  matrix identity based approach of :cite:`wohlberg-2014-efficient`; the
+  choice between these two cases is made automatically, depending on the
+  structure of :math:`A`.
+
+
+Multi-Block ADMM
+^^^^^^^^^^^^^^^^
+
+The SCICO multi-block ADMM solver, :class:`.MultiBlockADMM`, solves
+problems of the form
 
 .. math::
    \argmin_{\mb{x}} \; f(\mb{x}) + \sum_{i=1}^N g_i(C_i \mb{x}) \;,
@@ -58,7 +172,7 @@ corresponding to a regularization term or constraint. Each of the
 
 
 Subproblem Solvers
-^^^^^^^^^^^^^^^^^^
+~~~~~~~~~~~~~~~~~~
 
 The most computational expensive component of the ADMM iterations is typically
 the :math:`\mb{x}`-update,
@@ -93,13 +207,13 @@ The available solvers for this problem are:
   (:class:`MatrixOperator`). It exploits a pre-computed matrix factorization
   for a significantly more efficient solution than conjugate gradient.
 
-* :class:`.admm.CircularConvolveSolver`
+* :class:`.admm.MultiBlockCircularConvolveSolver`
 
   This subproblem solver can be used when :math:`f` takes the form
   :math:`\norm{\mb{A} \mb{x} - \mb{y}}^2_W` and :math:`\mb{A}` and all
   the :math:`C_i` s are circulant (i.e., diagonalized by the DFT).
 
-* :class:`.admm.FBlockCircularConvolveSolver` and :class:`.admm.G0BlockCircularConvolveSolver`
+* :class:`.admm.MultiBlockFBlockCircularConvolveSolver` and :class:`.admm.MultiBlockG0BlockCircularConvolveSolver`
 
   These subproblem solvers can be used when the primary linear operator
   is block-circulant (i.e. an operator with blocks that are diagonalied

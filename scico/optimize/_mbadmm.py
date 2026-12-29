@@ -27,8 +27,8 @@ from ._mbadmmaux import (
     MultiBlockSubproblemSolver,
 )
 from ._mbadmmauxconv import (
-    FBlockCircularConvolveSolver,
-    G0BlockCircularConvolveSolver,
+    MultiBlockFBlockCircularConvolveSolver,
+    MultiBlockG0BlockCircularConvolveSolver,
 )
 
 
@@ -195,8 +195,8 @@ class MultiBlockADMM(Optimizer):
             type(self.subproblem_solver)
             in [
                 MatrixMultiBlockSubproblemSolver,
-                FBlockCircularConvolveSolver,
-                G0BlockCircularConvolveSolver,
+                MultiBlockFBlockCircularConvolveSolver,
+                MultiBlockG0BlockCircularConvolveSolver,
             ]
             and self.subproblem_solver.check_solve
         ):

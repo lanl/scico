@@ -3,12 +3,16 @@ import numpy as np
 import pytest
 
 import scico.numpy as snp
-from scico import functional, linop, loss, random
+from scico import functional, linop, loss, metric, random
+from scico.linop._circconv3d import have_jaxdecomp
 from scico.optimize import ADMM, MultiBlockADMM
 from scico.optimize.admm import (
+    CircularConvolve3DSolver,
+    CircularConvolveSolver,
     GenericSubproblemSolver,
     LinearMultiBlockSubproblemSolver,
     LinearSubproblemSolver,
+    MatrixSubproblemSolver,
     ProxSubproblemSolver,
 )
 
@@ -281,6 +285,25 @@ class TestRealWeighted:
         x = admm_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-4
 
+    def test_admm_quadratic_matrix(self):
+        maxiter = 50
+        ρ = 1e0
+        A = linop.MatrixOperator(self.Amx)
+        f = loss.SquaredL2Loss(y=self.y, A=A, W=linop.Diagonal(self.W[:, 0]), scale=self.𝛼 / 2.0)
+        g = (self.λ / 2) * functional.SquaredL2Norm()
+        admm_ = ADMM(
+            f=f,
+            g=g,
+            rho=ρ,
+            A=linop.MatrixOperator(self.Bmx),
+            maxiter=maxiter,
+            itstat_options={"display": False},
+            x0=A.adj(self.y),
+            x_subproblem_solver=MatrixSubproblemSolver(),
+        )
+        x = admm_.solve()
+        assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-5
+
 
 class TestComplex:
     def setup_method(self, method):
@@ -318,6 +341,25 @@ class TestComplex:
         )
         x = admm_.solve()
         assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-4
+
+    def test_admm_quadratic_matrix(self):
+        maxiter = 50
+        ρ = 1e0
+        A = linop.MatrixOperator(self.Amx)
+        f = loss.SquaredL2Loss(y=self.y, A=A, scale=self.𝛼 / 2.0)
+        g = (self.λ / 2) * functional.SquaredL2Norm()
+        admm_ = ADMM(
+            f=f,
+            g=g,
+            rho=ρ,
+            A=linop.MatrixOperator(self.Bmx),
+            maxiter=maxiter,
+            itstat_options={"display": False},
+            x0=A.adj(self.y),
+            x_subproblem_solver=MatrixSubproblemSolver(),
+        )
+        x = admm_.solve()
+        assert (snp.linalg.norm(self.grdA(x) - self.grdb) / snp.linalg.norm(self.grdb)) < 1e-5
 
 
 class TestMultiBlockCrossCheck:
@@ -367,3 +409,183 @@ class TestMultiBlockCrossCheck:
         x_mb = admm_mb.solve()
 
         np.testing.assert_allclose(x_new, x_mb, atol=1e-5, rtol=0)
+
+
+@pytest.mark.parametrize("extra_axis", (False, True))
+@pytest.mark.parametrize("center", (None, [-1.0, 2.5]))
+class TestCircularConvolveSolve:
+    """Cross-check the direct (non-Woodbury) dispatch path of
+    CircularConvolveSolver against LinearSubproblemSolver."""
+
+    @pytest.fixture(scope="function", autouse=True)
+    def setup_and_teardown(self, extra_axis, center):
+        np.random.seed(12345)
+        Nx = 8
+        x = snp.pad(snp.ones((Nx, Nx), dtype=np.float32), Nx)
+        Npsf = 3
+        psf = snp.ones((Npsf, Npsf), dtype=np.float32) / (Npsf**2)
+        if extra_axis:
+            x = x[np.newaxis]
+            psf = psf[np.newaxis]
+        self.Aconv = linop.CircularConvolve(
+            h=psf, input_shape=x.shape, ndims=2, input_dtype=np.float32, h_center=center
+        )
+        self.y = self.Aconv(x)
+        λ = 1e-2
+        self.f = loss.SquaredL2Loss(y=self.y, A=self.Aconv)
+        self.g = λ * functional.L1Norm()
+        self.A = linop.FiniteDifference(input_shape=x.shape, circular=True)
+        yield
+
+    def test_admm(self):
+        maxiter = 50
+        ρ = 1e-1
+        admm_lin = ADMM(
+            f=self.f,
+            g=self.g,
+            A=self.A,
+            rho=ρ,
+            maxiter=maxiter,
+            itstat_options={"display": False},
+            x0=self.Aconv.adj(self.y),
+            x_subproblem_solver=LinearSubproblemSolver(),
+        )
+        x_lin = admm_lin.solve()
+        admm_dft = ADMM(
+            f=self.f,
+            g=self.g,
+            A=self.A,
+            rho=ρ,
+            maxiter=maxiter,
+            itstat_options={"display": False},
+            x0=self.Aconv.adj(self.y),
+            x_subproblem_solver=CircularConvolveSolver(),
+        )
+        assert not admm_dft.x_subproblem_solver.woodbury
+        assert admm_dft.x_subproblem_solver.A_lhs.ndims == 2
+        x_dft = admm_dft.solve()
+        np.testing.assert_allclose(x_dft, x_lin, atol=1e-4, rtol=0)
+        assert metric.mse(x_lin, x_dft) < 1e-9
+
+
+@pytest.mark.skipif(not have_jaxdecomp, reason="jaxdecomp package not installed")
+@pytest.mark.parametrize("center", (None, [-1.0, 2.5, 0.0]))
+class TestCircularConvolve3DSolve:
+    @pytest.fixture(scope="function", autouse=True)
+    def setup_and_teardown(self, center):
+        np.random.seed(12345)
+        Nx = 8
+        x = snp.pad(snp.ones((Nx, Nx, 1), dtype=np.float32), Nx)
+        Npsf = 3
+        psf = snp.ones((Npsf, Npsf, 1), dtype=np.float32) / (Npsf**2)
+        self.Aconv = linop.CircularConvolve3D(
+            h=psf, input_shape=x.shape, input_dtype=np.float32, h_center=center
+        )
+        self.y = self.Aconv(x)
+        λ = 1e-2
+        self.f = loss.SquaredL2Loss(y=self.y, A=self.Aconv)
+        self.g = λ * functional.L1Norm()
+        self.A = linop.FiniteDifference(input_shape=x.shape, circular=True)
+        yield
+
+    def test_admm(self):
+        maxiter = 100
+        ρ = 8e-2
+        admm_lin = ADMM(
+            f=self.f,
+            g=self.g,
+            A=self.A,
+            rho=ρ,
+            maxiter=maxiter,
+            itstat_options={"display": False},
+            x0=self.Aconv.adj(self.y),
+            x_subproblem_solver=LinearSubproblemSolver(),
+        )
+        x_lin = admm_lin.solve()
+        admm_dft = ADMM(
+            f=self.f,
+            g=self.g,
+            A=self.A,
+            rho=ρ,
+            maxiter=maxiter,
+            itstat_options={"display": False},
+            x0=self.Aconv.adj(self.y),
+            x_subproblem_solver=CircularConvolve3DSolver(),
+        )
+        assert admm_dft.x_subproblem_solver.A_lhs.ndims == 3
+        x_dft = admm_dft.solve()
+        np.testing.assert_allclose(x_dft, x_lin, atol=5e-4, rtol=0)
+        assert metric.mse(x_lin, x_dft) < 1e-9
+
+
+class TestBlockCircularConvolveSolve:
+    """Cross-check the Woodbury dispatch path of CircularConvolveSolver
+    against LinearSubproblemSolver."""
+
+    def setup_method(self, method):
+        np.random.seed(12345)
+        Nx = 8
+        x = np.zeros((2, Nx, Nx), dtype=np.float32)
+        x[0, 2, 2] = 1.0
+        x[1, 3, 3] = 1.0
+        Npsf = 3
+        psf = np.zeros((2, Npsf, Npsf), dtype=np.float32)
+        psf[0, 1] = 1.0
+        psf[1, :, 1] = 1.0
+        C = linop.CircularConvolve(h=psf, input_shape=x.shape, input_dtype=np.float32, ndims=2)
+        S = linop.Sum(input_shape=x.shape, axis=0)
+        self.Ablock = S @ C
+        self.y = self.Ablock(x)
+        λ = 1e-1
+        self.f = loss.SquaredL2Loss(y=self.y, A=self.Ablock)
+        self.g = λ * functional.L1Norm()
+        self.A = linop.Identity(input_shape=x.shape)
+
+    def test_init_errors(self):
+        with pytest.raises(TypeError):
+            ADMM(
+                f=functional.L1Norm(),
+                g=self.g,
+                A=self.A,
+                rho=1.0,
+                itstat_options={"display": False},
+                x_subproblem_solver=CircularConvolveSolver(),
+            )
+        with pytest.raises(TypeError):
+            ADMM(
+                f=loss.PoissonLoss(y=self.y),
+                g=self.g,
+                A=self.A,
+                rho=1.0,
+                itstat_options={"display": False},
+                x_subproblem_solver=CircularConvolveSolver(),
+            )
+
+    def test_solve(self):
+        maxiter = 50
+        ρ = 1e1
+        admm_lin = ADMM(
+            f=self.f,
+            g=self.g,
+            A=self.A,
+            rho=ρ,
+            maxiter=maxiter,
+            itstat_options={"display": False},
+            x_subproblem_solver=LinearSubproblemSolver(),
+        )
+        x_lin = admm_lin.solve()
+
+        admm_dft = ADMM(
+            f=self.f,
+            g=self.g,
+            A=self.A,
+            rho=ρ,
+            maxiter=maxiter,
+            itstat_options={"display": False},
+            x_subproblem_solver=CircularConvolveSolver(check_solve=True),
+        )
+        assert admm_dft.x_subproblem_solver.woodbury
+        x_dft = admm_dft.solve()
+        np.testing.assert_allclose(x_dft, x_lin, atol=1e-4, rtol=0)
+        assert metric.mse(x_lin, x_dft) < 1e-9
+        assert admm_dft.x_subproblem_solver.accuracy <= 1e-6

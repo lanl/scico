@@ -39,10 +39,11 @@ from scico.numpy import Array, BlockArray
 from scico.numpy.util import is_real_dtype
 from scico.solver import ConvATADSolver
 
+from ._admmaux import squaredl2loss_lhs_rhs
 from ._mbadmmaux import LinearMultiBlockSubproblemSolver, MultiBlockSubproblemSolver
 
 
-class CircularConvolveSolver(LinearMultiBlockSubproblemSolver):
+class MultiBlockCircularConvolveSolver(LinearMultiBlockSubproblemSolver):
     r"""Solver for linear operators diagonalized in the DFT domain.
 
     Specialization of :class:`.LinearMultiBlockSubproblemSolver` for the case
@@ -69,7 +70,7 @@ class CircularConvolveSolver(LinearMultiBlockSubproblemSolver):
         conv_class: Type[CircularConvolve] = CircularConvolve,
         device: Optional[Union[Device, Sharding]] = None,
     ):
-        """Initialize a :class:`CircularConvolveSolver` object.
+        """Initialize a :class:`MultiBlockCircularConvolveSolver` object.
 
         Args:
             ndims: Number of trailing dimensions of the input and kernel
@@ -100,7 +101,7 @@ class CircularConvolveSolver(LinearMultiBlockSubproblemSolver):
         else:
             if not isinstance(f, SquaredL2Loss):
                 raise TypeError(
-                    "CircularConvolveSolver requires f to be a scico.loss.SquaredL2Loss; "
+                    "MultiBlockCircularConvolveSolver requires f to be a scico.loss.SquaredL2Loss; "
                     f"got {type(f)}."
                 )
             if not isinstance(f.A, (self.conv_class, Identity)):
@@ -117,6 +118,12 @@ class CircularConvolveSolver(LinearMultiBlockSubproblemSolver):
         MultiBlockSubproblemSolver.internal_init(self, admm)
 
         self.real_result = is_real_dtype(admm.C_list[0].input_dtype)
+
+        if isinstance(f, ZeroFunctional):
+            self._loss_rhs = None
+        else:
+            assert isinstance(f, SquaredL2Loss)
+            _, self._loss_rhs = squaredl2loss_lhs_rhs(f)
 
         # All of the C operators are assumed to be linear and shift invariant
         # but this is not checked.
@@ -154,10 +161,10 @@ class CircularConvolveSolver(LinearMultiBlockSubproblemSolver):
         return x
 
 
-class CircularConvolve3DSolver(CircularConvolveSolver):
+class MultiBlockCircularConvolve3DSolver(MultiBlockCircularConvolveSolver):
     """Solver for 3D linear operators diagonalized in the DFT domain.
 
-    This class specializes :class:`CircularConvolveSolver` for
+    This class specializes :class:`MultiBlockCircularConvolveSolver` for
     three-dimensional arrays, with the advantage of making use of
     sharding-efficient FFT operations (including via use of
     :class:`CircularConvolve3D` rather than :class:`CircularConvolve`.
@@ -167,14 +174,14 @@ class CircularConvolve3DSolver(CircularConvolveSolver):
         self,
         device: Optional[Union[Device, Sharding]] = None,
     ):
-        """Initialize a :class:`CircularConvolve3DSolver` object.
+        """Initialize a :class:`MultiBlockCircularConvolve3DSolver` object.
 
         Args:
             device: Device or sharding for new arrays.
         """
         if not have_jaxdecomp:
             raise RuntimeError(
-                "Package jaxdecomp is required for use of class CircularConvolve3DSolver."
+                "Package jaxdecomp is required for use of class MultiBlockCircularConvolve3DSolver."
             )
 
         super().__init__(ndims=3, conv_class=CircularConvolve3D, device=device)
@@ -198,7 +205,7 @@ class CircularConvolve3DSolver(CircularConvolveSolver):
         return x
 
 
-class FBlockCircularConvolveSolver(LinearMultiBlockSubproblemSolver):
+class MultiBlockFBlockCircularConvolveSolver(LinearMultiBlockSubproblemSolver):
     r"""Solver for linear operators block-diagonalized in the DFT domain.
 
     Specialization of :class:`.LinearMultiBlockSubproblemSolver` for the case where
@@ -304,7 +311,7 @@ class FBlockCircularConvolveSolver(LinearMultiBlockSubproblemSolver):
         check_solve: bool = False,
         device: Optional[Union[Device, Sharding]] = None,
     ):
-        """Initialize a :class:`FBlockCircularConvolveSolver` object.
+        """Initialize a :class:`MultiBlockFBlockCircularConvolveSolver` object.
 
         Args:
             check_solve: If ``True``, compute solver accuracy after each
@@ -319,24 +326,26 @@ class FBlockCircularConvolveSolver(LinearMultiBlockSubproblemSolver):
     def internal_init(self, admm: soa.MultiBlockADMM) -> None:
         if isinstance(admm.f, ZeroFunctional):
             raise ValueError(
-                "FBlockCircularConvolveSolver does not allow f to be a ZeroFunctional."
+                "MultiBlockFBlockCircularConvolveSolver does not allow f to be a ZeroFunctional."
             )
         else:
             if not isinstance(admm.f, SquaredL2Loss):
                 raise TypeError(
-                    "FBlockCircularConvolveSolver requires f to be a scico.loss.SquaredL2Loss; "
-                    f"got {type(admm.f)}."
+                    "MultiBlockFBlockCircularConvolveSolver requires f to be a "
+                    f"scico.loss.SquaredL2Loss; got {type(admm.f)}."
                 )
             if not isinstance(admm.f.A, ComposedLinearOperator):
                 raise TypeError(
-                    "FBlockCircularConvolveSolver requires f.A to be a composition of Sum "
-                    f"and CircularConvolve linear operators; got {type(admm.f.A)}."
+                    "MultiBlockFBlockCircularConvolveSolver requires f.A to be a composition "
+                    f"of Sum and CircularConvolve linear operators; got {type(admm.f.A)}."
                 )
 
         MultiBlockSubproblemSolver.internal_init(self, admm)
 
         assert isinstance(self.admm.f, SquaredL2Loss)
         assert isinstance(self.admm.f.A, ComposedLinearOperator)
+
+        _, self._loss_rhs = squaredl2loss_lhs_rhs(admm.f)
 
         # All of the C operators are assumed to be linear and shift invariant
         # but this is not checked.
@@ -366,7 +375,7 @@ class FBlockCircularConvolveSolver(LinearMultiBlockSubproblemSolver):
         return x
 
 
-class G0BlockCircularConvolveSolver(MultiBlockSubproblemSolver):
+class MultiBlockG0BlockCircularConvolveSolver(MultiBlockSubproblemSolver):
     r"""Solver for linear operators block-diagonalized in the DFT
     domain.
 
@@ -484,7 +493,7 @@ class G0BlockCircularConvolveSolver(MultiBlockSubproblemSolver):
         check_solve: bool = False,
         device: Optional[Union[Device, Sharding]] = None,
     ):
-        """Initialize a :class:`G0BlockCircularConvolveSolver` object.
+        """Initialize a :class:`MultiBlockG0BlockCircularConvolveSolver` object.
 
         Args:
             check_solve: If ``True``, compute solver accuracy after each
@@ -498,15 +507,17 @@ class G0BlockCircularConvolveSolver(MultiBlockSubproblemSolver):
 
     def internal_init(self, admm: soa.MultiBlockADMM) -> None:
         if not isinstance(admm.f, ZeroFunctional):
-            raise ValueError("G0BlockCircularConvolveSolver requires f to be a ZeroFunctional")
+            raise ValueError(
+                "MultiBlockG0BlockCircularConvolveSolver requires f to be a ZeroFunctional"
+            )
         if not isinstance(admm.g_list[0], SquaredL2Loss):
             raise TypeError(
-                "G0BlockCircularConvolveSolver requires g_1 to be a scico.loss.SquaredL2Loss; "
-                f"got {type(admm.g_list[0])}."
+                "MultiBlockG0BlockCircularConvolveSolver requires g_1 to be a "
+                f"scico.loss.SquaredL2Loss; got {type(admm.g_list[0])}."
             )
         if not isinstance(admm.C_list[0], ComposedLinearOperator):
             raise TypeError(
-                "G0BlockCircularConvolveSolver requires C_1 to be a composition of Sum "
+                "MultiBlockG0BlockCircularConvolveSolver requires C_1 to be a composition of Sum "
                 f"and CircularConvolve linear operators; got {type(admm.C_list[0])}."
             )
 

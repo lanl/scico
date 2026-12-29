@@ -12,7 +12,7 @@ subproblem solvers)."""
 # see https://www.python.org/dev/peps/pep-0563/
 from __future__ import annotations
 
-from typing import Any, Optional, Union
+from typing import Any, Optional, Tuple, Type, Union
 
 import jax
 from jax import Device
@@ -21,11 +21,110 @@ from jax.sharding import Sharding
 
 import scico.numpy as snp
 from scico.functional import Functional
-from scico.linop import LinearOperator, ScaledIdentity
+from scico.linop import Diagonal, LinearOperator, MatrixOperator, ScaledIdentity
 from scico.loss import SquaredL2Loss
 from scico.numpy import Array, BlockArray
+from scico.solver import MatrixATADSolver
 from scico.solver import cg as scico_cg
 from scico.solver import minimize
+
+
+def check_operator_type(
+    operator: object,
+    allowed_types: Union[Type, Tuple[Type, ...]],
+    solver_name: str,
+    attr_name: str,
+    types_desc: str,
+) -> None:
+    """Raise :class:`TypeError` unless `operator` is of an allowed type.
+
+    Shared by subproblem solvers (for both :class:`.ADMM` and
+    :class:`.MultiBlockADMM`) that require a particular linear operator
+    type, to standardize the resulting error message.
+
+    Args:
+        operator: Object to check (typically a linear operator, but not
+            type-constrained as such since one caller may pass a value
+            of a looser type pending the check performed here).
+        allowed_types: Allowed type or tuple of allowed types.
+        solver_name: Name of the solver class performing the check, for
+            the error message.
+        attr_name: Name of the attribute being checked (e.g. `"operator"`,
+            `"f.A"`, `"C[0]"`), for the error message.
+        types_desc: Description of `allowed_types`, for the error
+            message (e.g. `"a Diagonal or MatrixOperator"`).
+
+    Raises:
+        TypeError: If `operator` is not an instance of `allowed_types`.
+    """
+    if not isinstance(operator, allowed_types):
+        raise TypeError(
+            f"{solver_name} requires {attr_name} to be {types_desc}; got {type(operator)}."
+        )
+
+
+def check_squaredl2loss(
+    functional: Functional,
+    allowed_A_types: Union[Type, Tuple[Type, ...]],
+    solver_name: str,
+    attr_name: str,
+    A_types_desc: str,
+) -> None:
+    """Raise :class:`TypeError` unless `functional` is a suitable loss.
+
+    Shared by subproblem solvers (for both :class:`.ADMM` and
+    :class:`.MultiBlockADMM`) that require a functional to be a
+    :class:`.SquaredL2Loss` with a forward operator of a particular type.
+
+    Args:
+        functional: Functional to check.
+        allowed_A_types: Allowed type or tuple of allowed types for
+            `functional.A`.
+        solver_name: Name of the solver class performing the check, for
+            the error message.
+        attr_name: Name of the functional attribute being checked (e.g.
+            `"functional"`, `"f"`, `"g_1"`), for the error message.
+        A_types_desc: Description of `allowed_A_types`, for the error
+            message (e.g. `"a scico.linop.LinearOperator"`).
+
+    Raises:
+        TypeError: If `functional` is not a :class:`.SquaredL2Loss`, or
+            if `functional.A` is not an instance of `allowed_A_types`.
+    """
+    if not isinstance(functional, SquaredL2Loss):
+        raise TypeError(
+            f"{solver_name} requires {attr_name} to be a scico.loss.SquaredL2Loss; "
+            f"got {type(functional)}."
+        )
+    check_operator_type(functional.A, allowed_A_types, solver_name, f"{attr_name}.A", A_types_desc)
+
+
+def squaredl2loss_lhs_rhs(
+    functional: SquaredL2Loss,
+) -> Tuple[LinearOperator, Union[Array, BlockArray]]:
+    r"""Compute the quadratic-system contribution of a `SquaredL2Loss` term.
+
+    For `functional` :math:`= \alpha \norm{\mb{y} - A \mb{u}}_W^2`,
+    return the pair :math:`(2 \alpha A^H W A, 2 \alpha A^H W \mb{y})`,
+    i.e. the contributions made by this term to the left and (part of
+    the) right hand side of the normal equations of a quadratic ADMM
+    subproblem that includes it, as used by
+    :class:`.LinearSubproblemSolver` and
+    :class:`.LinearMultiBlockSubproblemSolver` (and their subclasses).
+
+    Args:
+        functional: A :class:`.SquaredL2Loss` instance (not checked by
+            this function; callers are expected to have already done so
+            via :func:`check_squaredl2loss`).
+
+    Returns:
+        A tuple `(hessian, rhs)` with `hessian` the (linear operator)
+        Hessian of `functional`, and `rhs` the array
+        :math:`2 \alpha A^H W \mb{y}`.
+    """
+    ATWy = functional.A.adj(functional.W.diagonal * functional.y)  # type: ignore
+    rhs = 2.0 * functional.scale * ATWy  # type: ignore
+    return functional.hessian, rhs
 
 
 class SubproblemSolver:
@@ -282,20 +381,19 @@ class LinearSubproblemSolver(SubproblemSolver):
         self.device = device
 
     def attach(self, functional: Functional, operator: LinearOperator, rho: float) -> None:
-        if not isinstance(functional, SquaredL2Loss):
-            raise TypeError(
-                "LinearSubproblemSolver requires functional to be a scico.loss.SquaredL2Loss; "
-                f"got {type(functional)}."
-            )
-        if not isinstance(functional.A, LinearOperator):
-            raise TypeError(
-                "LinearSubproblemSolver requires functional.A to be a scico.linop.LinearOperator; "
-                f"got {type(functional.A)}."
-            )
+        check_squaredl2loss(
+            functional,
+            LinearOperator,
+            "LinearSubproblemSolver",
+            "functional",
+            "a scico.linop.LinearOperator",
+        )
+        assert isinstance(functional, SquaredL2Loss)
         super().attach(functional, operator, rho)
 
         # lhs_op = A^H W A + rho * D^H D
-        self.lhs_op = functional.hessian + rho * operator.gram_op
+        hessian, self._loss_rhs = squaredl2loss_lhs_rhs(functional)
+        self.lhs_op = hessian + rho * operator.gram_op
 
     def compute_rhs(self, v: Union[Array, BlockArray]) -> Union[Array, BlockArray]:
         r"""Compute the right hand side of the linear equation to be solved.
@@ -312,10 +410,7 @@ class LinearSubproblemSolver(SubproblemSolver):
         Returns:
             Computed right hand side.
         """
-        ATWy = self.functional.A.adj(self.functional.W.diagonal * self.functional.y)  # type: ignore
-        rhs = 2.0 * self.functional.scale * ATWy  # type: ignore
-        rhs += self.rho * self.operator.adj(v)
-        return rhs
+        return self._loss_rhs + self.rho * self.operator.adj(v)
 
     def solve(
         self, v: Union[Array, BlockArray], u0: Union[Array, BlockArray]
@@ -331,6 +426,110 @@ class LinearSubproblemSolver(SubproblemSolver):
         """
         rhs = self.compute_rhs(v)
         u, self.info = self.cg(self.lhs_op, rhs, u0, **self.cg_kwargs)  # type: ignore
+        return u
+
+
+class MatrixSubproblemSolver(LinearSubproblemSolver):
+    r"""Solver for quadratic functionals involving matrix operators.
+
+    Solver for the case in which the functional :math:`h` of the
+    subproblem is a quadratic function of :math:`\mb{u}`, and both
+    :math:`A` (the forward operator of :math:`h`) and :math:`D` are
+    diagonal or matrix operators. It is a specialization of
+    :class:`.LinearSubproblemSolver`.
+
+    As for :class:`.LinearSubproblemSolver`, the update step is
+
+    ..  math::
+
+        \argmin_{\mb{u}} \; \frac{1}{2} \norm{\mb{y} - A \mb{u}}_W^2 +
+        \frac{\rho}{2} \norm{D \mb{u} - \mb{v}}_2^2 \;,
+
+    which reduces to the solution of the linear system
+
+    ..  math::
+
+        \left(A^H W A + \rho D^H D \right) \mb{u} =
+        A^H W \mb{y} + \rho D^H \mb{v} \;,
+
+    which is solved by factorization of the left hand side of the
+    equation, using :class:`.MatrixATADSolver`.
+
+    Attributes:
+        functional (:class:`.SquaredL2Loss`): Functional :math:`h` of
+            the subproblem to which this solver is attached.
+        operator (:class:`.LinearOperator`): Linear operator :math:`D`
+            of the subproblem to which this solver is attached.
+        rho (scalar): Penalty parameter :math:`\\rho` of the subproblem
+            to which this solver is attached.
+        solve_kwargs (dict): Dictionary of arguments for solver
+            :class:`.MatrixATADSolver` initialization.
+    """
+
+    def __init__(
+        self,
+        check_solve: bool = False,
+        solve_kwargs: Optional[dict[str, Any]] = None,
+        device: Optional[Union[Device, Sharding]] = None,
+    ):
+        """Initialize a :class:`MatrixSubproblemSolver` object.
+
+        Args:
+            check_solve: If ``True``, compute solver accuracy after each
+                solve.
+            solve_kwargs: Dictionary of arguments for solver
+                :class:`.MatrixATADSolver` initialization.
+            device: Device or sharding for array constructed in
+                :meth:`compute_rhs`.
+        """
+        self.check_solve = check_solve
+        default_solve_kwargs = {"cho_factor": False}
+        if solve_kwargs:
+            default_solve_kwargs.update(solve_kwargs)
+        self.solve_kwargs = default_solve_kwargs
+        self.device = device
+
+    def attach(self, functional: Functional, operator: LinearOperator, rho: float) -> None:
+        check_squaredl2loss(
+            functional,
+            (Diagonal, MatrixOperator),
+            "MatrixSubproblemSolver",
+            "functional",
+            "a Diagonal or MatrixOperator",
+        )
+        check_operator_type(
+            operator,
+            (Diagonal, MatrixOperator),
+            "MatrixSubproblemSolver",
+            "operator",
+            "a Diagonal or MatrixOperator",
+        )
+        assert isinstance(functional, SquaredL2Loss)
+
+        SubproblemSolver.attach(self, functional, operator, rho)
+
+        _, self._loss_rhs = squaredl2loss_lhs_rhs(functional)
+        A = functional.A
+        W = 2.0 * functional.scale * functional.W  # type: ignore
+        self.solver = MatrixATADSolver(A, rho * operator.gram_op, W, **self.solve_kwargs)
+
+    # This solver is backed by MatrixATADSolver, which handles arrays only, so it
+    # narrows the Union[Array, BlockArray] declared by LinearSubproblemSolver.solve.
+    def solve(self, v: Array, u0: Array) -> Array:  # type: ignore[override]
+        """Solve the subproblem to which this solver is attached.
+
+        Args:
+            v: Point in the quadratic penalty term.
+            u0: Initial value (ignored).
+
+        Returns:
+            Computed solution.
+        """
+        rhs = self.compute_rhs(v)
+        u = self.solver.solve(rhs)
+        if self.check_solve:
+            self.accuracy = self.solver.accuracy(u, rhs)
+
         return u
 
 

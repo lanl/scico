@@ -34,6 +34,8 @@ from scico.solver import MatrixATADSolver
 from scico.solver import cg as scico_cg
 from scico.solver import minimize
 
+from ._admmaux import check_operator_type, check_squaredl2loss, squaredl2loss_lhs_rhs
+
 
 class MultiBlockSubproblemSolver:
     r"""Base class for solvers for the non-separable ADMM step.
@@ -220,17 +222,16 @@ class LinearMultiBlockSubproblemSolver(MultiBlockSubproblemSolver):
         self.device = device
 
     def internal_init(self, admm: soa.MultiBlockADMM) -> None:
-        if not isinstance(admm.f, ZeroFunctional):
-            if not isinstance(admm.f, SquaredL2Loss):
-                raise TypeError(
-                    "LinearMultiBlockSubproblemSolver requires f to be a scico.loss.SquaredL2Loss "
-                    f"or scico.functional.ZeroFunctional; got {type(admm.f)}."
-                )
-            if not isinstance(admm.f.A, LinearOperator):
-                raise TypeError(
-                    "LinearMultiBlockSubproblemSolver requires f.A to be a scico.linop.LinearOperator; "
-                    f"got {type(admm.f.A)}."
-                )
+        f = admm.f
+        if not isinstance(f, ZeroFunctional):
+            check_squaredl2loss(
+                f,
+                LinearOperator,
+                "LinearMultiBlockSubproblemSolver",
+                "f",
+                "a scico.linop.LinearOperator",
+            )
+            assert isinstance(f, SquaredL2Loss)
 
         super().internal_init(
             admm
@@ -241,9 +242,12 @@ class LinearMultiBlockSubproblemSolver(MultiBlockSubproblemSolver):
         lhs_op = reduce(
             lambda a, b: a + b, [rhoi * Ci.gram_op for rhoi, Ci in zip(admm.rho_list, admm.C_list)]
         )
-        if not isinstance(admm.f, ZeroFunctional):
+        if isinstance(f, ZeroFunctional):
+            self._loss_rhs = None
+        else:
             # hessian = A.T @ W @ A; W may be identity
-            lhs_op += admm.f.hessian
+            hessian, self._loss_rhs = squaredl2loss_lhs_rhs(f)
+            lhs_op += hessian
 
         self.lhs_op = lhs_op
 
@@ -264,9 +268,8 @@ class LinearMultiBlockSubproblemSolver(MultiBlockSubproblemSolver):
         C0 = self.admm.C_list[0]
         rhs = snp.zeros(C0.input_shape, C0.input_dtype, device=self.device)
 
-        if not isinstance(self.admm.f, ZeroFunctional):
-            ATWy = self.admm.f.A.adj(self.admm.f.W.diagonal * self.admm.f.y)  # type: ignore
-            rhs += 2.0 * self.admm.f.scale * ATWy  # type: ignore
+        if self._loss_rhs is not None:
+            rhs += self._loss_rhs
 
         for rhoi, Ci, zi, ui in zip(
             self.admm.rho_list, self.admm.C_list, self.admm.z_list, self.admm.u_list
@@ -351,33 +354,36 @@ class MatrixMultiBlockSubproblemSolver(LinearMultiBlockSubproblemSolver):
         self.device = device
 
     def internal_init(self, admm: soa.MultiBlockADMM) -> None:
-        if not isinstance(admm.f, ZeroFunctional):
-            if not isinstance(admm.f, SquaredL2Loss):
-                raise TypeError(
-                    "MatrixMultiBlockSubproblemSolver requires f to be a scico.loss.SquaredL2Loss "
-                    f"or scico.functional.ZeroFunctional; got {type(admm.f)}."
-                )
-            if not isinstance(admm.f.A, (Diagonal, MatrixOperator)):
-                raise TypeError(
-                    "MatrixMultiBlockSubproblemSolver requires f.A to be a Diagonal or MatrixOperator; "
-                    f"got {type(admm.f.A)}."
-                )
+        f = admm.f
+        if not isinstance(f, ZeroFunctional):
+            check_squaredl2loss(
+                f,
+                (Diagonal, MatrixOperator),
+                "MatrixMultiBlockSubproblemSolver",
+                "f",
+                "a Diagonal or MatrixOperator",
+            )
+            assert isinstance(f, SquaredL2Loss)
         for i, Ci in enumerate(admm.C_list):
-            if not isinstance(Ci, (Diagonal, MatrixOperator)):
-                raise TypeError(
-                    "MatrixMultiBlockSubproblemSolver requires C[{i}] to be a Diagonal or MatrixOperator; "
-                    f"got {type(Ci)}."
-                )
+            check_operator_type(
+                Ci,
+                (Diagonal, MatrixOperator),
+                "MatrixMultiBlockSubproblemSolver",
+                f"C[{i}]",
+                "a Diagonal or MatrixOperator",
+            )
 
         MultiBlockSubproblemSolver.internal_init(self, admm)
 
-        if isinstance(admm.f, ZeroFunctional):
+        if isinstance(f, ZeroFunctional):
             C0 = self.admm.C_list[0]
             A = snp.zeros(C0.input_shape[0], dtype=C0.input_dtype, device=self.device)
             W = None
+            self._loss_rhs = None
         else:
-            A = admm.f.A
-            W = 2.0 * self.admm.f.scale * admm.f.W  # type: ignore
+            A = f.A
+            W = 2.0 * f.scale * f.W  # type: ignore
+            _, self._loss_rhs = squaredl2loss_lhs_rhs(f)
 
         Csum = reduce(
             lambda a, b: a + b, [rhoi * Ci.gram_op for rhoi, Ci in zip(admm.rho_list, admm.C_list)]

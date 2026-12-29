@@ -31,7 +31,7 @@ from scico.examples import create_conv_sparse_phantom
 from scico.functional import L1MinusL2Norm
 from scico.linop import CircularConvolve, Identity, Sum
 from scico.loss import SquaredL2Loss
-from scico.optimize.admm import FBlockCircularConvolveSolver, MultiBlockADMM
+from scico.optimize.admm import MultiBlockADMM, MultiBlockFBlockCircularConvolveSolver
 from scico.util import device_info
 
 """
@@ -102,7 +102,7 @@ solver = MultiBlockADMM(
     rho_list=[ρ],
     alpha=1.8,
     maxiter=maxiter,
-    subproblem_solver=FBlockCircularConvolveSolver(check_solve=True),
+    subproblem_solver=MultiBlockFBlockCircularConvolveSolver(check_solve=True),
     itstat_options={"display": True, "period": 10},
 )
 

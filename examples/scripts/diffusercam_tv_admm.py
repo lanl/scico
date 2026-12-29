@@ -50,7 +50,7 @@ from scico.data import ucb_diffusercam_data
 from scico.functional import L1Norm, L21Norm, ZeroFunctional
 from scico.linop import CircularConvolve, Crop, FiniteDifference, Identity, Sum
 from scico.loss import SquaredL2Loss
-from scico.optimize.admm import G0BlockCircularConvolveSolver, MultiBlockADMM
+from scico.optimize.admm import MultiBlockADMM, MultiBlockG0BlockCircularConvolveSolver
 from scico.util import device_info
 
 """
@@ -134,7 +134,7 @@ solver = MultiBlockADMM(
     alpha=1.4,
     maxiter=maxiter,
     nanstop=True,
-    subproblem_solver=G0BlockCircularConvolveSolver(ndims=2, check_solve=True),
+    subproblem_solver=MultiBlockG0BlockCircularConvolveSolver(ndims=2, check_solve=True),
     itstat_options={"display": True, "period": 10},
 )
 

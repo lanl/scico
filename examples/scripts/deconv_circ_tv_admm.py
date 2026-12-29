@@ -24,7 +24,7 @@ import komplot as kplt
 import scico.numpy as snp
 import scico.random
 from scico import functional, linop, loss, metric
-from scico.optimize.admm import CircularConvolveSolver, MultiBlockADMM
+from scico.optimize.admm import MultiBlockADMM, MultiBlockCircularConvolveSolver
 from scico.util import device_info
 from scico.xdesign import SiemensStar, discrete_phantom
 
@@ -70,7 +70,7 @@ solver = MultiBlockADMM(
     rho_list=[ρ],
     x0=A.adj(y),
     maxiter=maxiter,
-    subproblem_solver=CircularConvolveSolver(),
+    subproblem_solver=MultiBlockCircularConvolveSolver(),
     itstat_options={"display": True, "period": 10},
 )
 
