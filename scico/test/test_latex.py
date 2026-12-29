@@ -57,6 +57,43 @@ class TestFunctionalLeaves:
         text = latex.functional_latex(functional.BoxIndicator(lb=-1.0, ub=1.0)).to_latex()
         assert "-1" in text and r"\leq \mb{x} \leq 1" in text
 
+    def test_l1minusl2norm(self):
+        assert (
+            latex.functional_latex(functional.L1MinusL2Norm(beta=0.5)).to_latex()
+            == r"\norm{\mb{x}}_1 - 0.5 \norm{\mb{x}}_2"
+        )
+
+    def test_l1minusl2norm_elides_beta_of_one(self):
+        assert (
+            latex.functional_latex(functional.L1MinusL2Norm()).to_latex()
+            == r"\norm{\mb{x}}_1 - \norm{\mb{x}}_2"
+        )
+
+    def test_hubernorm(self):
+        assert (
+            latex.functional_latex(functional.HuberNorm(delta=2.0)).to_latex() == "H_{2}(\\mb{x})"
+        )
+
+    def test_anisotropic_tvnorm(self):
+        assert (
+            latex.functional_latex(functional.AnisotropicTVNorm()).to_latex()
+            == r"\norm{D \mb{x}}_1"
+        )
+
+    def test_isotropic_tvnorm(self):
+        assert (
+            latex.functional_latex(functional.IsotropicTVNorm()).to_latex()
+            == r"\norm{D \mb{x}}_{2,1}"
+        )
+
+    def test_set_distance(self):
+        f = functional.SetDistance(lambda x: snp.clip(x, 0, 1))
+        assert latex.functional_latex(f).to_latex() == r"\norm{\mb{x} - P_C(\mb{x})}_2"
+
+    def test_squared_set_distance(self):
+        f = functional.SquaredSetDistance(lambda x: snp.clip(x, 0, 1))
+        assert latex.functional_latex(f).to_latex() == r"0.5 \norm{\mb{x} - P_C(\mb{x})}_2^2"
+
     def test_unregistered_functional_falls_back(self):
         class CustomFunctional(functional.Functional):
             has_eval = True
@@ -113,6 +150,20 @@ class TestFunctionalComposites:
         f = functional.ComposedFunctional(functional.L1Norm(), A)
         assert latex.functional_latex(f).to_latex() == r"\norm{D \mb{x}}_1"
 
+    def test_proximal_average(self):
+        f = functional.ProximalAverage(
+            [functional.L1Norm(), functional.NonNegativeIndicator()], alpha_list=[0.3, 0.7]
+        )
+        assert latex.functional_latex(f).to_latex() == (
+            r"0.3 \norm{\mb{x}}_1 + 0.7 \iota_{\mb{x} \geq 0}(\mb{x})"
+        )
+
+    def test_proximal_average_default_equal_weights(self):
+        # Equal (default) weights for two terms are 0.5 each, not 1, so
+        # they are NOT elided -- only an exact weight of 1 is.
+        f = functional.ProximalAverage([functional.L1Norm(), functional.L2Norm()])
+        assert latex.functional_latex(f).to_latex() == r"0.5 \norm{\mb{x}}_1 + 0.5 \norm{\mb{x}}_2"
+
 
 # ----------------------------------------------------------------------
 # Loss
@@ -145,6 +196,17 @@ class TestLoss:
         obj = loss.PoissonLoss(y=self.y, scale=1.0)
         text = latex.functional_latex(obj).to_latex()
         assert "y_i" in text and r"\log" in text
+
+    def test_squaredl2squaredabsloss(self):
+        obj = loss.SquaredL2SquaredAbsLoss(y=self.y)
+        assert latex.functional_latex(obj).to_latex() == r"0.5 \norm{\mb{y} - \abs{\mb{x}}^{2}}_2^2"
+
+    def test_squaredl2squaredabsloss_with_operator(self):
+        A = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
+        obj = loss.SquaredL2SquaredAbsLoss(y=self.y, A=A)
+        assert (
+            latex.functional_latex(obj).to_latex() == r"0.5 \norm{\mb{y} - \abs{H \mb{x}}^{2}}_2^2"
+        )
 
 
 # ----------------------------------------------------------------------

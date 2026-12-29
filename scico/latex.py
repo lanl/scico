@@ -204,6 +204,14 @@ class BlockIndex(Node):
 
 
 @dataclass(frozen=True)
+class Pow(Node):
+    """A power: ``base^exponent`` (e.g. for :math:`\\abs{A \\mb{x}}^2`)."""
+
+    base: Node
+    exponent: Union[int, str]
+
+
+@dataclass(frozen=True)
 class Raw(Node):
     """An escape hatch: pre-rendered LaTeX, used for formulas (or
     fallbacks) that do not decompose usefully into the rest of the IR."""
@@ -308,6 +316,8 @@ def _render(node: Node, mode: str) -> str:  # noqa: C901
     if isinstance(node, Block):
         rows = r" \\ ".join(_render(item, mode) for item in node.items)
         return r"\begin{pmatrix} %s \end{pmatrix}" % rows
+    if isinstance(node, Pow):
+        return r"%s^{%s}" % (_render_factor(node.base, mode), node.exponent)
     if isinstance(node, BlockIndex):
         # A bare symbol subscripts directly ("x_1"); anything else is
         # parenthesized first to avoid ambiguity ("(H x)_1", not "H x_1"
@@ -412,6 +422,26 @@ FUNCTIONAL_BUILDERS: Dict[Type, FunctionalBuilder] = {
     functional.BoxIndicator: lambda f, x, ctx: Raw(
         r"\iota_{%s \leq %s \leq %s}(%s)" % (_num(f.lb), render(x), _num(f.ub), render(x))
     ),
+    functional.L1MinusL2Norm: lambda f, x, ctx: Sub(
+        Norm(x, order=1), Scale(Const(_num(f.beta)), Norm(x, order=2))
+    ),
+    # H_delta(x), the docstring's own notation; the `separable` flag only
+    # changes how it is computed, not what it means, so (like `circular`
+    # on FiniteDifference/TVNorm) it is not reflected symbolically.
+    functional.HuberNorm: lambda f, x, ctx: FuncApply(r"H_{%s}" % _num(f.delta), x),
+    # TVNorm(norm=g) is, by its own docstring, equivalent to g(D @ x);
+    # registering only the base class is enough for AnisotropicTVNorm
+    # (g=L1Norm) and IsotropicTVNorm (g=L21Norm) too, via the MRO lookup.
+    # `circular`/`axes` are likewise not reflected symbolically.
+    functional.TVNorm: lambda f, x, ctx: functional_node(f.norm, OpApply("D", x), ctx),
+    # P_C(x) ("projection onto C"), straight from SetDistance's own
+    # docstring; there is no name for the set `C` in the code (`proj` is
+    # an arbitrary callable), so this is a fixed notation rather than
+    # something derived from an attribute.
+    functional.SetDistance: lambda f, x, ctx: Norm(Sub(x, FuncApply("P_C", x)), order=2),
+    functional.SquaredSetDistance: lambda f, x, ctx: Scale(
+        Const("0.5"), Norm(Sub(x, FuncApply("P_C", x)), order=2, squared=True)
+    ),
 }
 
 #: Indicator leaf classes that, when they appear as a term in an
@@ -496,7 +526,8 @@ def functional_node(
 
     Composite functionals (:class:`.FunctionalSum`, :class:`.ScaledFunctional`,
     :class:`.ComposedFunctional`, :class:`.SeparableFunctional`,
-    :class:`.Loss`) are recognized structurally and recursed into. Leaf
+    :class:`.ProximalAverage`, :class:`.Loss`) are recognized structurally
+    and recursed into. Leaf
     classes are looked up (by MRO) in :data:`FUNCTIONAL_BUILDERS` /
     :data:`LOSS_BUILDERS`. An instance's `display_name`, if set, always
     takes priority and collapses the whole (sub-)expression to a single
@@ -535,6 +566,16 @@ def functional_node(
                 for i, fi in enumerate(f.functional_list)
             ]
         )
+    if isinstance(f, functional.ProximalAverage):
+        # A genuine N-ary weighted sum (sum_i alpha_i * f_i(x)), so this
+        # belongs here as a structural case rather than as a static leaf
+        # template, the same way FunctionalSum does.
+        terms = []
+        for fi, alpha_i in zip(f.func_list, f.alpha_list):
+            inner = functional_node(fi, x, ctx)
+            alpha_text = _num(alpha_i)
+            terms.append(inner if alpha_text == "1" else Scale(Const(alpha_text), inner))
+        return Sum(terms)
     if isinstance(f, loss.Loss):
         return _loss_node(f, x, ctx)
 
@@ -562,21 +603,30 @@ def _loss_node(obj: "loss.Loss", x: Node, ctx: RenderContext) -> Node:
     return FuncApply(r"\mathrm{%s}" % type(obj).__name__, x)
 
 
-def _squared_l2_loss(obj: Any, x: Node, ctx: RenderContext) -> Node:
-    residual = Sub(Sym("y", vector=True), operator_node(obj.A, x, ctx))
-    identity_weight = isinstance(obj.W, linop.Identity)
-    norm = Norm(residual, order=2, squared=True, subscript=None if identity_weight else "W")
-    scale_text = _num(obj.scale)
-    return norm if scale_text == "1" else Scale(Const(scale_text), norm)
-
-
-def _squared_l2_abs_loss(obj: Any, x: Node, ctx: RenderContext) -> Node:
-    Ax = MacroApply("abs", operator_node(obj.A, x, ctx))
+def _weighted_squared_l2_loss(obj: Any, x: Node, ctx: RenderContext, transform: Any) -> Node:
+    """Shared builder for the ``scale * \\norm{y - transform(A(x))}_W^2``
+    family: :class:`.SquaredL2Loss` (`transform` = identity),
+    :class:`.SquaredL2AbsLoss` (`transform` = :math:`\\abs{\\cdot}`), and
+    :class:`.SquaredL2SquaredAbsLoss` (`transform` = :math:`\\abs{\\cdot}^2`).
+    """
+    Ax = transform(operator_node(obj.A, x, ctx))
     identity_weight = isinstance(obj.W, linop.Identity)
     residual = Sub(Sym("y", vector=True), Ax)
     norm = Norm(residual, order=2, squared=True, subscript=None if identity_weight else "W")
     scale_text = _num(obj.scale)
     return norm if scale_text == "1" else Scale(Const(scale_text), norm)
+
+
+def _squared_l2_loss(obj: Any, x: Node, ctx: RenderContext) -> Node:
+    return _weighted_squared_l2_loss(obj, x, ctx, lambda node: node)
+
+
+def _squared_l2_abs_loss(obj: Any, x: Node, ctx: RenderContext) -> Node:
+    return _weighted_squared_l2_loss(obj, x, ctx, lambda node: MacroApply("abs", node))
+
+
+def _squared_l2_squared_abs_loss(obj: Any, x: Node, ctx: RenderContext) -> Node:
+    return _weighted_squared_l2_loss(obj, x, ctx, lambda node: Pow(MacroApply("abs", node), 2))
 
 
 def _poisson_loss(obj: Any, x: Node, ctx: RenderContext) -> Node:
@@ -593,6 +643,7 @@ LOSS_BUILDERS.update(
     {
         loss.SquaredL2Loss: _squared_l2_loss,
         loss.SquaredL2AbsLoss: _squared_l2_abs_loss,
+        loss.SquaredL2SquaredAbsLoss: _squared_l2_squared_abs_loss,
         loss.PoissonLoss: _poisson_loss,
     }
 )
