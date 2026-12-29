@@ -178,7 +178,9 @@ def create_cone(shape: Shape, center: Optional[List[float]] = None) -> np.ndarra
     coords = [np.arange(0, dim) for dim in shape]
     coord_mesh = np.meshgrid(*coords, sparse=True, indexing="ij")
 
-    dist_map = sum([(coord_mesh[i] - center[i]) ** 2 for i in range(len(coord_mesh))])
+    dist_map = (coord_mesh[0] - center[0]) ** 2
+    for i in range(1, len(coord_mesh)):
+        dist_map = dist_map + (coord_mesh[i] - center[i]) ** 2
     dist_map = np.sqrt(dist_map)
 
     return dist_map
