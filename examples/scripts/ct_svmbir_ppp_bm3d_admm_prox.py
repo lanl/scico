@@ -36,10 +36,18 @@ example:
 1. Using `SVMBIRSquaredL2Loss` together with the BM3D pseudo-functional
    and a separate
    [functional.NonNegativeIndicator](../_autosummary/scico.functional.rst#scico.functional.NonNegativeIndicator),
-   and
+   solved via
+   [optimize.MultiBlockADMM](../_autosummary/scico.optimize.rst#scico.optimize.MultiBlockADMM)
+   since there are three functionals (the loss and the two priors)
+   sharing the same reconstruction variable, and
 2. Using `SVMBIRExtendedLoss`, which builds the non-negativity
    constraint into its own prox, together with the BM3D
-   pseudo-functional.
+   pseudo-functional. Since this leaves only two functionals, each
+   accessed via its own prox, this is instead solved via the simpler
+   two-functional
+   [optimize.ADMM](../_autosummary/scico.optimize.rst#scico.optimize.ADMM),
+   with the loss playing the role of `f` and the BM3D pseudo-functional
+   the role of `g`.
 """
 
 import numpy as np
@@ -57,7 +65,8 @@ from scico.linop.xray.svmbir import (
     SVMBIRSquaredL2Loss,
     XRayTransform,
 )
-from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
+from scico.optimize import ADMM, MultiBlockADMM
+from scico.optimize.admm import LinearMultiBlockSubproblemSolver
 from scico.util import device_info
 from scico.xdesign import Foam, discrete_phantom
 
@@ -165,14 +174,12 @@ f_extloss = SVMBIRExtendedLoss(
     prox_kwargs={"maxiter": 5, "ctol": 0.0},
 )
 
-solver_extloss = MultiBlockADMM(
-    f=ZeroFunctional(),
-    g_list=[f_extloss, g0],
-    C_list=[Identity(x_mrf.shape), Identity(x_mrf.shape)],
-    rho_list=[ρ, ρ],
+solver_extloss = ADMM(
+    f=f_extloss,
+    g=g0,
+    rho=ρ,
     x0=x0,
     maxiter=20,
-    subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 100}),
     itstat_options={"display": True, "period": 5},
 )
 

@@ -35,6 +35,8 @@ Computed Tomography
       TV-Regularized Sparse-View CT Reconstruction (Multiple Projectors)
    `ct_astra_weighted_tv_admm.py <ct_astra_weighted_tv_admm.py>`_
       TV-Regularized Low-Dose CT Reconstruction
+   `ct_tv_consensus_admm.py <ct_tv_consensus_admm.py>`_
+      TV-Regularized Sparse-View CT Reconstruction via Consensus ADMM
    `ct_svmbir_tv_multi.py <ct_svmbir_tv_multi.py>`_
       TV-Regularized CT Reconstruction (Multiple Algorithms)
    `ct_svmbir_ppp_bm3d_admm_cg.py <ct_svmbir_ppp_bm3d_admm_cg.py>`_
@@ -93,9 +95,9 @@ Denoising
    `denoise_ptv_pdhg.py <denoise_ptv_pdhg.py>`_
       Polar Total Variation Denoising (PDHG)
    `denoise_tv_admm.py <denoise_tv_admm.py>`_
-      Total Variation Denoising (ADMM)
+      Total Variation Denoising
    `denoise_tv_apgm.py <denoise_tv_apgm.py>`_
-      Total Variation Denoising with Constraint (APGM)
+      Total Variation Denoising with Constraint
    `denoise_tv_multi.py <denoise_tv_multi.py>`_
       Comparison of Optimization Algorithms for Total Variation Denoising
    `denoise_approx_tv_multi.py <denoise_approx_tv_multi.py>`_
@@ -116,13 +118,13 @@ Sparse Coding
    `sparsecode_nn_apgm.py <sparsecode_nn_apgm.py>`_
       Non-Negative Basis Pursuit DeNoising (APGM)
    `sparsecode_conv_admm.py <sparsecode_conv_admm.py>`_
-      Convolutional Sparse Coding (ADMM)
+      Convolutional Sparse Coding
    `sparsecode_conv_md_admm.py <sparsecode_conv_md_admm.py>`_
-      Convolutional Sparse Coding with Mask Decoupling (ADMM)
+      Convolutional Sparse Coding with Mask Decoupling
    `sparsecode_apgm.py <sparsecode_apgm.py>`_
-      Basis Pursuit DeNoising (APGM)
+      Basis Pursuit DeNoising
    `sparsecode_poisson_apgm.py <sparsecode_poisson_apgm.py>`_
-      Non-negative Poisson Loss Reconstruction (APGM)
+      Non-negative Poisson Loss Reconstruction
 
 
 Miscellaneous
@@ -136,6 +138,8 @@ Miscellaneous
       TV-Regularized 3D DiffuserCam Reconstruction
    `video_rpca_admm.py <video_rpca_admm.py>`_
       Video Decomposition via Robust PCA
+   `video_rpca_admm_separable.py <video_rpca_admm_separable.py>`_
+      Video Decomposition via Robust PCA (Two-Block ADMM)
    `ct_datagen_foam2.py <ct_datagen_foam2.py>`_
       CT Data Generation for NN Training
    `deconv_datagen_bsds.py <deconv_datagen_bsds.py>`_
@@ -199,6 +203,8 @@ Total Variation
       TV-Regularized Computed Laminography Reconstruction
    `ct_astra_weighted_tv_admm.py <ct_astra_weighted_tv_admm.py>`_
       TV-Regularized Low-Dose CT Reconstruction
+   `ct_tv_consensus_admm.py <ct_tv_consensus_admm.py>`_
+      TV-Regularized Sparse-View CT Reconstruction via Consensus ADMM
    `ct_svmbir_tv_multi.py <ct_svmbir_tv_multi.py>`_
       TV-Regularized CT Reconstruction (Multiple Algorithms)
    `deconv_circ_tv_admm.py <deconv_circ_tv_admm.py>`_
@@ -220,9 +226,9 @@ Total Variation
    `denoise_ptv_pdhg.py <denoise_ptv_pdhg.py>`_
       Polar Total Variation Denoising (PDHG)
    `denoise_tv_admm.py <denoise_tv_admm.py>`_
-      Total Variation Denoising (ADMM)
+      Total Variation Denoising
    `denoise_tv_apgm.py <denoise_tv_apgm.py>`_
-      Total Variation Denoising with Constraint (APGM)
+      Total Variation Denoising with Constraint
    `denoise_tv_multi.py <denoise_tv_multi.py>`_
       Comparison of Optimization Algorithms for Total Variation Denoising
    `denoise_approx_tv_multi.py <denoise_approx_tv_multi.py>`_
@@ -246,15 +252,17 @@ Sparsity
    `sparsecode_nn_apgm.py <sparsecode_nn_apgm.py>`_
       Non-Negative Basis Pursuit DeNoising (APGM)
    `sparsecode_conv_admm.py <sparsecode_conv_admm.py>`_
-      Convolutional Sparse Coding (ADMM)
+      Convolutional Sparse Coding
    `sparsecode_conv_md_admm.py <sparsecode_conv_md_admm.py>`_
-      Convolutional Sparse Coding with Mask Decoupling (ADMM)
+      Convolutional Sparse Coding with Mask Decoupling
    `sparsecode_apgm.py <sparsecode_apgm.py>`_
-      Basis Pursuit DeNoising (APGM)
+      Basis Pursuit DeNoising
    `sparsecode_poisson_apgm.py <sparsecode_poisson_apgm.py>`_
-      Non-negative Poisson Loss Reconstruction (APGM)
+      Non-negative Poisson Loss Reconstruction
    `video_rpca_admm.py <video_rpca_admm.py>`_
       Video Decomposition via Robust PCA
+   `video_rpca_admm_separable.py <video_rpca_admm_separable.py>`_
+      Video Decomposition via Robust PCA (Two-Block ADMM)
 
 
 Machine Learning
@@ -306,6 +314,8 @@ ADMM
       TV-Regularized Low-Dose CT Reconstruction
    `ct_multi_tv_admm.py <ct_multi_tv_admm.py>`_
       TV-Regularized Sparse-View CT Reconstruction (Multiple Projectors)
+   `ct_tv_consensus_admm.py <ct_tv_consensus_admm.py>`_
+      TV-Regularized Sparse-View CT Reconstruction via Consensus ADMM
    `ct_svmbir_tv_multi.py <ct_svmbir_tv_multi.py>`_
       TV-Regularized CT Reconstruction (Multiple Algorithms)
    `ct_svmbir_ppp_bm3d_admm_cg.py <ct_svmbir_ppp_bm3d_admm_cg.py>`_
@@ -335,9 +345,9 @@ ADMM
    `sparsecode_nn_admm.py <sparsecode_nn_admm.py>`_
       Non-Negative Basis Pursuit DeNoising (ADMM)
    `sparsecode_conv_admm.py <sparsecode_conv_admm.py>`_
-      Convolutional Sparse Coding (ADMM)
+      Convolutional Sparse Coding
    `sparsecode_conv_md_admm.py <sparsecode_conv_md_admm.py>`_
-      Convolutional Sparse Coding with Mask Decoupling (ADMM)
+      Convolutional Sparse Coding with Mask Decoupling
    `demosaic_ppp_bm3d_admm.py <demosaic_ppp_bm3d_admm.py>`_
       PPP (with BM3D) Image Demosaicing
    `superres_ppp_dncnn_admm.py <superres_ppp_dncnn_admm.py>`_
@@ -345,13 +355,15 @@ ADMM
    `denoise_l1tv_admm.py <denoise_l1tv_admm.py>`_
       ℓ1 Total Variation Denoising
    `denoise_tv_admm.py <denoise_tv_admm.py>`_
-      Total Variation Denoising (ADMM)
+      Total Variation Denoising
    `denoise_tv_multi.py <denoise_tv_multi.py>`_
       Comparison of Optimization Algorithms for Total Variation Denoising
    `denoise_approx_tv_multi.py <denoise_approx_tv_multi.py>`_
       Denoising with Approximate Total Variation Proximal Operator
    `video_rpca_admm.py <video_rpca_admm.py>`_
       Video Decomposition via Robust PCA
+   `video_rpca_admm_separable.py <video_rpca_admm_separable.py>`_
+      Video Decomposition via Robust PCA (Two-Block ADMM)
 
 
 Linearized ADMM
@@ -385,6 +397,13 @@ Non-linear Proximal ADMM
        Complex Total Variation Denoising with NLPADMM Solver
 
 
+Consensus ADMM
+^^^^^^^^^^^^^^
+
+    `ct_tv_consensus_admm.py <ct_tv_consensus_admm.py>`_
+       TV-Regularized Sparse-View CT Reconstruction via Consensus ADMM
+
+
 PDHG
 ^^^^
 
@@ -408,13 +427,13 @@ PGM
    `deconv_ppp_bm3d_apgm.py <deconv_ppp_bm3d_apgm.py>`_
       PPP (with BM3D) Image Deconvolution (APGM Solver)
    `sparsecode_apgm.py <sparsecode_apgm.py>`_
-      Basis Pursuit DeNoising (APGM)
+      Basis Pursuit DeNoising
    `sparsecode_nn_apgm.py <sparsecode_nn_apgm.py>`_
       Non-Negative Basis Pursuit DeNoising (APGM)
    `sparsecode_poisson_apgm.py <sparsecode_poisson_apgm.py>`_
-      Non-negative Poisson Loss Reconstruction (APGM)
+      Non-negative Poisson Loss Reconstruction
    `denoise_tv_apgm.py <denoise_tv_apgm.py>`_
-      Total Variation Denoising with Constraint (APGM)
+      Total Variation Denoising with Constraint
    `denoise_approx_tv_multi.py <denoise_approx_tv_multi.py>`_
       Denoising with Approximate Total Variation Proximal Operator
 

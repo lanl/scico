@@ -19,6 +19,18 @@ where $\mathbf{x}_0$ and $\mathbf{x}_1$ are respectively low-rank and
 sparse components, $\| \cdot \|_*$ denotes the nuclear norm, and
 $\| \cdot \|_1$ denotes the $\ell_1$ norm.
 
+This problem could also be solved via the simpler two-block
+[optimize.ADMM](../_autosummary/scico.optimize.rst#scico.optimize.ADMM)
+class instead of
+[optimize.MultiBlockADMM](../_autosummary/scico.optimize.rst#scico.optimize.MultiBlockADMM),
+as demonstrated in the companion
+[example script](video_rpca_admm_separable.rst). The multi-block
+approach used in this script is nonetheless a useful illustration of
+the way in which a single array can be split into multiple blocks, each
+regularized independently, via
+[linop.Slice](../_autosummary/scico.linop.rst#scico.linop.Slice)
+operators.
+
 Note: while video foreground/background separation is not an example of
 the scientific and computational imaging problems that are the focus of
 SCICO, it provides a convenient demonstration of Robust PCA, which does

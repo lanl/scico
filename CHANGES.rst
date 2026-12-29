@@ -23,6 +23,11 @@ Version 0.0.8   (unreleased)
   ``optimize.admm.GenericConsensusSubproblemSolver``,
   ``optimize.admm.ProxConsensusSubproblemSolver``, and
   ``optimize.admm.LinearConsensusSubproblemSolver`` subproblem solvers.
+• New example script ``ct_tv_consensus_admm.py`` demonstrating
+  distributed sparse-view CT reconstruction via ``optimize.ConsensusADMM``.
+• New example script ``video_rpca_admm_separable.py``, a companion to
+  ``video_rpca_admm.py`` solving the same Robust PCA problem via the new
+  two-block ``optimize.ADMM`` class and ``functional.SeparableFunctional``.
 • Fix example script ``deconv_microscopy_tv_admm_shard.py``, which could
   hang or crash with an out-of-memory error on GPUs with limited memory,
   by automatically disabling memory preallocation by JAX's default
