@@ -361,7 +361,10 @@ def _is_negative(latex: str) -> bool:
 
 
 def _render_problem(p: "Problem", mode: str) -> str:
-    var_text = _render(p.var, mode)
+    if isinstance(p.var, Node):
+        var_text = _render(p.var, mode)
+    else:
+        var_text = ", ".join(_render(v, mode) for v in p.var)
     obj_text = _render(p.objective, mode)
     text = r"\argmin_{%s} \; %s" % (var_text, obj_text)
     if p.constraints:
@@ -500,6 +503,20 @@ OPERATOR_BUILDERS[_xray.XRayTransform3D] = lambda A, x, ctx: OpApply("P", x)
 OPERATOR_BUILDERS[_abel.AbelTransform] = lambda A, x, ctx: OpApply("P", x)
 OPERATOR_BUILDERS[_optics.Propagator] = lambda A, x, ctx: OpApply("U", x)
 OPERATOR_BUILDERS[_optics.FraunhoferPropagator] = lambda A, x, ctx: OpApply("U", x)
+
+# scico.linop.xray.svmbir wraps the optional `svmbir` package (not a
+# hard scico dependency, unlike pyabel above) and raises ImportError at
+# import time if it is not installed, so this registration is best
+# -effort: skipped, rather than failing `import scico.latex`, when
+# svmbir is unavailable. The corresponding Loss classes are registered
+# alongside the other loss builders, below.
+try:
+    import scico.linop.xray.svmbir as _svmbir_xray
+except ImportError:  # pragma: no cover - exercised only without svmbir installed
+    _svmbir_xray = None  # type: ignore[assignment]
+
+if _svmbir_xray is not None:
+    OPERATOR_BUILDERS[_svmbir_xray.XRayTransform] = lambda A, x, ctx: OpApply("P", x)
 
 
 # ----------------------------------------------------------------------
@@ -649,6 +666,26 @@ LOSS_BUILDERS.update(
 )
 
 
+def _svmbir_extended_loss(obj: Any, x: Node, ctx: RenderContext) -> Node:
+    """Builder for :class:`.SVMBIRExtendedLoss` (and, via MRO,
+    :class:`.SVMBIRSquaredL2Loss`, which always has `positivity=False`):
+    the same weighted-squared-L2 formula as :class:`.SquaredL2Loss`, with
+    an added non-negativity constraint folded in as a summed indicator
+    term when `positivity` is set (unlike most of this module's other
+    "computation detail" flags, `positivity` changes what the functional
+    actually means -- it is infinite outside the non-negative orthant --
+    so it must be reflected symbolically, not elided)."""
+    quad = _weighted_squared_l2_loss(obj, x, ctx, lambda node: node)
+    if getattr(obj, "positivity", False):
+        indicator = Raw(r"\iota_{%s \geq 0}(%s)" % (render(x), render(x)))
+        return Sum([quad, indicator])
+    return quad
+
+
+if _svmbir_xray is not None:
+    LOSS_BUILDERS[_svmbir_xray.SVMBIRExtendedLoss] = _svmbir_extended_loss
+
+
 def operator_node(A: "operator.Operator", x: Node, ctx: Optional[RenderContext] = None) -> Node:
     """Build the semantic node for operator `A` applied to (the
     already-built node for) `x`.
@@ -762,13 +799,18 @@ class Problem(Node):
     ``argmin`` over `var` of `objective`, optionally subject to
     `constraints`.
 
+    `var` is usually a single :class:`Node` (the problem's one variable),
+    but may be a sequence of :class:`Node`\\ s for problems with more than
+    one block variable (e.g. :class:`.ProximalADMM`'s :math:`\\mb{x}` and
+    :math:`\\mb{z}`), rendered as a comma-separated ``argmin`` subscript.
+
     Returned by :func:`problem`; also usable as an ordinary :class:`Node`
     (e.g. nested in a larger description), but it is the main public
     entry point, so it also carries the display conveniences of
     :class:`LatexExpr`.
     """
 
-    var: Node
+    var: Union[Node, Sequence[Node]]
     objective: Node
     constraints: List[Node] = field(default_factory=list)
 

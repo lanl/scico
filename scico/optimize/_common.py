@@ -150,10 +150,11 @@ class Optimizer:
 
         Not implemented by the base class; overridden by subclasses that
         have a well-defined general problem form (currently
-        :class:`.ADMM`, :class:`.PGM`, and :class:`.PDHG`). This method
-        is the integration point used by :func:`scico.latex.problem`;
-        most users should call that function rather than this method
-        directly.
+        :class:`.ADMM`, :class:`.PGM`, :class:`.PDHG`,
+        :class:`.LinearizedADMM`, :class:`.ProximalADMM`, and
+        :class:`.NonLinearPADMM`). This method is the integration point
+        used by :func:`scico.latex.problem`; most users should call that
+        function rather than this method directly.
 
         Returns:
             A :class:`scico.latex.Problem` describing this instance's

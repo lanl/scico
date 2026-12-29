@@ -13,7 +13,10 @@ import pytest
 
 import scico.numpy as snp
 from scico import functional, latex, linop, loss
+from scico.function import Function
 from scico.optimize import PDHG, PGM, LinearizedADMM
+from scico.optimize._common import Optimizer
+from scico.optimize._padmm import NonLinearPADMM, ProximalADMM
 from scico.optimize.admm import ADMM
 
 # ----------------------------------------------------------------------
@@ -378,8 +381,106 @@ class TestOptimizerProblems:
             r"\text{subject to} \;\; \mb{x} \geq 0"
         )
 
-    def test_unsupported_optimizer_raises(self):
-        C = linop.Identity(self.y.shape)
+    def test_linearized_admm(self):
+        # LinearizedADMM docstring: argmin_x f(x) + g(Cx), same form as PDHG.
+        C = linop.FiniteDifference(input_shape=(8,), circular=True)
         solver = LinearizedADMM(f=self.f, g=self.g, C=C, mu=1e-2, nu=1e-2, x0=self.y)
+        text = latex.problem(solver).to_latex()
+        assert text == (r"\argmin_{\mb{x}} \; 0.5 \norm{\mb{y} - \mb{x}}_2^2 + \norm{D \mb{x}}_1")
+
+    def test_proximal_admm(self):
+        # ProximalADMM docstring: argmin_x,z f(x) + g(z) s.t. Ax + Bz = c.
+        # B defaults to -I, c defaults to 0.
+        A = linop.Identity(self.y.shape)
+        solver = ProximalADMM(f=self.f, g=self.g, A=A, rho=1.0, mu=1e-2, nu=1e-2, x0=self.y)
+        text = latex.problem(solver).to_latex()
+        assert text == (
+            r"\argmin_{\mb{x}, \mb{z}} \; 0.5 \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{z}}_1 "
+            r"\;\; \text{subject to} \;\; \mb{x} - \mb{z} = 0"
+        )
+
+    def test_proximal_admm_explicit_b_and_c(self):
+        A = linop.Identity(self.y.shape)
+        B = linop.ScaledIdentity(2.0, input_shape=self.y.shape)
+        c = 3.5
+        solver = ProximalADMM(
+            f=self.f, g=self.g, A=A, B=B, c=c, rho=1.0, mu=1e-2, nu=1e-2, x0=self.y, z0=self.y
+        )
+        text = latex.problem(solver).to_latex()
+        assert text == (
+            r"\argmin_{\mb{x}, \mb{z}} \; 0.5 \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{z}}_1 "
+            r"\;\; \text{subject to} \;\; \mb{x} + 2 \mb{z} = 3.5"
+        )
+
+    def test_proximal_admm_array_c_falls_back_to_symbol(self):
+        A = linop.Identity(self.y.shape)
+        c = snp.ones(8)
+        solver = ProximalADMM(f=self.f, g=self.g, A=A, c=c, rho=1.0, mu=1e-2, nu=1e-2, x0=self.y)
+        text = latex.problem(solver).to_latex()
+        assert text == (
+            r"\argmin_{\mb{x}, \mb{z}} \; 0.5 \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{z}}_1 "
+            r"\;\; \text{subject to} \;\; \mb{x} - \mb{z} = \mb{c}"
+        )
+
+    def test_nonlinear_padmm(self):
+        # NonLinearPADMM docstring: argmin_x,z f(x) + g(z) s.t. H(x, z) = 0.
+        H = Function(
+            input_shapes=(self.y.shape, self.y.shape),
+            output_shape=self.y.shape,
+            eval_fn=lambda x, z: x - z,
+        )
+        solver = NonLinearPADMM(
+            f=self.f, g=self.g, H=H, rho=1.0, mu=1e-2, nu=1e-2, x0=self.y, z0=self.y
+        )
+        text = latex.problem(solver).to_latex()
+        assert text == (
+            r"\argmin_{\mb{x}, \mb{z}} \; 0.5 \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{z}}_1 "
+            r"\;\; \text{subject to} \;\; H(\mb{x}, \mb{z}) = 0"
+        )
+
+    def test_unsupported_optimizer_raises(self):
+        solver = Optimizer()
         with pytest.raises(NotImplementedError):
             latex.problem(solver)
+
+
+# ----------------------------------------------------------------------
+# SVMBIR leaves: svmbir is an optional dependency (unlike pyabel), so
+# scico.linop.xray.svmbir may not be importable; these tests are skipped
+# in that case, matching scico.latex's own defensive import.
+# ----------------------------------------------------------------------
+
+svmbir = pytest.importorskip("svmbir")
+from scico.linop.xray.svmbir import (  # noqa: E402
+    SVMBIRExtendedLoss,
+    SVMBIRSquaredL2Loss,
+    XRayTransform,
+)
+
+
+class TestSVMBIR:
+    def setup_method(self):
+        self.input_shape = (8, 8)
+        self.angles = snp.linspace(0, snp.pi, 4, dtype=snp.float32)
+        self.A = XRayTransform(self.input_shape, self.angles, 8)
+        self.y = snp.zeros(self.A.output_shape, dtype=snp.float32)
+
+    def test_xray_transform(self):
+        assert latex.operator_latex(self.A).to_latex() == r"P \mb{x}"
+
+    def test_svmbir_extended_loss(self):
+        f = SVMBIRExtendedLoss(y=self.y, A=self.A, positivity=False)
+        text = latex.functional_latex(f).to_latex()
+        assert text == r"0.5 \norm{\mb{y} - P \mb{x}}_2^2"
+
+    def test_svmbir_extended_loss_positivity(self):
+        f = SVMBIRExtendedLoss(y=self.y, A=self.A, positivity=True)
+        text = latex.functional_latex(f).to_latex()
+        assert text == r"0.5 \norm{\mb{y} - P \mb{x}}_2^2 + \iota_{\mb{x} \geq 0}(\mb{x})"
+
+    def test_svmbir_squared_l2_loss(self):
+        # SVMBIRSquaredL2Loss always forces positivity=False, so it renders
+        # identically to the plain weighted-squared-L2 formula.
+        f = SVMBIRSquaredL2Loss(y=self.y, A=self.A)
+        text = latex.functional_latex(f).to_latex()
+        assert text == r"0.5 \norm{\mb{y} - P \mb{x}}_2^2"

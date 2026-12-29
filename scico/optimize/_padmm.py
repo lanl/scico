@@ -30,6 +30,25 @@ from ._common import Optimizer
 # mypy: disable-error-code=override
 
 
+def _const_latex(c: Union[float, Array, BlockArray]) -> str:
+    """Render the constant :math:`\\mb{c}` of :class:`ProximalADMM`'s
+    linear constraint :math:`A \\mb{x} + B \\mb{z} = \\mb{c}` compactly:
+    a bare "0" for the default/all-zero case, a plain number for a
+    scalar, and a generic `\\mb{c}` placeholder for a non-trivial array
+    constant, whose literal values would not be informative in a
+    symbolic description."""
+    from scico import latex
+
+    if isinstance(c, (int, float)):
+        return latex._num(c)
+    try:
+        if bool(snp.all(c == 0)):
+            return "0"
+    except Exception:  # pragma: no cover - defensive; c is always array-like or a float
+        pass
+    return r"\mb{c}"
+
+
 class ProximalADMMBase(Optimizer):
     r"""Base class for proximal ADMM solvers.
 
@@ -299,6 +318,28 @@ class ProximalADMM(ProximalADMMBase):
             **kwargs,
         )
 
+    def _latex_problem(self) -> Any:
+        r"""Build a semantic (:mod:`scico.latex`) description of
+        :math:`\argmin_{\mb{x}, \mb{z}} \; f(\mb{x}) + g(\mb{z})` such
+        that :math:`A \mb{x} + B \mb{z} = \mb{c}`, using this instance's
+        actual `f`, `g`, `A`, `B`, and `c`. See :func:`scico.latex.problem`.
+        """
+        from scico import latex
+
+        ctx = latex.RenderContext()
+        x = latex.Sym("x", vector=True)
+        z = latex.Sym("z", vector=True)
+        objective = latex.Sum(
+            [latex.functional_node(self.f, x, ctx), latex.functional_node(self.g, z, ctx)]
+        )
+        ax = latex.operator_node(self.A, x, ctx)
+        bz = latex.operator_node(self.B, z, ctx)
+        lhs = latex.render(latex.Sum([ax, bz]))
+        constraint_latex = r"%s = %s" % (lhs, _const_latex(self.c))
+        return latex.Problem(
+            var=[x, z], objective=objective, constraints=[latex.Constraint(constraint_latex)]
+        )
+
     def norm_primal_residual(
         self,
         x: Optional[Union[Array, BlockArray]] = None,
@@ -520,6 +561,31 @@ class NonLinearPADMM(ProximalADMMBase):
             u0=u0,
             fast_dual_residual=fast_dual_residual,
             **kwargs,
+        )
+
+    def _latex_problem(self) -> Any:
+        r"""Build a semantic (:mod:`scico.latex`) description of
+        :math:`\argmin_{\mb{x}, \mb{z}} \; f(\mb{x}) + g(\mb{z})` such
+        that :math:`H(\mb{x}, \mb{z}) = 0`, using this instance's actual
+        `f`, `g`, and `H`. `H` has no entry in scico.latex's leaf
+        registry (unlike :class:`.Functional`/:class:`.LinearOperator`
+        leaves, an arbitrary :class:`.Function` has no natural default
+        symbol beyond its own attribute name), so it renders via its
+        `display_name` if set, else the same "H" used by this class's
+        own docstring. See :func:`scico.latex.problem`.
+        """
+        from scico import latex
+
+        ctx = latex.RenderContext()
+        x = latex.Sym("x", vector=True)
+        z = latex.Sym("z", vector=True)
+        objective = latex.Sum(
+            [latex.functional_node(self.f, x, ctx), latex.functional_node(self.g, z, ctx)]
+        )
+        h_name = latex._display_name(self.H) or "H"
+        constraint_latex = r"%s(%s, %s) = 0" % (h_name, latex.render(x), latex.render(z))
+        return latex.Problem(
+            var=[x, z], objective=objective, constraints=[latex.Constraint(constraint_latex)]
         )
 
     def norm_primal_residual(
