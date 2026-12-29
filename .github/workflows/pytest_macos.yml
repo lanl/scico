@@ -25,11 +25,7 @@ jobs:
 
   test:
     runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [1, 2, 3, 4, 5]
-    name: pytest split ${{ matrix.group }} (macos)
+    name: pytest (macos)
     defaults:
       run:
         shell: bash -l {0}
@@ -77,7 +73,6 @@ jobs:
         run: |
           conda install -c conda-forge pytest pytest-cov
           python -m pip install --upgrade pip
-          pip install pytest-split
           pip install -r requirements.txt
           pip install -r dev_requirements.txt
           pip install "bm3d>=4.0.0"
@@ -93,9 +88,7 @@ jobs:
       # Install package to be tested
       - name: Install package to be tested
         run: pip install -e .
-      # Run unit tests
+      # Run unit tests. No split: this is a rarely-used manual fallback
+      # (see the 'on:' comment above), not a job that needs to run fast.
       - name: Run main unit tests
-        run: |
-          DURATIONS_FILE=$(mktemp)
-          bzcat data/pytest/durations_macos.bz2 > $DURATIONS_FILE
-          pytest -x --level=1 --durations-path=$DURATIONS_FILE --splits=5 --group=${{ matrix.group }} --pyargs scico
+        run: pytest -x --level=1 --pyargs scico
