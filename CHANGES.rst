@@ -16,6 +16,13 @@ Version 0.0.8   (unreleased)
 • Add ``optimize.admm.MatrixSubproblemSolver`` and
   ``optimize.admm.CircularConvolveSolver``/``optimize.admm.CircularConvolve3DSolver``
   subproblem solvers for ``optimize.ADMM``.
+• New class ``optimize.ConsensusADMM``, solving the general-form
+  (regularized) consensus problem
+  ``argmin_{x_1,...,x_N,z} sum_i f_i(x_i) + g(z)`` subject to
+  ``x_i = B_i z``, with
+  ``optimize.admm.GenericConsensusSubproblemSolver``,
+  ``optimize.admm.ProxConsensusSubproblemSolver``, and
+  ``optimize.admm.LinearConsensusSubproblemSolver`` subproblem solvers.
 • Fix example script ``deconv_microscopy_tv_admm_shard.py``, which could
   hang or crash with an out-of-memory error on GPUs with limited memory,
   by automatically disabling memory preallocation by JAX's default

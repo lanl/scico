@@ -10,7 +10,7 @@
 import sys
 
 # isort: off
-from .admm import ADMM, MultiBlockADMM
+from .admm import ADMM, MultiBlockADMM, ConsensusADMM
 from ._common import Optimizer
 from ._ladmm import LinearizedADMM
 from .pgm import PGM, AcceleratedPGM
@@ -20,6 +20,7 @@ from ._padmm import ProximalADMM, NonLinearPADMM, ProximalADMMBase
 __all__ = [
     "ADMM",
     "MultiBlockADMM",
+    "ConsensusADMM",
     "LinearizedADMM",
     "ProximalADMM",
     "ProximalADMMBase",
