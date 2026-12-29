@@ -520,9 +520,9 @@ class FraunhoferPropagator(LinearOperator):
         self.dx: Tuple[float, ...] = dx
 
         #: Destination plane sampling interval
-        self.dx_D: Tuple[float, ...] = tuple(np.abs(2 * np.pi * z / (k0 * l)).item() for l in L)
+        self.dx_D: Tuple[float, ...] = tuple(float(np.abs(2 * np.pi * z / (k0 * l))) for l in L)
         #: Destination plane side length
-        self.L_D: Tuple[float, ...] = tuple(np.abs(2 * np.pi * z / (k0 * d)).item() for d in dx)
+        self.L_D: Tuple[float, ...] = tuple(float(np.abs(2 * np.pi * z / (k0 * d))) for d in dx)
         x_D = tuple(np.r_[-l / 2 : l / 2 : d] for l, d in zip(self.L_D, self.dx_D))  # type: ignore
 
         # set up radial coordinate system; either x^2 or (x^2 + y^2)
