@@ -211,6 +211,27 @@ class ADMM(Optimizer):
     def minimizer(self) -> Union[Array, BlockArray]:
         return self.x
 
+    def _latex_problem(self) -> Any:
+        r"""Build a semantic (:mod:`scico.latex`) description of
+        :math:`\argmin_{\mb{x}} \; f(\mb{x}) + \sum_i g_i(C_i \mb{x})`,
+        using this instance's actual `f`, `g_list`, and `C_list`. See
+        :func:`scico.latex.problem`.
+        """
+        from scico import latex
+
+        ctx = latex.RenderContext()
+        x = latex.Sym("x", vector=True)
+        terms = [latex.functional_node(self.f, x, ctx)]
+        constraints: List[Any] = []
+        for g_i, C_i in zip(self.g_list, self.C_list):
+            arg = latex.operator_node(C_i, x, ctx)
+            constraint = latex.indicator_constraint(g_i, arg, ctx)
+            if constraint is not None:
+                constraints.append(constraint)
+            else:
+                terms.append(latex.functional_node(g_i, arg, ctx))
+        return latex.Problem(var=x, objective=latex.Sum(terms), constraints=constraints)
+
     def objective(
         self,
         x: Optional[Union[Array, BlockArray]] = None,

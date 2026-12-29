@@ -144,6 +144,28 @@ class Optimizer:
             "NaN check requested but _working_vars_finite not implemented." ""
         )
 
+    def _latex_problem(self) -> Any:
+        """Build a semantic (:mod:`scico.latex`) description of the
+        optimization problem solved by this :class:`Optimizer`.
+
+        Not implemented by the base class; overridden by subclasses that
+        have a well-defined general problem form (currently
+        :class:`.ADMM`, :class:`.PGM`, and :class:`.PDHG`). This method
+        is the integration point used by :func:`scico.latex.problem`;
+        most users should call that function rather than this method
+        directly.
+
+        Returns:
+            A :class:`scico.latex.Problem` describing this instance's
+            problem in terms of its actual component
+            :class:`.Functional`/:class:`.Loss`/:class:`.Operator`
+            objects.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement a math description of the problem it "
+            "solves; see scico.latex.problem."
+        )
+
     def _itstat_default_fields(self) -> Tuple[Dict[str, str], List[str]]:
         """Define iterations stats default fields.
 

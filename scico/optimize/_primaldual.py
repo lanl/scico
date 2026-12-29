@@ -158,6 +158,26 @@ class PDHG(Optimizer):
         # a boolean test, so None and False are already equivalent to every caller.
         return bool(self.f.has_eval and self.g.has_eval)
 
+    def _latex_problem(self) -> Any:
+        r"""Build a semantic (:mod:`scico.latex`) description of
+        :math:`\argmin_{\mb{x}} \; f(\mb{x}) + g(C \mb{x})`, using this
+        instance's actual `f`, `g`, and `C`. See
+        :func:`scico.latex.problem`.
+        """
+        from scico import latex
+
+        ctx = latex.RenderContext()
+        x = latex.Sym("x", vector=True)
+        arg = latex.operator_node(self.C, x, ctx)
+        terms = [latex.functional_node(self.f, x, ctx)]
+        constraints: List[Any] = []
+        constraint = latex.indicator_constraint(self.g, arg, ctx)
+        if constraint is not None:
+            constraints.append(constraint)
+        else:
+            terms.append(latex.functional_node(self.g, arg, ctx))
+        return latex.Problem(var=x, objective=latex.Sum(terms), constraints=constraints)
+
     def _itstat_extra_fields(self) -> Tuple[Dict[str, str], List[str]]:
         """Define linearized ADMM-specific iteration statistics fields."""
         itstat_fields = {"Prml Rsdl": "%9.3e", "Dual Rsdl": "%9.3e"}

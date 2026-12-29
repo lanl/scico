@@ -1,0 +1,323 @@
+# -*- coding: utf-8 -*-
+# Copyright (C) 2026 by SCICO Developers
+# All rights reserved. BSD 3-clause License.
+# This file is part of the SCICO package. Details of the copyright and
+# user license can be found in the 'LICENSE' file distributed with the
+# package.
+
+"""Tests for scico.latex."""
+
+import numpy as np
+
+import pytest
+
+import scico.numpy as snp
+from scico import functional, latex, linop, loss
+from scico.optimize import PDHG, PGM, LinearizedADMM
+from scico.optimize.admm import ADMM
+
+# ----------------------------------------------------------------------
+# Leaf functionals: compared against the formula given in each class's
+# own docstring, so the renderer and the hand-written docs cannot drift
+# apart unnoticed.
+# ----------------------------------------------------------------------
+
+
+class TestFunctionalLeaves:
+    def test_l0norm(self):
+        assert latex.functional_latex(functional.L0Norm()).to_latex() == r"\norm{\mb{x}}_0"
+
+    def test_l1norm(self):
+        assert latex.functional_latex(functional.L1Norm()).to_latex() == r"\norm{\mb{x}}_1"
+
+    def test_squaredl2norm(self):
+        assert latex.functional_latex(functional.SquaredL2Norm()).to_latex() == r"\norm{\mb{x}}_2^2"
+
+    def test_l2norm(self):
+        assert latex.functional_latex(functional.L2Norm()).to_latex() == r"\norm{\mb{x}}_2"
+
+    def test_l21norm(self):
+        assert latex.functional_latex(functional.L21Norm()).to_latex() == r"\norm{\mb{x}}_{2,1}"
+
+    def test_nuclearnorm(self):
+        assert latex.functional_latex(functional.NuclearNorm()).to_latex() == r"\norm{\mb{x}}_*"
+
+    def test_zerofunctional(self):
+        assert latex.functional_latex(functional.ZeroFunctional()).to_latex() == "0"
+
+    def test_nonnegative_indicator_standalone(self):
+        text = latex.functional_latex(functional.NonNegativeIndicator()).to_latex()
+        assert r"\geq 0" in text
+
+    def test_l2ball_indicator_standalone(self):
+        text = latex.functional_latex(functional.L2BallIndicator(radius=2.0)).to_latex()
+        assert r"\norm{\mb{x}}_2" in text and "2" in text
+
+    def test_box_indicator_standalone(self):
+        text = latex.functional_latex(functional.BoxIndicator(lb=-1.0, ub=1.0)).to_latex()
+        assert "-1" in text and r"\leq \mb{x} \leq 1" in text
+
+    def test_unregistered_functional_falls_back(self):
+        class CustomFunctional(functional.Functional):
+            has_eval = True
+            has_prox = False
+
+            def __call__(self, x):
+                return 0.0
+
+        text = latex.functional_latex(CustomFunctional()).to_latex()
+        assert text == r"\mathrm{CustomFunctional}(\mb{x})"
+
+    def test_display_name_override(self):
+        f = functional.L1Norm()
+        f.display_name = "g_1"
+        assert latex.functional_latex(f).to_latex() == "g_1(\\mb{x})"
+
+
+# ----------------------------------------------------------------------
+# Composite functionals
+# ----------------------------------------------------------------------
+
+
+class TestFunctionalComposites:
+    def test_scaled(self):
+        f = 0.5 * functional.L1Norm()
+        assert latex.functional_latex(f).to_latex() == r"0.5 \norm{\mb{x}}_1"
+
+    def test_scaled_by_one_elides_coefficient(self):
+        f = 1.0 * functional.L1Norm()
+        assert latex.functional_latex(f).to_latex() == r"\norm{\mb{x}}_1"
+
+    def test_sum(self):
+        f = functional.L1Norm() + functional.SquaredL2Norm()
+        assert latex.functional_latex(f).to_latex() == r"\norm{\mb{x}}_1 + \norm{\mb{x}}_2^2"
+
+    def test_separable(self):
+        f = functional.SeparableFunctional([functional.L1Norm(), functional.L2Norm()])
+        assert latex.functional_latex(f).to_latex() == r"\norm{\mb{x}_{1}}_1 + \norm{\mb{x}_{2}}_2"
+
+    def test_separable_threads_through_its_actual_argument(self):
+        # Regression test: each f_i must act on the i-th block of whatever
+        # was actually passed to the SeparableFunctional, not on a fresh,
+        # unrelated symbol, even when the SeparableFunctional is nested
+        # (here, as the inner functional of a ComposedFunctional).
+        sep = functional.SeparableFunctional([functional.L1Norm(), functional.L2Norm()])
+        A = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
+        f = functional.ComposedFunctional(sep, A)
+        assert latex.functional_latex(f).to_latex() == (
+            r"\norm{\left(H \mb{x}\right)_{1}}_1 + \norm{\left(H \mb{x}\right)_{2}}_2"
+        )
+
+    def test_composed(self):
+        A = linop.FiniteDifference(input_shape=(8,), circular=True)
+        f = functional.ComposedFunctional(functional.L1Norm(), A)
+        assert latex.functional_latex(f).to_latex() == r"\norm{D \mb{x}}_1"
+
+
+# ----------------------------------------------------------------------
+# Loss
+# ----------------------------------------------------------------------
+
+
+class TestLoss:
+    def setup_method(self):
+        self.y = snp.zeros(8)
+
+    def test_generic_loss_with_f(self):
+        obj = loss.Loss(y=self.y, f=functional.L1Norm())
+        assert latex.functional_latex(obj).to_latex() == r"\norm{\mb{y} - \mb{x}}_1"
+
+    def test_squaredl2loss_unweighted(self):
+        obj = loss.SquaredL2Loss(y=self.y)
+        assert latex.functional_latex(obj).to_latex() == r"0.5 \norm{\mb{y} - \mb{x}}_2^2"
+
+    def test_squaredl2loss_weighted(self):
+        W = linop.Diagonal(snp.ones(8))
+        obj = loss.SquaredL2Loss(y=self.y, W=W)
+        assert latex.functional_latex(obj).to_latex() == r"0.5 \norm{\mb{y} - \mb{x}}_W^2"
+
+    def test_squaredl2loss_with_operator(self):
+        A = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
+        obj = loss.SquaredL2Loss(y=self.y, A=A)
+        assert latex.functional_latex(obj).to_latex() == r"0.5 \norm{\mb{y} - H \mb{x}}_2^2"
+
+    def test_poissonloss(self):
+        obj = loss.PoissonLoss(y=self.y, scale=1.0)
+        text = latex.functional_latex(obj).to_latex()
+        assert "y_i" in text and r"\log" in text
+
+
+# ----------------------------------------------------------------------
+# Operators
+# ----------------------------------------------------------------------
+
+
+class TestOperators:
+    def test_identity_collapses(self):
+        A = linop.Identity(input_shape=(8,))
+        assert latex.operator_latex(A).to_latex() == r"\mb{x}"
+
+    def test_scaled_identity(self):
+        A = linop.ScaledIdentity(2.0, input_shape=(8,))
+        assert latex.operator_latex(A).to_latex() == r"2 \mb{x}"
+
+    def test_diagonal(self):
+        A = linop.Diagonal(snp.ones(8))
+        assert latex.operator_latex(A).to_latex() == r"W \mb{x}"
+
+    def test_circular_convolve(self):
+        A = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
+        assert latex.operator_latex(A).to_latex() == r"H \mb{x}"
+
+    def test_finite_difference(self):
+        A = linop.FiniteDifference(input_shape=(8,), circular=True)
+        assert latex.operator_latex(A).to_latex() == r"D \mb{x}"
+
+    def test_dft(self):
+        A = linop.DFT(input_shape=(8,))
+        assert latex.operator_latex(A).to_latex() == r"F \mb{x}"
+
+    def test_matrix_operator(self):
+        A = linop.MatrixOperator(np.eye(3, dtype=np.float32))
+        assert latex.operator_latex(A).to_latex() == r"A \mb{x}"
+
+    def test_composed_linear_operator(self):
+        A = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
+        D = linop.SingleAxisFiniteDifference(input_shape=(8,), axis=0, circular=True)
+        composed = linop.ComposedLinearOperator(A, D)
+        assert latex.operator_latex(composed).to_latex() == r"H D \mb{x}"
+
+    def test_generic_vertical_stack_renders_as_block(self):
+        # VerticalStack applies every component to the SAME argument:
+        # H(x) = (A_1 x; A_2 x; ...).
+        A = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
+        D = linop.SingleAxisFiniteDifference(input_shape=(8,), axis=0, circular=True)
+        stack = linop.VerticalStack([A, D])
+        assert (
+            latex.operator_latex(stack).to_latex()
+            == r"\begin{pmatrix} H \mb{x} \\ D \mb{x} \end{pmatrix}"
+        )
+
+    def test_diagonal_stack_applies_each_op_to_its_own_block(self):
+        # Regression test: unlike VerticalStack, DiagonalStack applies
+        # each component to its OWN block of the argument:
+        # H(x) = (A_1 x_1; A_2 x_2; ...), not to the whole of x.
+        A = linop.Identity(input_shape=(8,))
+        H = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
+        stack = linop.DiagonalStack([A, H])
+        assert (
+            latex.operator_latex(stack).to_latex()
+            == r"\begin{pmatrix} \mb{x}_{1} \\ H \mb{x}_{2} \end{pmatrix}"
+        )
+
+    def test_diagonal_replicated(self):
+        # Regression test: DiagonalReplicated has no `.ops` list (just a
+        # single `.op` and a `.replicates` count), and previously crashed
+        # with AttributeError.
+        H = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
+        replicated = linop.DiagonalReplicated(H, replicates=3)
+        assert latex.operator_latex(replicated).to_latex() == (
+            r"\begin{pmatrix} H \mb{x}_{1} \\ H \mb{x}_{2} \\ H \mb{x}_{3} \end{pmatrix}"
+        )
+
+    def test_diagonal_replicated_truncates_for_large_counts(self):
+        H = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
+        replicated = linop.DiagonalReplicated(H, replicates=100)
+        text = latex.operator_latex(replicated).to_latex()
+        assert r"\vdots" in text and "H \\mb{x}_{100}" in text and "H \\mb{x}_{3}" not in text
+
+    def test_unregistered_operator_gets_opaque_letter(self):
+        A = linop.LinearOperator(input_shape=(8,), eval_fn=lambda x: x, adj_fn=lambda x: x)
+        text = latex.operator_latex(A).to_latex()
+        assert text[0].isalpha() and text[0] != "I"
+
+    def test_distinct_unregistered_operators_get_distinct_letters(self):
+        ctx = latex.RenderContext()
+        A = linop.LinearOperator(input_shape=(8,), eval_fn=lambda x: x, adj_fn=lambda x: x)
+        B = linop.LinearOperator(input_shape=(8,), eval_fn=lambda x: x, adj_fn=lambda x: x)
+        x = latex.Sym("x", vector=True)
+        node_a = latex.operator_node(A, x, ctx)
+        node_b = latex.operator_node(B, x, ctx)
+        assert node_a.name != node_b.name
+        # Re-rendering the same operator in the same context reuses its letter.
+        node_a_again = latex.operator_node(A, x, ctx)
+        assert node_a.name == node_a_again.name
+
+    def test_display_name_override(self):
+        A = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
+        A.display_name = "P"
+        assert latex.operator_latex(A).to_latex() == r"P \mb{x}"
+
+
+# ----------------------------------------------------------------------
+# Rendering modes
+# ----------------------------------------------------------------------
+
+
+class TestRenderModes:
+    def test_inline_mode_has_no_preamble(self):
+        text = latex.functional_latex(functional.L1Norm()).to_latex("inline")
+        assert "newcommand" not in text
+
+    def test_standalone_mode_has_preamble_and_body(self):
+        text = latex.functional_latex(functional.L1Norm()).to_latex("standalone")
+        assert text.startswith(r"\newcommand")
+        assert r"\norm{\mb{x}}_1" in text
+
+    def test_invalid_mode_raises(self):
+        with pytest.raises(ValueError):
+            latex.functional_latex(functional.L1Norm()).to_latex("bogus")
+
+    def test_repr_latex_wraps_in_dollars(self):
+        expr = latex.functional_latex(functional.L1Norm())
+        assert expr._repr_latex_() == "$" + expr.to_latex() + "$"
+
+
+# ----------------------------------------------------------------------
+# Optimizer problem descriptions, compared against each optimizer's own
+# docstring formula.
+# ----------------------------------------------------------------------
+
+
+class TestOptimizerProblems:
+    def setup_method(self):
+        self.y = snp.zeros(8)
+        self.f = loss.SquaredL2Loss(y=self.y)
+        self.g = functional.L1Norm()
+
+    def test_pgm(self):
+        # PGM docstring: argmin_x f(x) + g(x).
+        solver = PGM(f=self.f, g=self.g, L0=1.0, x0=self.y)
+        text = latex.problem(solver).to_latex()
+        assert text == r"\argmin_{\mb{x}} \; 0.5 \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{x}}_1"
+
+    def test_pdhg(self):
+        # PDHG docstring: argmin_x f(x) + g(Cx).
+        C = linop.FiniteDifference(input_shape=(8,), circular=True)
+        solver = PDHG(f=self.f, g=self.g, C=C, tau=1e-2, sigma=1e-2, x0=self.y, z0=snp.zeros((8,)))
+        text = latex.problem(solver).to_latex()
+        assert text == (r"\argmin_{\mb{x}} \; 0.5 \norm{\mb{y} - \mb{x}}_2^2 + \norm{D \mb{x}}_1")
+
+    def test_admm(self):
+        # ADMM docstring: argmin_x f(x) + sum_i g_i(C_i x).
+        C_list = [
+            linop.Identity(self.y.shape),
+            linop.FiniteDifference(input_shape=(8,), circular=True),
+        ]
+        solver = ADMM(
+            f=self.f,
+            g_list=[functional.NonNegativeIndicator(), self.g],
+            C_list=C_list,
+            rho_list=[1.0, 1.0],
+        )
+        text = latex.problem(solver).to_latex()
+        assert text == (
+            r"\argmin_{\mb{x}} \; 0.5 \norm{\mb{y} - \mb{x}}_2^2 + \norm{D \mb{x}}_1 \;\; "
+            r"\text{subject to} \;\; \mb{x} \geq 0"
+        )
+
+    def test_unsupported_optimizer_raises(self):
+        C = linop.Identity(self.y.shape)
+        solver = LinearizedADMM(f=self.f, g=self.g, C=C, mu=1e-2, nu=1e-2, x0=self.y)
+        with pytest.raises(NotImplementedError):
+            latex.problem(solver)
