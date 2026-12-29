@@ -7,6 +7,7 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
 
   workflow_dispatch:
 
@@ -19,12 +20,17 @@ concurrency:
 jobs:
   mypy:
     runs-on: ubuntu-latest
+    # Skip when triggered by a draft pull request, or one labeled "skip-ci",
+    # so this doesn't re-run on every push while a PR is still a work in
+    # progress. Does not apply to push/workflow_dispatch triggers. Mark the
+    # PR "Ready for review", or add/remove the "skip-ci" label, to re-trigger.
+    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'skip-ci'))
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       - name: Install Python 3
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: "3.14"
       - name: Install dependencies

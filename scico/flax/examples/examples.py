@@ -888,14 +888,17 @@ def load_image_data(
 
             return train_ds, test_ds
 
-    # Check if BSDS folder exists if not create and download BSDS data.
+    # Check if BSDS data file exists, and if not, create the BSDS folder
+    # (if necessary) and download the data. The data file, rather than
+    # the folder, is checked for existence, since the folder may exist
+    # without the data file if a previous download attempt failed.
     bsds_cache_path = os.path.join(cache_path, "BSDS")
-    if not os.path.isdir(bsds_cache_path):
-        os.makedirs(bsds_cache_path)
+    npz_file = os.path.join(bsds_cache_path, "bsds500.npz")
+    if not os.path.isfile(npz_file):
+        os.makedirs(bsds_cache_path, exist_ok=True)
         get_bsds_data(path=bsds_cache_path, verbose=verbose)
     # Load data, convert arrays to float32 and return
     # after pre-processing for specified data_mode.
-    npz_file = os.path.join(bsds_cache_path, "bsds500.npz")
     npz = np.load(npz_file)
     imgs_train = npz["imgstr"].astype(np.float32)
     imgs_test = npz["imgstt"].astype(np.float32)

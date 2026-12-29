@@ -2,7 +2,10 @@
 
 name: check files
 
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
 
 # Cancel any run of this workflow still in progress for the same branch or
 # pull request, since its result has been superseded
@@ -13,9 +16,14 @@ concurrency:
 jobs:
   checkfiles:
     runs-on: ubuntu-latest
+    # Skip when triggered by a draft pull request, or one labeled "skip-ci",
+    # so this doesn't re-run on every push while a PR is still a work in
+    # progress. Does not apply to plain push triggers. Mark the PR "Ready
+    # for review", or add/remove the "skip-ci" label, to re-trigger.
+    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'skip-ci'))
     steps:
     - name: checkout
-      uses: actions/checkout@v5
+      uses: actions/checkout@v7
     - id: files
       uses: Ana06/get-changed-files@v2.3.0
       continue-on-error: true
