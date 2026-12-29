@@ -147,6 +147,8 @@ class BoxIndicator(Functional):
         self.lb = lb
         self.ub = ub
 
+        super().__init__()
+
     def __call__(self, x: Union[Array, BlockArray]) -> float:
         if snp.util.is_complex_dtype(x.dtype):
             raise ValueError("Not defined for complex input.")

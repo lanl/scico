@@ -5,6 +5,28 @@ SCICO Release Notes
 Version 0.0.8   (unreleased)
 ----------------------------
 
+• Fix example script ``deconv_microscopy_tv_admm_shard.py``, which could
+  hang or crash with an out-of-memory error on GPUs with limited memory,
+  by automatically disabling memory preallocation by JAX's default
+  allocator on such GPUs.
+• Fix ``linop.MatrixOperator``, which did not retain the ``input_cols``
+  parameter in operators derived from one constructed with it (e.g. via
+  ``.T``, ``.H``, ``.conj()``, ``.gram_op``, or arithmetic operations).
+• Fix arithmetic operations on ``linop.CircularConvolve`` and
+  ``linop.CircularConvolve3D``, which discarded the imaginary part of
+  the output of the derived operator when a real input was combined with
+  a complex filter or a complex scalar.
+• Fix adjoint of ``linop.CircularConvolve`` when a singleton axis of the
+  input is broadcast against multiple filters.
+• Fix ``solver.MatrixATADSolver``, which added a ``D`` with a 0D
+  diagonal (e.g. an ``Identity``) to every entry of :math:`A^T W A`
+  rather than to its diagonal when :math:`A` has at least as many rows
+  as columns, and which failed for such a ``D`` with a matrix right hand
+  side. Also fix ``MatrixATADSolver.accuracy``, which failed for a 0D
+  ``W`` (e.g. an ``Identity``) regardless of right hand side shape. These
+  gave wrong solutions, or raised exceptions, in
+  ``optimize.admm.MatrixSubproblemSolver`` when the ``C_i`` (or the loss
+  weighting) are ``Identity`` (or scalar ``Diagonal``) operators.
 • Computational improvement in ``linop.xray.XRayTransform3D``.
 • Computational improvement in ``functional.Functional.grad``, which
   particularly benefits the ``optimize.PGM`` and
@@ -19,12 +41,13 @@ Version 0.0.8   (unreleased)
 • New functional ``functional.BoxIndicator``.
 • New functions supporting computed laminography reconstructions.
 • Module ``scico.plot`` deprecated.
+• Require ``komplot`` version 0.0.5 or later, and update usage examples.
 • New module ``scico.xdesign`` providing access to the phantom generators
   of the ``xdesign`` package, which cannot otherwise be imported with
   ``setuptools`` 82.0.0 or later. The usage examples and
   ``flax.examples`` now obtain those components from this module.
-• Support ``jaxlib`` and ``jax`` versions 0.8.0 to 0.12.1.
-• Support ``flax`` versions 0.8.0 to 0.12.10.
+• Support ``jaxlib`` and ``jax`` versions 0.8.0 to 0.12.2.
+• Support ``flax`` versions 0.8.0 to 0.12.12.
 • Add limited support for sharded arrays.
 • Data acquisition functions ``volume_read``, ``epfl_deconv_data``,
   ``get_epfl_deconv_data``, ``ucb_diffusercam_data`` and
@@ -68,6 +91,35 @@ Version 0.0.8   (unreleased)
   ``pyproject.toml``.
 • Increase minimum supported Python version to 3.11.
 • Improve consistency of inline markup in docstrings and documentation.
+• Fix the shapes of the operators derived from a ``linop.Diagonal``
+  constructed with an ``input_shape`` differing from the shape of its
+  diagonal, which previously reverted to the shape of the diagonal, so
+  that the derived operators raised an error when applied to an array
+  accepted by the operator from which they were derived. A ``diagonal``
+  that broadcasts against ``input_shape`` to a larger shape is no longer
+  accepted, since the resulting operator is not diagonal.
+• Fix ``linop.Diagonal.norm``, which computed a norm of the diagonal
+  array rather than of the matrix represented by the operator, and
+  therefore returned the wrong value for ``ord`` of ``"fro"`` or
+  ``"nuc"`` whenever the operator was constructed with an
+  ``input_shape`` differing from the shape of its diagonal. It also
+  returned a ``BlockArray`` rather than a scalar for a ``BlockArray``
+  diagonal and an ``ord`` of ``±inf``, ``±1`` or ``±2``, as did
+  ``linop.ScaledIdentity.norm`` for a nested ``input_shape``.
+• Fix ``flax.examples`` BSDS500 data loader, which failed to re-download
+  the data when a cache directory created by a previous, incomplete
+  download attempt was present but did not contain the expected data
+  file. Also make the ``.npz`` files written by this and other example
+  data downloaders immune to corruption by an interrupted write.
+• Fix ``linop.xray.astra`` classes, which raised a ``ValueError`` on a
+  CUDA GPU host when the ASTRA toolbox internals required a writable
+  buffer, by reverting the read-only, zero-copy host array views
+  introduced in #723 back to array copies. Also fix an example script
+  that accessed a private, unexported ``linop.xray.astra`` function.
+• Fix ``functional.Functional.grad``, which could return a result with
+  an incorrect, unusable array sharding when the functional depends on
+  a sharded ``LinearOperator`` implemented via a host callback, such as
+  ``linop.xray.astra.XRayTransform3D``.
 • Various bug fixes and minor improvements.
 
 

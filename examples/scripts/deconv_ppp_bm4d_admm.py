@@ -4,15 +4,26 @@
 # and user license can be found in the 'LICENSE.txt' file distributed
 # with the package.
 
-"""
+r"""
 PPP (with BM4D) Volume Deconvolution
 ====================================
 
-This example demonstrates the solution of a 3D image deconvolution problem
-(involving recovering a 3D volume that has been convolved with a 3D kernel
-and corrupted by noise) using the ADMM Plug-and-Play Priors (PPP)
-algorithm :cite:`venkatakrishnan-2013-plugandplay2`, with the BM4D
-:cite:`maggioni-2012-nonlocal` denoiser.
+This example demonstrates the use of the ADMM Plug-and-Play Priors (PPP)
+algorithm :cite:`venkatakrishnan-2013-plugandplay2`
+:cite:`kamilov-2023-plugandplay` to solve a 3D volume deconvolution
+problem
+
+  $$\mathrm{argmin}_{\mathbf{x}} \; (1/2) \| \mathbf{y} - A \mathbf{x}
+  \|_2^2 + R(\mathbf{x}) \;,$$
+
+where $A$ is a 3D convolution operator, $\mathbf{y}$ is the blurred
+volume, and $R$ is a pseudo-functional having the BM4D denoiser
+:cite:`maggioni-2012-nonlocal` as its proximal operator, solved via
+[admm.ADMM](../_autosummary/scico.optimize.rst#scico.optimize.ADMM)
+using
+[loss.SquaredL2Loss](../_autosummary/scico.loss.rst#scico.loss.SquaredL2Loss)
+and
+[functional.BM4D](../_autosummary/scico.functional.rst#scico.functional.BM4D).
 """
 
 import numpy as np

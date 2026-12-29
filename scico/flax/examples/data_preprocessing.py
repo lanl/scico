@@ -467,7 +467,7 @@ def get_bsds_data(path: str, verbose: bool = False) -> None:  # pragma: no cover
         subpath = str.split(npz_file, ".cache")
         npz_file_display = "~/.cache" + subpath[-1]
         print(f"Saving as {npz_file_display}")
-    np.savez(npz_file, imgstr=imgs400, imgstt=imgs_val)
+    util.savez_atomic(npz_file, imgstr=imgs400, imgstt=imgs_val)
 
 
 def build_blur_kernel(

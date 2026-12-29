@@ -7,6 +7,7 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
 
   workflow_dispatch:
     inputs:
@@ -34,14 +35,34 @@ jobs:
     defaults:
       run:
         shell: bash -l {0}
+    # Every step below is gated on CI_ACTIVE (skip when triggered by a draft
+    # pull request, or one labeled "skip-ci", so this doesn't re-run on every
+    # push while a PR is still a work in progress; does not apply to
+    # push/workflow_dispatch triggers; mark the PR "Ready for review", or
+    # add/remove the "skip-ci" label, to re-trigger). The condition repeats
+    # on every step rather than appearing once on the job itself because
+    # GitHub Actions does not expand the matrix into separate named check
+    # runs (e.g. "pytest split 1 (ubuntu)") when the whole job is skipped
+    # before expansion -- it instead posts one check run with the
+    # unexpanded name template, which matches none of the 5 required status
+    # check names and leaves them stuck "Expected" rather than passing.
+    # Skipping every step instead lets the matrix expand normally, so each
+    # of the 5 still gets its own correctly-named, quickly-completing,
+    # passing check run. The dependent "coverage" job below has its own
+    # matching `if:` rather than relying on `needs: test` propagation, since
+    # `test` now reports success (with no steps run) rather than skipped.
+    env:
+      CI_ACTIVE: ${{ github.event_name != 'pull_request' || (!github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'skip-ci')) }}
     steps:
       # Check-out the repository under $GITHUB_WORKSPACE
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
+        if: ${{ env.CI_ACTIVE == 'true' }}
         with:
           submodules: recursive
           lfs: true
       # Configure Git LFS cache
       - name: Cache Git LFS files
+        if: ${{ env.CI_ACTIVE == 'true' }}
         uses: actions/cache@v6
         with:
           path: .git/lfs
@@ -50,9 +71,11 @@ jobs:
             lfs-${{ runner.os }}
       # Fetch any uncached Git LFS files
       - name: Fetch remaining LFS files
+        if: ${{ env.CI_ACTIVE == 'true' }}
         run: git lfs pull
       # Set up conda environment
       - name: Set up miniconda
+        if: ${{ env.CI_ACTIVE == 'true' }}
         uses: conda-incubator/setup-miniconda@v4
         with:
             miniforge-version: latest
@@ -60,6 +83,7 @@ jobs:
             python-version: "3.14"
       # Configure conda environment cache
       - name: Set up conda environment cache
+        if: ${{ env.CI_ACTIVE == 'true' }}
         uses: actions/cache@v6
         with:
           path: ${{ env.CONDA }}/envs
@@ -69,15 +93,17 @@ jobs:
         id: cache
       # Display environment details
       - name: Display environment details
+        if: ${{ env.CI_ACTIVE == 'true' }}
         run: |
           conda info
           printenv | sort
       # Install required system package
       - name: Install required system package
+        if: ${{ env.CI_ACTIVE == 'true' }}
         run: sudo apt-get install -y libopenblas-dev
       # Install dependencies in conda environment
       - name: Install dependencies
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: ${{ env.CI_ACTIVE == 'true' && steps.cache.outputs.cache-hit != 'true' }}
         run: |
           conda install -c conda-forge pytest pytest-cov
           python -m pip install --upgrade pip
@@ -97,27 +123,32 @@ jobs:
           conda install -c conda-forge pyyaml
       # Install package to be tested
       - name: Install package to be tested
+        if: ${{ env.CI_ACTIVE == 'true' }}
         run: pip install -e .
       # Enable tmate debugging of manually-triggered workflows if the input option was provided
       - name: Setup tmate session
         uses: mxschmitt/action-tmate@v3
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.debug_enabled }}
-      # Run unit tests
+        if: ${{ env.CI_ACTIVE == 'true' && github.event_name == 'workflow_dispatch' && inputs.debug_enabled }}
+      # Run unit tests. The durations file is stored base64(bz2)-encoded
+      # (see .github/pytest-durations/README.rst), so decode it to a
+      # temporary plain-JSON file first.
       - name: Run main unit tests
+        if: ${{ env.CI_ACTIVE == 'true' }}
         run: |
           DURATIONS_FILE=$(mktemp)
-          bzcat data/pytest/durations_ubuntu.bz2 > $DURATIONS_FILE
+          base64 -d .github/pytest-durations/ubuntu.test_durations.bz2.b64 | bzcat > $DURATIONS_FILE
           pytest -x --cov --level=2 --durations-path=$DURATIONS_FILE --splits=5 --group=${{ matrix.group }} --pyargs scico
       # Upload coverage data
       - name: Upload coverage
-        uses: actions/upload-artifact@v5
+        if: ${{ env.CI_ACTIVE == 'true' }}
+        uses: actions/upload-artifact@v7
         with:
           include-hidden-files: true
           name: coverage${{ matrix.group }}
           path: ${{ github.workspace }}/.coverage
       # Run doc tests
       - name: Run doc tests
-        if: matrix.group == 1
+        if: ${{ env.CI_ACTIVE == 'true' && matrix.group == 1 }}
         run: |
           pytest --ignore-glob="*test_*.py" --ignore=scico/linop/xray --ignore=scico/xdesign.py --doctest-modules scico
           pytest --doctest-glob="*.rst" docs
@@ -125,10 +156,11 @@ jobs:
   coverage:
     needs: test
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'skip-ci'))
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Set up Python 3.14
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: "3.14"
       - name: Install deps
@@ -143,7 +175,7 @@ jobs:
           coverage combine coverage?/.coverage
           coverage report
           coverage xml
-      - uses: codecov/codecov-action@v4
+      - uses: codecov/codecov-action@v6
         env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
         with:

@@ -47,6 +47,8 @@ class SetDistance(Functional):
         self.proj = proj
         self.args = args
 
+        super().__init__()
+
     def __call__(self, x: Union[Array, BlockArray]) -> float:
         r"""Compute the :math:`\ell_2` distance to the set.
 
@@ -118,6 +120,8 @@ class SquaredSetDistance(Functional):
         self.proj = proj
         self.args = args
 
+        super().__init__()
+
     def __call__(self, x: Union[Array, BlockArray]) -> float:
         r"""Compute the squared :math:`\ell_2` distance to the set.
 
@@ -131,7 +135,9 @@ class SquaredSetDistance(Functional):
             Squared :math:`\ell_2` distance from `x` to the projection of `x`.
         """
         y = self.proj(*((x,) + self.args))
-        return 0.5 * snp.linalg.norm(x - y) ** 2
+        # Sum the squares directly rather than squaring snp.linalg.norm,
+        # whose gradient is NaN at zero, i.e. for any x in the set.
+        return 0.5 * snp.sum(snp.abs(x - y) ** 2)
 
     def prox(
         self, v: Union[Array, BlockArray], lam: float = 1.0, **kwargs: Any
