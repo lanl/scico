@@ -23,6 +23,23 @@ Version 0.0.8   (unreleased)
   ``optimize.admm.GenericConsensusSubproblemSolver``,
   ``optimize.admm.ProxConsensusSubproblemSolver``, and
   ``optimize.admm.LinearConsensusSubproblemSolver`` subproblem solvers.
+• New example script ``ct_tv_consensus_admm.py`` demonstrating
+  distributed sparse-view CT reconstruction via ``optimize.ConsensusADMM``.
+• New example script ``video_rpca_admm_separable.py``, a companion to
+  ``video_rpca_admm.py`` solving the same Robust PCA problem via the new
+  two-block ``optimize.ADMM`` class and ``functional.SeparableFunctional``.
+• Convert 19 example scripts from ``optimize.MultiBlockADMM`` to the
+  simpler two-block ``optimize.ADMM`` class where the latter suffices,
+  avoiding the implication that the multi-block form is required even
+  when solving a problem with only two terms.
+• Convert ``sparsecode_conv_admm.py`` from ``optimize.MultiBlockADMM``
+  to the simpler two-block ``optimize.ADMM`` class, using the new
+  ``optimize.admm.CircularConvolveSolver`` in place of
+  ``optimize.admm.MultiBlockFBlockCircularConvolveSolver``.
+• New example script ``deconv_circ_tv_admm_simple.py``, a companion to
+  ``deconv_circ_tv_admm.py`` solving the same problem via the two-block
+  ``optimize.ADMM`` class and ``optimize.admm.CircularConvolveSolver``
+  instead of ``optimize.MultiBlockADMM``.
 • Fix example script ``deconv_microscopy_tv_admm_shard.py``, which could
   hang or crash with an out-of-memory error on GPUs with limited memory,
   by automatically disabling memory preallocation by JAX's default

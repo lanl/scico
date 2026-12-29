@@ -33,10 +33,10 @@ from matplotlib.ticker import MaxNLocator
 
 import scico.numpy as snp
 from scico import metric
-from scico.functional import BM3D, ZeroFunctional
-from scico.linop import Diagonal, Identity
+from scico.functional import BM3D
+from scico.linop import Diagonal
 from scico.linop.xray.svmbir import SVMBIRExtendedLoss, XRayTransform
-from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
+from scico.optimize import ADMM
 from scico.util import device_info
 from scico.xdesign import Foam, discrete_phantom
 
@@ -174,24 +174,20 @@ f_extloss_parallel = SVMBIRExtendedLoss(
     prox_kwargs={"maxiter": 5, "ctol": 0.0},
 )
 
-solver_extloss_fan = MultiBlockADMM(
-    f=ZeroFunctional(),
-    g_list=[f_extloss_fan, g0],
-    C_list=[Identity(x_mrf_fan.shape), Identity(x_mrf_fan.shape)],
-    rho_list=[ρ, ρ],
+solver_extloss_fan = ADMM(
+    f=f_extloss_fan,
+    g=g0,
+    rho=ρ,
     x0=x0_fan,
     maxiter=20,
-    subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 100}),
     itstat_options={"display": True, "period": 5},
 )
-solver_extloss_parallel = MultiBlockADMM(
-    f=ZeroFunctional(),
-    g_list=[f_extloss_parallel, g0],
-    C_list=[Identity(x_mrf_parallel.shape), Identity(x_mrf_parallel.shape)],
-    rho_list=[ρ, ρ],
+solver_extloss_parallel = ADMM(
+    f=f_extloss_parallel,
+    g=g0,
+    rho=ρ,
     x0=x0_parallel,
     maxiter=20,
-    subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 100}),
     itstat_options={"display": True, "period": 5},
 )
 

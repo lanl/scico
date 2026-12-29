@@ -30,7 +30,8 @@ import komplot as kplt
 import scico.numpy as snp
 from scico import functional, linop, loss, metric
 from scico.linop.xray.astra import XRayTransform2D
-from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
+from scico.optimize import ADMM
+from scico.optimize.admm import LinearSubproblemSolver
 from scico.util import device_info
 from scico.xdesign import Soil, discrete_phantom
 
@@ -106,16 +107,14 @@ maxiter = 100  # number of ADMM iterations
 cg_tol = 1e-5  # CG relative tolerance
 cg_maxiter = 10  # maximum CG iterations per ADMM iteration
 f = loss.SquaredL2Loss(y=y, A=A)
-admm_unweighted = MultiBlockADMM(
+admm_unweighted = ADMM(
     f=f,
-    g_list=[lambda_unweighted * functional.L21Norm()],
-    C_list=[linop.FiniteDifference(x_gt.shape, append=0)],
-    rho_list=[ρ],
+    g=lambda_unweighted * functional.L21Norm(),
+    A=linop.FiniteDifference(x_gt.shape, append=0),
+    rho=ρ,
     x0=x0,
     maxiter=maxiter,
-    subproblem_solver=LinearMultiBlockSubproblemSolver(
-        cg_kwargs={"tol": cg_tol, "maxiter": cg_maxiter}
-    ),
+    x_subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": cg_tol, "maxiter": cg_maxiter}),
     itstat_options={"display": True, "period": 10},
 )
 print(f"Solving on {device_info()}\n")
@@ -141,16 +140,14 @@ $I_0$ changes.
 lambda_weighted = 5e1
 weights = snp.array(counts / Io)
 f = loss.SquaredL2Loss(y=y, A=A, W=linop.Diagonal(weights))
-admm_weighted = MultiBlockADMM(
+admm_weighted = ADMM(
     f=f,
-    g_list=[lambda_weighted * functional.L21Norm()],
-    C_list=[linop.FiniteDifference(x_gt.shape, append=0)],
-    rho_list=[ρ],
+    g=lambda_weighted * functional.L21Norm(),
+    A=linop.FiniteDifference(x_gt.shape, append=0),
+    rho=ρ,
     maxiter=maxiter,
     x0=x0,
-    subproblem_solver=LinearMultiBlockSubproblemSolver(
-        cg_kwargs={"tol": cg_tol, "maxiter": cg_maxiter}
-    ),
+    x_subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": cg_tol, "maxiter": cg_maxiter}),
     itstat_options={"display": True, "period": 10},
 )
 print()

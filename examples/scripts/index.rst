@@ -22,6 +22,7 @@ Computed Tomography
    - ct_astra_tv_admm.py
    - ct_multi_tv_admm.py
    - ct_astra_weighted_tv_admm.py
+   - ct_tv_consensus_admm.py
    - ct_svmbir_tv_multi.py
    - ct_svmbir_ppp_bm3d_admm_cg.py
    - ct_svmbir_ppp_bm3d_admm_prox.py
@@ -35,6 +36,7 @@ Deconvolution
 ^^^^^^^^^^^^^
 
    - deconv_circ_tv_admm.py
+   - deconv_circ_tv_admm_simple.py
    - deconv_tv_admm.py
    - deconv_tv_padmm.py
    - deconv_tv_admm_tune.py
@@ -82,6 +84,7 @@ Miscellaneous
    - superres_ppp_dncnn_admm.py
    - diffusercam_tv_admm.py
    - video_rpca_admm.py
+   - video_rpca_admm_separable.py
    - ct_datagen_foam2.py
    - deconv_datagen_bsds.py
    - deconv_datagen_foam1.py
@@ -120,8 +123,10 @@ Total Variation
    - ct_3d_tv_padmm.py
    - cl_tv_apgm.py
    - ct_astra_weighted_tv_admm.py
+   - ct_tv_consensus_admm.py
    - ct_svmbir_tv_multi.py
    - deconv_circ_tv_admm.py
+   - deconv_circ_tv_admm_simple.py
    - deconv_tv_admm.py
    - deconv_tv_admm_tune.py
    - deconv_tv_padmm.py
@@ -151,6 +156,7 @@ Sparsity
    - sparsecode_apgm.py
    - sparsecode_poisson_apgm.py
    - video_rpca_admm.py
+   - video_rpca_admm_separable.py
 
 
 Machine Learning
@@ -183,10 +189,12 @@ ADMM
    - ct_astra_3d_tv_admm.py
    - ct_astra_weighted_tv_admm.py
    - ct_multi_tv_admm.py
+   - ct_tv_consensus_admm.py
    - ct_svmbir_tv_multi.py
    - ct_svmbir_ppp_bm3d_admm_cg.py
    - ct_svmbir_ppp_bm3d_admm_prox.py
    - deconv_circ_tv_admm.py
+   - deconv_circ_tv_admm_simple.py
    - deconv_tv_admm.py
    - deconv_tv_admm_tune.py
    - deconv_microscopy_tv_admm.py
@@ -206,6 +214,7 @@ ADMM
    - denoise_tv_multi.py
    - denoise_approx_tv_multi.py
    - video_rpca_admm.py
+   - video_rpca_admm_separable.py
 
 
 Linearized ADMM
@@ -229,6 +238,12 @@ Non-linear Proximal ADMM
 ^^^^^^^^^^^^^^^^^^^^^^^^
 
     - denoise_cplx_tv_nlpadmm.py
+
+
+Consensus ADMM
+^^^^^^^^^^^^^^
+
+    - ct_tv_consensus_admm.py
 
 
 PDHG

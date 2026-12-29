@@ -35,6 +35,7 @@ Computed Tomography
    examples/ct_astra_tv_admm
    examples/ct_multi_tv_admm
    examples/ct_astra_weighted_tv_admm
+   examples/ct_tv_consensus_admm
    examples/ct_svmbir_tv_multi
    examples/ct_svmbir_ppp_bm3d_admm_cg
    examples/ct_svmbir_ppp_bm3d_admm_prox
@@ -51,6 +52,7 @@ Deconvolution
    :maxdepth: 1
 
    examples/deconv_circ_tv_admm
+   examples/deconv_circ_tv_admm_simple
    examples/deconv_tv_admm
    examples/deconv_tv_padmm
    examples/deconv_tv_admm_tune
@@ -107,6 +109,7 @@ Miscellaneous
    examples/superres_ppp_dncnn_admm
    examples/diffusercam_tv_admm
    examples/video_rpca_admm
+   examples/video_rpca_admm_separable
    examples/ct_datagen_foam2
    examples/deconv_datagen_bsds
    examples/deconv_datagen_foam1
@@ -154,8 +157,10 @@ Total Variation
    examples/ct_3d_tv_padmm
    examples/cl_tv_apgm
    examples/ct_astra_weighted_tv_admm
+   examples/ct_tv_consensus_admm
    examples/ct_svmbir_tv_multi
    examples/deconv_circ_tv_admm
+   examples/deconv_circ_tv_admm_simple
    examples/deconv_tv_admm
    examples/deconv_tv_admm_tune
    examples/deconv_tv_padmm
@@ -188,6 +193,7 @@ Sparsity
    examples/sparsecode_apgm
    examples/sparsecode_poisson_apgm
    examples/video_rpca_admm
+   examples/video_rpca_admm_separable
 
 
 Machine Learning
@@ -229,10 +235,12 @@ ADMM
    examples/ct_astra_3d_tv_admm
    examples/ct_astra_weighted_tv_admm
    examples/ct_multi_tv_admm
+   examples/ct_tv_consensus_admm
    examples/ct_svmbir_tv_multi
    examples/ct_svmbir_ppp_bm3d_admm_cg
    examples/ct_svmbir_ppp_bm3d_admm_prox
    examples/deconv_circ_tv_admm
+   examples/deconv_circ_tv_admm_simple
    examples/deconv_tv_admm
    examples/deconv_tv_admm_tune
    examples/deconv_microscopy_tv_admm
@@ -252,6 +260,7 @@ ADMM
    examples/denoise_tv_multi
    examples/denoise_approx_tv_multi
    examples/video_rpca_admm
+   examples/video_rpca_admm_separable
 
 
 Linearized ADMM
@@ -284,6 +293,15 @@ Non-linear Proximal ADMM
    :maxdepth: 1
 
    examples/denoise_cplx_tv_nlpadmm
+
+
+Consensus ADMM
+^^^^^^^^^^^^^^
+
+.. toctree::
+   :maxdepth: 1
+
+   examples/ct_tv_consensus_admm
 
 
 PDHG

@@ -34,7 +34,8 @@ import scico.numpy as snp
 import scico.random
 from scico import denoiser, functional, linop, loss, metric
 from scico.data import kodim23
-from scico.optimize.admm import LinearMultiBlockSubproblemSolver, MultiBlockADMM
+from scico.optimize import ADMM
+from scico.optimize.admm import LinearSubproblemSolver
 from scico.solver import cg
 from scico.util import device_info
 
@@ -95,14 +96,14 @@ Set up an ADMM solver and solve.
 """
 ρ = 3.4e-2  # ADMM penalty parameter
 maxiter = 12  # number of ADMM iterations
-solver = MultiBlockADMM(
+solver = ADMM(
     f=f,
-    g_list=[g],
-    C_list=[C],
-    rho_list=[ρ],
+    g=g,
+    A=C,
+    rho=ρ,
     x0=xden,
     maxiter=maxiter,
-    subproblem_solver=LinearMultiBlockSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 10}),
+    x_subproblem_solver=LinearSubproblemSolver(cg_kwargs={"tol": 1e-3, "maxiter": 10}),
     itstat_options={"display": True},
 )
 
