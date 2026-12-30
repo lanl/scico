@@ -129,6 +129,7 @@ class PGM(Optimizer):
             constraints=constraints,
             params=ctx.params,
             operators=ctx.operators,
+            blocks=ctx.blocks,
         )
 
     @staticmethod

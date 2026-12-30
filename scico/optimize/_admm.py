@@ -236,6 +236,7 @@ class ADMM(Optimizer):
             constraints=constraints,
             params=ctx.params,
             operators=ctx.operators,
+            blocks=ctx.blocks,
         )
 
     def objective(

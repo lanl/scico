@@ -182,6 +182,7 @@ class PDHG(Optimizer):
             constraints=constraints,
             params=ctx.params,
             operators=ctx.operators,
+            blocks=ctx.blocks,
         )
 
     def _itstat_extra_fields(self) -> Tuple[Dict[str, str], List[str]]:

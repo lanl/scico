@@ -47,19 +47,26 @@ recognized structurally (by `isinstance`) and recursed into, rather than
 being entries in the leaf registry.
 
 A literal zero term (e.g. a :class:`.ZeroFunctional`) is elided from a
-sum rather than printed as a cluttering "``0 +``". A non-trivial scalar
-coefficient (a loss/functional `scale`, a :class:`.ProximalAverage`
-weight, ...) is replaced by a symbol (e.g. :math:`\lambda_1`) rather
-than inlined directly, and a named operator (e.g. "H" for a
-:class:`.Convolve`) is likewise just a symbol; both are recorded in a
-:class:`RenderContext`'s :attr:`~RenderContext.params`/
-:attr:`~RenderContext.operators` tables, ending up on :class:`LatexExpr`/
-:class:`Problem` as a "legend" displayed below the equation both by
-``_repr_latex_`` (the Jupyter rich-display hook) and by
-:meth:`~LatexExpr.to_text` (also used by ``print()``/``str()``), which
-renders readable plain text instead of LaTeX, for
-use outside a notebook, e.g. when running an example script directly
-from a terminal.
+sum rather than printed as a cluttering "``0 +``". A scalar coefficient
+(a loss/functional `scale`, a :class:`.ProximalAverage` weight, ...)
+left at its class's own default (e.g. the `scale` of :math:`0.5` common
+to several :class:`.Loss` subclasses) is shown as that plain constant
+(rendered as a fraction, e.g. :math:`1/2`, where exact); only a value
+*different* from that default is replaced by a symbol (e.g.
+:math:`\lambda_1`), so that a user who has customized the problem's
+weighting can immediately see which coefficients were customized. A
+named operator (e.g. "H" for a :class:`.Convolve`) is likewise just a
+symbol, and a variable that decomposes into blocks (e.g.
+:class:`.ProximalADMM`'s :math:`\mb{z}`, built from a
+:class:`.SeparableFunctional`) is noted as such. All of these are
+recorded in a :class:`RenderContext`'s :attr:`~RenderContext.params`/
+:attr:`~RenderContext.operators`/:attr:`~RenderContext.blocks` tables,
+ending up on :class:`LatexExpr`/:class:`Problem` as a "legend" displayed
+below the equation both by ``_repr_latex_`` (the Jupyter rich-display
+hook) and by :meth:`~LatexExpr.to_text` (also used by
+``print()``/``str()``), which renders readable plain text instead of
+LaTeX, for use outside a notebook, e.g. when running an example script
+directly from a terminal.
 
 Example:
     >>> import scico.numpy as snp
@@ -68,16 +75,17 @@ Example:
     >>> from scico.linop import Identity
     >>> from scico.optimize import PGM
     >>> y = snp.zeros(8)
-    >>> f = SquaredL2Loss(y=y)
+    >>> f = SquaredL2Loss(y=y, scale=0.3)  # a non-default scale
     >>> g = L1Norm()
     >>> solver = PGM(f=f, g=g, L0=1.0, x0=y)
     >>> print(problem(solver))  # doctest: +SKIP
     argmin_𝐱 λ₁ ‖ 𝐲 - 𝐱 ‖₂² + ‖ 𝐱 ‖₁
-    where λ₁ = 0.5
+    where λ₁ = 0.3
 """
 
 from __future__ import annotations
 
+import inspect
 import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Type, Union
@@ -418,10 +426,11 @@ class RenderContext:
     """Per-render-call state: assigns stable fallback letters to
     operators that have neither a registry entry nor a `display_name`,
     so that distinct anonymous operators appearing in the same problem
-    get distinct symbols; also accumulates the two "legend" tables
-    (:attr:`params`, :attr:`operators`) displayed below a rendered
-    equation, so a reader does not have to guess what a bare numeric
-    coefficient or a single-letter operator symbol means."""
+    get distinct symbols; also accumulates the three "legend" tables
+    (:attr:`params`, :attr:`operators`, :attr:`blocks`) displayed below
+    a rendered equation, so a reader does not have to guess what a
+    bare numeric coefficient or a single-letter operator symbol means,
+    or that a variable is secretly block-structured."""
 
     _LETTERS = "ABCDEFGHJKLMNOPQRSTUVWXYZ"  # I is reserved for the identity
 
@@ -429,13 +438,18 @@ class RenderContext:
         self._assigned: Dict[int, str] = {}
         self._next = 0
         #: Numeric-parameter symbol (e.g. ``"\\lambda_{1}"``) -> its
-        #: value, in first-use order; populated by :meth:`param`.
+        #: value, in first-use order; populated by :meth:`param`/
+        #: :meth:`scaled_param`.
         self.params: Dict[str, str] = {}
         self._param_next = 0
         #: Operator symbol (e.g. ``"H"``) -> a short description of the
         #: operator class it stands for, in first-use order; populated
         #: by :meth:`record_operator`.
         self.operators: Dict[str, str] = {}
+        #: Bare problem-variable symbol name (e.g. ``"z"``) -> the
+        #: number of blocks it decomposes into, in first-use order;
+        #: populated by :meth:`note_block`.
+        self.blocks: Dict[str, int] = {}
 
     def opaque_symbol(self, obj: Any) -> str:
         key = id(obj)
@@ -461,6 +475,27 @@ class RenderContext:
         self.params[symbol] = text
         return Const(symbol)
 
+    def scaled_param(self, value: Any, default: Any, base: str = r"\lambda") -> "Const":
+        """Like :meth:`param`, but if `value` equals `default` (e.g. a
+        :class:`.Loss` subclass's own natural default `scale`, found
+        via :func:`_init_default`), render it as a plain constant
+        (``"1/2"`` for 0.5, elided entirely for 1.0, exactly as
+        :meth:`param` already does for those two values) rather than a
+        symbol, since it is simply what the formula's own docstring
+        already assumes, not a value the user chose. Any other value,
+        or `default` being ``None`` (meaning no such natural default is
+        known, e.g. a :class:`.ScaledFunctional`'s `scale`, which has
+        no default at all since it is always given explicitly), is
+        symbolized exactly as by :meth:`param`."""
+        if default is not None:
+            try:
+                is_default = bool(value == default)
+            except (TypeError, ValueError):
+                is_default = False
+            if is_default:
+                return Const(_frac_num(value))
+        return self.param(value, base)
+
     def record_operator(self, symbol: str, cls: Type) -> None:
         """Record that operator class `cls` was rendered using `symbol`
         (e.g. ``"H"``), for display below the equation. The first class
@@ -469,6 +504,12 @@ class RenderContext:
         ignored."""
         if symbol not in self.operators:
             self.operators[symbol] = _operator_description(cls)
+
+    def note_block(self, name: str, index: int) -> None:
+        """Record that the bare problem-variable symbol `name` (e.g.
+        ``"z"``) decomposes into at least `index` blocks (1-based), for
+        display below the equation; see :func:`_block_index`."""
+        self.blocks[name] = max(self.blocks.get(name, 0), index)
 
 
 FunctionalBuilder = Any  # Callable[[functional.Functional, Node, RenderContext], Node]
@@ -601,6 +642,30 @@ def _num(value: Any) -> str:
     return repr(cvalue)
 
 
+def _frac_num(value: Any) -> str:
+    """Like :func:`_num`, but render exactly 0.5 as ``"1/2"`` rather
+    than ``"0.5"``, used for a :class:`.Loss` subclass's own natural
+    default `scale` (see :meth:`RenderContext.scaled_param`) so that a
+    "textbook" formula shows the conventional ``1/2 \\norm{...}``
+    rather than a decimal."""
+    text = _num(value)
+    return "1/2" if text == "0.5" else text
+
+
+def _init_default(cls: Type, param_name: str) -> Any:
+    """Return `cls.__init__`'s own default value for parameter
+    `param_name` (e.g. a :class:`.Loss` subclass's default `scale`),
+    or ``None`` if it has no such parameter, or no default for it
+    (including a parameter only ever forwarded on via ``**kwargs``,
+    as for :class:`.SVMBIRSquaredL2Loss`, whose own ``__init__`` does
+    not name `scale` at all)."""
+    try:
+        default = inspect.signature(cls.__init__).parameters[param_name].default
+    except (KeyError, TypeError, ValueError):
+        return None
+    return None if default is inspect.Parameter.empty else default
+
+
 # Tomography/optics operator families each share a single symbol; since
 # lookup walks the MRO, registering the common base class is enough for
 # its subclasses too (e.g. AngularSpectrumPropagator/FresnelPropagator
@@ -653,6 +718,18 @@ def _lookup(registry: Dict[Type, Any], obj: Any) -> Optional[Any]:
     return None
 
 
+def _block_index(x: Node, index: int, ctx: RenderContext) -> BlockIndex:
+    """Build a ``BlockIndex(x, index)`` node, additionally recording in
+    `ctx` that the bare problem-variable symbol `x` (if that is what
+    `x` is -- a plain :class:`Sym`, rather than some already-composed
+    sub-expression, e.g. an operator already applied to it) decomposes
+    into at least `index` blocks, for display below the equation; see
+    :meth:`RenderContext.note_block`."""
+    if isinstance(x, Sym):
+        ctx.note_block(x.name, index)
+    return BlockIndex(x, index)
+
+
 def functional_node(
     f: "functional.Functional", x: Node, ctx: Optional[RenderContext] = None
 ) -> Node:
@@ -697,18 +774,22 @@ def functional_node(
         # "H \mb{x}"), not on a fresh, unrelated symbol.
         return Sum(
             [
-                functional_node(fi, BlockIndex(x, i + 1), ctx)
+                functional_node(fi, _block_index(x, i + 1, ctx), ctx)
                 for i, fi in enumerate(f.functional_list)
             ]
         )
     if isinstance(f, functional.ProximalAverage):
         # A genuine N-ary weighted sum (sum_i alpha_i * f_i(x)), so this
         # belongs here as a structural case rather than as a static leaf
-        # template, the same way FunctionalSum does.
+        # template, the same way FunctionalSum does. The default (equal
+        # 1/n weights, used when `alpha_list` is not given explicitly)
+        # is treated as "the formula's own convention" exactly like a
+        # Loss subclass's default `scale` -- see `scaled_param`.
+        default_alpha = 1.0 / len(f.func_list) if f.func_list else None
         terms = []
         for fi, alpha_i in zip(f.func_list, f.alpha_list):
             inner = functional_node(fi, x, ctx)
-            coeff = ctx.param(alpha_i)
+            coeff = ctx.scaled_param(alpha_i, default_alpha)
             terms.append(inner if coeff.latex == "1" else Scale(coeff, inner))
         return Sum(terms)
     if isinstance(f, loss.Loss):
@@ -732,7 +813,7 @@ def _loss_node(obj: "loss.Loss", x: Node, ctx: RenderContext) -> Node:
         # own docstrings (e.g. SquaredL2Loss).
         residual = Sub(Sym("y", vector=True), operator_node(obj.A, x, ctx))
         inner = functional_node(obj.f, residual, ctx)
-        coeff = ctx.param(obj.scale)
+        coeff = ctx.scaled_param(obj.scale, _init_default(type(obj), "scale"))
         return inner if coeff.latex == "1" else Scale(coeff, inner)
 
     return FuncApply(r"\mathrm{%s}" % type(obj).__name__, x)
@@ -748,7 +829,7 @@ def _weighted_squared_l2_loss(obj: Any, x: Node, ctx: RenderContext, transform: 
     identity_weight = isinstance(obj.W, linop.Identity)
     residual = Sub(Sym("y", vector=True), Ax)
     norm = Norm(residual, order=2, squared=True, subscript=None if identity_weight else "W")
-    coeff = ctx.param(obj.scale)
+    coeff = ctx.scaled_param(obj.scale, _init_default(type(obj), "scale"))
     return norm if coeff.latex == "1" else Scale(coeff, norm)
 
 
@@ -766,7 +847,7 @@ def _squared_l2_squared_abs_loss(obj: Any, x: Node, ctx: RenderContext) -> Node:
 
 def _poisson_loss(obj: Any, x: Node, ctx: RenderContext) -> Node:
     Ax_latex = render(operator_node(obj.A, x, ctx))
-    coeff = ctx.param(obj.scale)
+    coeff = ctx.scaled_param(obj.scale, _init_default(type(obj), "scale"))
     body = r"\sum_i \left( [%s]_i - y_i \log\left( [%s]_i \right) + \log(y_i!) \right)" % (
         Ax_latex,
         Ax_latex,
@@ -843,7 +924,7 @@ def operator_node(A: "operator.Operator", x: Node, ctx: Optional[RenderContext] 
         # Each component acts on its own block of the argument:
         # H(x) = (A_1 x_1; A_2 x_2; ...), not on the whole of x.
         return Block(
-            [operator_node(op_i, BlockIndex(x, i + 1), ctx) for i, op_i in enumerate(A.ops)]
+            [operator_node(op_i, _block_index(x, i + 1, ctx), ctx) for i, op_i in enumerate(A.ops)]
         )
     if isinstance(A, operator.DiagonalReplicated):
         # A single operator `A.op` replicated `A.replicates` times, each
@@ -852,13 +933,13 @@ def operator_node(A: "operator.Operator", x: Node, ctx: Optional[RenderContext] 
         # following the convention of VerticalStack's own docstring.
         n = A.replicates
         if n <= 4:
-            items = [operator_node(A.op, BlockIndex(x, i + 1), ctx) for i in range(n)]
+            items = [operator_node(A.op, _block_index(x, i + 1, ctx), ctx) for i in range(n)]
         else:
             items = [
-                operator_node(A.op, BlockIndex(x, 1), ctx),
-                operator_node(A.op, BlockIndex(x, 2), ctx),
+                operator_node(A.op, _block_index(x, 1, ctx), ctx),
+                operator_node(A.op, _block_index(x, 2, ctx), ctx),
                 Raw(r"\vdots"),
-                operator_node(A.op, BlockIndex(x, n), ctx),
+                operator_node(A.op, _block_index(x, n, ctx), ctx),
             ]
         return Block(items)
 
@@ -897,44 +978,68 @@ def indicator_constraint(
 # ----------------------------------------------------------------------
 
 
-def _legend_lines(params: Dict[str, str], operators: Dict[str, str]) -> List[str]:
-    """Return 0-2 LaTeX strings describing `params`/`operators` (in the
-    form used by ``LatexExpr``/``Problem``'s ``_repr_latex_``), one line
-    per non-empty table, omitting a table with no entries."""
+def _block_legend_item(name: str, n: int) -> str:
+    """Build a LaTeX fragment describing the bare problem-variable symbol
+    `name` as decomposing into `n` blocks, e.g. ``"z = (z_{1}, z_{2})"``
+    (truncating with ``\\ldots`` beyond 4 blocks), for inclusion in the
+    "where" legend line built by :func:`_legend_lines`. Uses plain
+    ``\\mathbf{}`` directly, rather than the house ``\\mb`` macro, so
+    that (consistent with the other legend entries) this text needs no
+    macro expansion."""
+    sym = r"\mathbf{%s}" % name
+    if n <= 4:
+        parts = ", ".join("%s_{%d}" % (sym, i) for i in range(1, n + 1))
+    else:
+        parts = "%s_{1}, %s_{2}, \\ldots, %s_{%d}" % (sym, sym, sym, n)
+    return r"%s = (%s)" % (sym, parts)
+
+
+def _legend_lines(
+    params: Dict[str, str], operators: Dict[str, str], blocks: Dict[str, int]
+) -> List[str]:
+    """Return 0-2 LaTeX strings describing `params`/`operators`/`blocks`
+    (in the form used by ``LatexExpr``/``Problem``'s ``_repr_latex_``):
+    a combined "where" line listing both `params` and `blocks` entries
+    (omitted if both are empty), followed by an operator-legend line
+    (omitted if `operators` is empty)."""
     lines = []
-    if params:
-        lines.append(
-            r"\text{where } " + r", \ ".join(r"%s = %s" % (k, v) for k, v in params.items())
-        )
+    where_items = [r"%s = %s" % (k, v) for k, v in params.items()]
+    where_items += [_block_legend_item(name, n) for name, n in blocks.items()]
+    if where_items:
+        lines.append(r"\text{where } " + r", \ ".join(where_items))
     if operators:
         lines.append(r", \quad ".join(r"%s: \text{%s}" % (k, v) for k, v in operators.items()))
     return lines
 
 
-def _repr_latex_body(eq_latex: str, params: Dict[str, str], operators: Dict[str, str]) -> str:
+def _repr_latex_body(
+    eq_latex: str, params: Dict[str, str], operators: Dict[str, str], blocks: Dict[str, int]
+) -> str:
     """Build the full ``text/latex`` string for `eq_latex` (already
     rendered via :func:`render` in ``"inline"`` mode): expands macros
     (see the module-level note on MathJax's ``\\providecommand``
     limitation), renders in *display* style so limits (e.g. the
     ``argmin`` subscript) appear below the operator rather than beside
-    it, and appends any `params`/`operators` legend lines below the
-    equation, inside the same display, via ``aligned``.
+    it, and appends any `params`/`operators`/`blocks` legend lines below
+    the equation, inside the same display, via ``aligned``.
     """
     eq = expand_macros(eq_latex)
-    lines = _legend_lines(params, operators)
+    lines = _legend_lines(params, operators, blocks)
     if not lines:
         return "$$" + eq + "$$"
     rows = [r"& " + eq] + [r"& " + line for line in lines]
     return r"$$\begin{aligned}" + r" \\ ".join(rows) + r"\end{aligned}$$"
 
 
-def _legend_text_lines(params: Dict[str, str], operators: Dict[str, str]) -> List[str]:
+def _legend_text_lines(
+    params: Dict[str, str], operators: Dict[str, str], blocks: Dict[str, int]
+) -> List[str]:
     """Plain-text equivalent of :func:`_legend_lines`, for :func:`to_text`."""
     lines = []
-    if params:
-        lines.append(
-            "where " + ", ".join("%s = %s" % (_latex_to_text(k), v) for k, v in params.items())
-        )
+    where_items = [_latex_to_text("%s = %s" % (k, v)) for k, v in params.items()]
+    where_items += [_latex_to_text(_block_legend_item(name, n)) for name, n in blocks.items()]
+    if where_items:
+        lines.append("where " + ", ".join(where_items))
     if operators:
         lines.append(", ".join("%s: %s" % (_latex_to_text(k), v) for k, v in operators.items()))
     return lines
@@ -1096,6 +1201,7 @@ def _latex_to_text(text: str) -> str:
     text = text.replace(r"\lVert", "\u2016").replace(r"\rVert", "\u2016")
     text = text.replace(r"\geq", "\u2265").replace(r"\leq", "\u2264")
     text = text.replace(r"\vdots", "\u22ee").replace(r"\iota", "\u03b9")
+    text = text.replace(r"\ldots", "...")
     text = text.replace(r"\begin{pmatrix}", "[").replace(r"\end{pmatrix}", "]")
     text = text.replace(r" \\ ", "; ")
     text = text.replace(r"\sum", "\u03a3").replace(r"\log", "log")
@@ -1114,15 +1220,17 @@ def _latex_to_text(text: str) -> str:
     return re.sub(r" +", " ", text).strip()
 
 
-def _to_text_body(eq_latex: str, params: Dict[str, str], operators: Dict[str, str]) -> str:
+def _to_text_body(
+    eq_latex: str, params: Dict[str, str], operators: Dict[str, str], blocks: Dict[str, int]
+) -> str:
     """Render `eq_latex` (as returned by :meth:`LatexExpr.to_latex`/
-    :meth:`Problem.to_latex`) plus its `params`/`operators` legend as
-    plain, readable text for a terminal, e.g. when an example script is
-    run directly rather than as a notebook (where ``_repr_latex_``
-    instead renders typeset math); see :meth:`LatexExpr.to_text`/
-    :meth:`Problem.to_text`."""
+    :meth:`Problem.to_latex`) plus its `params`/`operators`/`blocks`
+    legend as plain, readable text for a terminal, e.g. when an example
+    script is run directly rather than as a notebook (where
+    ``_repr_latex_`` instead renders typeset math); see
+    :meth:`LatexExpr.to_text`/:meth:`Problem.to_text`."""
     lines = [_latex_to_text(expand_macros(eq_latex))]
-    lines.extend(_legend_text_lines(params, operators))
+    lines.extend(_legend_text_lines(params, operators, blocks))
     return "\n".join(lines)
 
 
@@ -1135,12 +1243,13 @@ class LatexExpr:
     """A thin, displayable wrapper around a single :class:`Node`,
     returned by :func:`functional_latex`/:func:`operator_latex`.
 
-    `params`/`operators` are the "legend" tables (numeric-parameter
-    symbol -> value, operator symbol -> description) accumulated while
-    building `node`, displayed below the equation both by
-    ``_repr_latex_`` (the Jupyter rich-display hook) and by
-    :meth:`to_text`; see :meth:`RenderContext.param`/
-    :meth:`RenderContext.record_operator`.
+    `params`/`operators`/`blocks` are the "legend" tables
+    (numeric-parameter symbol -> value, operator symbol -> description,
+    bare variable name -> block count) accumulated while building
+    `node`, displayed below the equation both by ``_repr_latex_`` (the
+    Jupyter rich-display hook) and by :meth:`to_text`; see
+    :meth:`RenderContext.param`/:meth:`RenderContext.record_operator`/
+    :meth:`RenderContext.note_block`.
     """
 
     def __init__(
@@ -1148,29 +1257,32 @@ class LatexExpr:
         node: Node,
         params: Optional[Dict[str, str]] = None,
         operators: Optional[Dict[str, str]] = None,
+        blocks: Optional[Dict[str, int]] = None,
     ) -> None:
         self.node = node
         self.params = params or {}
         self.operators = operators or {}
+        self.blocks = blocks or {}
 
     def to_latex(self, mode: str = "inline") -> str:
         """Render this expression to a LaTeX string; see :func:`render`
         for the meaning of `mode`. Does not include the `params`/
-        `operators` legend; see :meth:`to_text` (or, for the Jupyter
-        rich-display form, ``_repr_latex_``)."""
+        `operators`/`blocks` legend; see :meth:`to_text` (or, for the
+        Jupyter rich-display form, ``_repr_latex_``)."""
         return render(self.node, mode)
 
     def to_text(self) -> str:
         """Render as readable plain text (no LaTeX markup), including
-        the `params`/`operators` legend. Also used by ``__str__``
-        (hence ``print()``/``str()``)."""
-        return _to_text_body(self.to_latex("inline"), self.params, self.operators)
+        the `params`/`operators`/`blocks` legend. Also used by
+        ``__str__`` (hence ``print()``/``str()``)."""
+        return _to_text_body(self.to_latex("inline"), self.params, self.operators, self.blocks)
 
     def _repr_latex_(self) -> str:
         """Jupyter's rich-display hook: the LaTeX form of :meth:`to_text`
-        (macro-expanded, display-style, with the `params`/`operators`
-        legend below the equation via a LaTeX ``aligned`` environment)."""
-        return _repr_latex_body(self.to_latex("inline"), self.params, self.operators)
+        (macro-expanded, display-style, with the `params`/`operators`/
+        `blocks` legend below the equation via a LaTeX ``aligned``
+        environment)."""
+        return _repr_latex_body(self.to_latex("inline"), self.params, self.operators, self.blocks)
 
     def __str__(self) -> str:
         return self.to_text()
@@ -1195,12 +1307,13 @@ class Problem(Node):
     entry point, so it also carries the display conveniences of
     :class:`LatexExpr`.
 
-    `params`/`operators` are the "legend" tables (numeric-parameter
-    symbol -> value, operator symbol -> description) accumulated while
-    building this problem's objective/constraints, displayed below the
-    equation both by ``_repr_latex_`` (the Jupyter rich-display hook)
-    and by :meth:`to_text`; see :meth:`RenderContext.param`/
-    :meth:`RenderContext.record_operator`.
+    `params`/`operators`/`blocks` are the "legend" tables
+    (numeric-parameter symbol -> value, operator symbol -> description,
+    bare variable name -> block count) accumulated while building this
+    problem's objective/constraints, displayed below the equation both
+    by ``_repr_latex_`` (the Jupyter rich-display hook) and by
+    :meth:`to_text`; see :meth:`RenderContext.param`/
+    :meth:`RenderContext.record_operator`/:meth:`RenderContext.note_block`.
     """
 
     var: Union[Node, Sequence[Node]]
@@ -1208,25 +1321,27 @@ class Problem(Node):
     constraints: List[Node] = field(default_factory=list)
     params: Dict[str, str] = field(default_factory=dict)
     operators: Dict[str, str] = field(default_factory=dict)
+    blocks: Dict[str, int] = field(default_factory=dict)
 
     def to_latex(self, mode: str = "inline") -> str:
         """Render this problem to a LaTeX string; see :func:`render` for
-        the meaning of `mode`. Does not include the `params`/`operators`
-        legend; see :meth:`to_text` (or, for the Jupyter rich-display
-        form, ``_repr_latex_``)."""
+        the meaning of `mode`. Does not include the `params`/`operators`/
+        `blocks` legend; see :meth:`to_text` (or, for the Jupyter
+        rich-display form, ``_repr_latex_``)."""
         return render(self, mode)
 
     def to_text(self) -> str:
         """Render as readable plain text (no LaTeX markup), including
-        the `params`/`operators` legend. Also used by ``__str__``
-        (hence ``print()``/``str()``)."""
-        return _to_text_body(self.to_latex("inline"), self.params, self.operators)
+        the `params`/`operators`/`blocks` legend. Also used by
+        ``__str__`` (hence ``print()``/``str()``)."""
+        return _to_text_body(self.to_latex("inline"), self.params, self.operators, self.blocks)
 
     def _repr_latex_(self) -> str:
         """Jupyter's rich-display hook: the LaTeX form of :meth:`to_text`
-        (macro-expanded, display-style, with the `params`/`operators`
-        legend below the equation via a LaTeX ``aligned`` environment)."""
-        return _repr_latex_body(self.to_latex("inline"), self.params, self.operators)
+        (macro-expanded, display-style, with the `params`/`operators`/
+        `blocks` legend below the equation via a LaTeX ``aligned``
+        environment)."""
+        return _repr_latex_body(self.to_latex("inline"), self.params, self.operators, self.blocks)
 
     def __str__(self) -> str:
         return self.to_text()
@@ -1253,7 +1368,7 @@ def functional_latex(f: "functional.Functional", var: str = "x") -> LatexExpr:
     """
     ctx = RenderContext()
     node = functional_node(f, Sym(var, vector=True), ctx)
-    return LatexExpr(node, params=ctx.params, operators=ctx.operators)
+    return LatexExpr(node, params=ctx.params, operators=ctx.operators, blocks=ctx.blocks)
 
 
 def operator_latex(A: "operator.Operator", var: str = "x") -> LatexExpr:
@@ -1261,7 +1376,7 @@ def operator_latex(A: "operator.Operator", var: str = "x") -> LatexExpr:
     a vector named `var`. See :func:`functional_latex`."""
     ctx = RenderContext()
     node = operator_node(A, Sym(var, vector=True), ctx)
-    return LatexExpr(node, params=ctx.params, operators=ctx.operators)
+    return LatexExpr(node, params=ctx.params, operators=ctx.operators, blocks=ctx.blocks)
 
 
 def problem(optimizer: Any) -> Problem:

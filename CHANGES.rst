@@ -125,9 +125,12 @@ Version 0.0.8   (unreleased)
   ``optimize.PDHG``, ``optimize.LinearizedADMM``,
   ``optimize.ProximalADMM``, and ``optimize.NonLinearPADMM``. Renders
   in display style with a legend (below the equation) naming any
-  non-trivial numeric coefficient and any operator appearing in it;
-  elides literal zero terms; and, outside a notebook, prints as plain
-  readable text instead of raw LaTeX.
+  numeric coefficient that differs from its class's own default (a
+  coefficient left at that default is instead shown as a plain
+  constant, e.g. ``1/2``), any operator appearing in the equation, and
+  any problem variable that decomposes into blocks; elides literal
+  zero terms; and, outside a notebook, prints as plain readable text
+  instead of raw LaTeX.
 • Various bug fixes and minor improvements.
 
 

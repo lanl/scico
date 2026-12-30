@@ -170,14 +170,14 @@ class TestFunctionalComposites:
         assert expr.params == {r"\lambda_{1}": "0.3", r"\lambda_{2}": "0.7"}
 
     def test_proximal_average_default_equal_weights(self):
-        # Equal (default) weights for two terms are 0.5 each, not 1, so
-        # they are NOT elided -- only an exact weight of 1 is. Each
-        # occurrence gets its own symbol, even though the values happen
-        # to coincide (they may not, in general, e.g. unequal weights).
+        # Equal (default) weights for two terms are ProximalAverage's own
+        # default (1/n each = 0.5 for two terms), so -- like any other
+        # functional/loss scaling left at its class default -- they are
+        # shown as the plain constant "1/2", not assigned a symbol.
         f = functional.ProximalAverage([functional.L1Norm(), functional.L2Norm()])
         expr = latex.functional_latex(f)
-        assert expr.to_latex() == r"\lambda_{1} \norm{\mb{x}}_1 + \lambda_{2} \norm{\mb{x}}_2"
-        assert expr.params == {r"\lambda_{1}": "0.5", r"\lambda_{2}": "0.5"}
+        assert expr.to_latex() == r"1/2 \norm{\mb{x}}_1 + 1/2 \norm{\mb{x}}_2"
+        assert expr.params == {}
 
 
 # ----------------------------------------------------------------------
@@ -194,19 +194,23 @@ class TestLoss:
         assert latex.functional_latex(obj).to_latex() == r"\norm{\mb{y} - \mb{x}}_1"
 
     def test_squaredl2loss_unweighted(self):
+        # The default scale (0.5) is shown as the plain constant "1/2",
+        # not assigned a symbol -- see TestDefaultScaling for dedicated
+        # coverage of default-vs-explicit scaling.
         obj = loss.SquaredL2Loss(y=self.y)
-        assert latex.functional_latex(obj).to_latex() == r"\lambda_{1} \norm{\mb{y} - \mb{x}}_2^2"
+        assert latex.functional_latex(obj).to_latex() == r"1/2 \norm{\mb{y} - \mb{x}}_2^2"
 
     def test_squaredl2loss_weighted(self):
         W = linop.Diagonal(snp.ones(8))
         obj = loss.SquaredL2Loss(y=self.y, W=W)
-        assert latex.functional_latex(obj).to_latex() == r"\lambda_{1} \norm{\mb{y} - \mb{x}}_W^2"
+        assert latex.functional_latex(obj).to_latex() == r"1/2 \norm{\mb{y} - \mb{x}}_W^2"
 
     def test_squaredl2loss_with_operator(self):
         A = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
         obj = loss.SquaredL2Loss(y=self.y, A=A)
         expr = latex.functional_latex(obj)
-        assert expr.to_latex() == r"\lambda_{1} \norm{\mb{y} - H \mb{x}}_2^2"
+        assert expr.to_latex() == r"1/2 \norm{\mb{y} - H \mb{x}}_2^2"
+        assert expr.params == {}
         assert expr.operators == {"H": "circular convolution"}
 
     def test_poissonloss(self):
@@ -216,17 +220,13 @@ class TestLoss:
 
     def test_squaredl2squaredabsloss(self):
         obj = loss.SquaredL2SquaredAbsLoss(y=self.y)
-        assert (
-            latex.functional_latex(obj).to_latex()
-            == r"\lambda_{1} \norm{\mb{y} - \abs{\mb{x}}^{2}}_2^2"
-        )
+        assert latex.functional_latex(obj).to_latex() == r"1/2 \norm{\mb{y} - \abs{\mb{x}}^{2}}_2^2"
 
     def test_squaredl2squaredabsloss_with_operator(self):
         A = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
         obj = loss.SquaredL2SquaredAbsLoss(y=self.y, A=A)
         assert (
-            latex.functional_latex(obj).to_latex()
-            == r"\lambda_{1} \norm{\mb{y} - \abs{H \mb{x}}^{2}}_2^2"
+            latex.functional_latex(obj).to_latex() == r"1/2 \norm{\mb{y} - \abs{H \mb{x}}^{2}}_2^2"
         )
 
 
@@ -386,14 +386,16 @@ class TestRenderModes:
         # When there is a params/operators legend, it is appended below
         # the equation (via a LaTeX `aligned` environment, so it is
         # guaranteed to render on its own line regardless of surrounding
-        # HTML), not inlined into the equation itself.
+        # HTML), not inlined into the equation itself. A non-default
+        # `scale` is used so that this term still produces a `params`
+        # entry (see TestDefaultScaling for default-vs-explicit scaling).
         A = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
-        obj = loss.SquaredL2Loss(y=snp.zeros(8), A=A)
+        obj = loss.SquaredL2Loss(y=snp.zeros(8), A=A, scale=0.7)
         expr = latex.functional_latex(obj)
         text = expr._repr_latex_()
         assert text.startswith(r"$$\begin{aligned}")
         assert text.endswith(r"\end{aligned}$$")
-        assert r"\text{where } \lambda_{1} = 0.5" in text
+        assert r"\text{where } \lambda_{1} = 0.7" in text
         assert r"H: \text{circular convolution}" in text
 
 
@@ -430,14 +432,15 @@ class TestOptimizerProblems:
         self.g = functional.L1Norm()
 
     def test_pgm(self):
-        # PGM docstring: argmin_x f(x) + g(x).
+        # PGM docstring: argmin_x f(x) + g(x). self.f's default scale
+        # (0.5) is shown as the plain constant "1/2", not assigned a
+        # symbol.
         solver = PGM(f=self.f, g=self.g, L0=1.0, x0=self.y)
         p = latex.problem(solver)
         assert (
-            p.to_latex()
-            == r"\argmin_{\mb{x}} \; \lambda_{1} \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{x}}_1"
+            p.to_latex() == r"\argmin_{\mb{x}} \; 1/2 \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{x}}_1"
         )
-        assert p.params == {r"\lambda_{1}": "0.5"}
+        assert p.params == {}
 
     def test_pdhg(self):
         # PDHG docstring: argmin_x f(x) + g(Cx).
@@ -445,9 +448,9 @@ class TestOptimizerProblems:
         solver = PDHG(f=self.f, g=self.g, C=C, tau=1e-2, sigma=1e-2, x0=self.y, z0=snp.zeros((8,)))
         p = latex.problem(solver)
         assert p.to_latex() == (
-            r"\argmin_{\mb{x}} \; \lambda_{1} \norm{\mb{y} - \mb{x}}_2^2 + \norm{D \mb{x}}_1"
+            r"\argmin_{\mb{x}} \; 1/2 \norm{\mb{y} - \mb{x}}_2^2 + \norm{D \mb{x}}_1"
         )
-        assert p.params == {r"\lambda_{1}": "0.5"}
+        assert p.params == {}
         assert p.operators == {"D": "finite difference"}
 
     def test_admm(self):
@@ -464,7 +467,7 @@ class TestOptimizerProblems:
         )
         p = latex.problem(solver)
         assert p.to_latex() == (
-            r"\argmin_{\mb{x}} \; \lambda_{1} \norm{\mb{y} - \mb{x}}_2^2 + \norm{D \mb{x}}_1 \;\; "
+            r"\argmin_{\mb{x}} \; 1/2 \norm{\mb{y} - \mb{x}}_2^2 + \norm{D \mb{x}}_1 \;\; "
             r"\text{subject to} \;\; \mb{x} \geq 0"
         )
         assert p.operators == {"D": "finite difference"}
@@ -475,7 +478,7 @@ class TestOptimizerProblems:
         solver = LinearizedADMM(f=self.f, g=self.g, C=C, mu=1e-2, nu=1e-2, x0=self.y)
         p = latex.problem(solver)
         assert p.to_latex() == (
-            r"\argmin_{\mb{x}} \; \lambda_{1} \norm{\mb{y} - \mb{x}}_2^2 + \norm{D \mb{x}}_1"
+            r"\argmin_{\mb{x}} \; 1/2 \norm{\mb{y} - \mb{x}}_2^2 + \norm{D \mb{x}}_1"
         )
 
     def test_proximal_admm(self):
@@ -486,14 +489,16 @@ class TestOptimizerProblems:
         solver = ProximalADMM(f=self.f, g=self.g, A=A, rho=1.0, mu=1e-2, nu=1e-2, x0=self.y)
         p = latex.problem(solver)
         assert p.to_latex() == (
-            r"\argmin_{\mb{x}, \mb{z}} \; \lambda_{1} \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{z}}_1 "
+            r"\argmin_{\mb{x}, \mb{z}} \; 1/2 \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{z}}_1 "
             r"\;\; \text{subject to} \;\; \mb{x} - \mb{z} = 0"
         )
-        assert p.params == {r"\lambda_{1}": "0.5"}
+        assert p.params == {}
         assert p.operators == {}
 
     def test_proximal_admm_explicit_b_and_c(self):
-        # B's non-trivial "2" scale IS symbolized, as a second parameter.
+        # B's non-trivial "2" scale IS symbolized (ScaledIdentity's scale
+        # has no "default" concept at all -- it is always explicit -- so
+        # it is always symbolized).
         A = linop.Identity(self.y.shape)
         B = linop.ScaledIdentity(2.0, input_shape=self.y.shape)
         c = 3.5
@@ -502,10 +507,10 @@ class TestOptimizerProblems:
         )
         p = latex.problem(solver)
         assert p.to_latex() == (
-            r"\argmin_{\mb{x}, \mb{z}} \; \lambda_{1} \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{z}}_1 "
-            r"\;\; \text{subject to} \;\; \mb{x} + \lambda_{2} \mb{z} = 3.5"
+            r"\argmin_{\mb{x}, \mb{z}} \; 1/2 \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{z}}_1 "
+            r"\;\; \text{subject to} \;\; \mb{x} + \lambda_{1} \mb{z} = 3.5"
         )
-        assert p.params == {r"\lambda_{1}": "0.5", r"\lambda_{2}": "2"}
+        assert p.params == {r"\lambda_{1}": "2"}
 
     def test_proximal_admm_array_c_falls_back_to_symbol(self):
         A = linop.Identity(self.y.shape)
@@ -513,7 +518,7 @@ class TestOptimizerProblems:
         solver = ProximalADMM(f=self.f, g=self.g, A=A, c=c, rho=1.0, mu=1e-2, nu=1e-2, x0=self.y)
         text = latex.problem(solver).to_latex()
         assert text == (
-            r"\argmin_{\mb{x}, \mb{z}} \; \lambda_{1} \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{z}}_1 "
+            r"\argmin_{\mb{x}, \mb{z}} \; 1/2 \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{z}}_1 "
             r"\;\; \text{subject to} \;\; \mb{x} - \mb{z} = \mb{c}"
         )
 
@@ -529,7 +534,7 @@ class TestOptimizerProblems:
         )
         text = latex.problem(solver).to_latex()
         assert text == (
-            r"\argmin_{\mb{x}, \mb{z}} \; \lambda_{1} \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{z}}_1 "
+            r"\argmin_{\mb{x}, \mb{z}} \; 1/2 \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{z}}_1 "
             r"\;\; \text{subject to} \;\; H(\mb{x}, \mb{z}) = 0"
         )
 
@@ -601,6 +606,125 @@ class TestLegend:
 
 
 # ----------------------------------------------------------------------
+# Default-vs-explicit scaling: a loss/functional `scale` (or a
+# ProximalAverage weight) left at its class's own default is shown as a
+# plain constant, not assigned a symbol; only a value different from
+# that default is symbolized.
+# ----------------------------------------------------------------------
+
+
+class TestDefaultScaling:
+    def test_frac_num_renders_half_as_fraction(self):
+        assert latex._frac_num(0.5) == "1/2"
+        assert latex._frac_num(0.25) == "0.25"
+
+    def test_init_default_finds_class_own_default(self):
+        assert latex._init_default(loss.SquaredL2Loss, "scale") == 0.5
+
+    def test_init_default_returns_none_when_param_absent(self):
+        # SVMBIRSquaredL2Loss forwards `scale` only via **kwargs, so it
+        # has no literal `scale` parameter in its own __init__ signature.
+        assert latex._init_default(SVMBIRSquaredL2Loss, "scale") is None
+
+    def test_default_scale_shown_as_constant(self):
+        obj = loss.SquaredL2Loss(y=snp.zeros(8))
+        expr = latex.functional_latex(obj)
+        assert expr.params == {}
+        assert expr.to_latex() == r"1/2 \norm{\mb{y} - \mb{x}}_2^2"
+
+    def test_non_default_scale_is_symbolized(self):
+        obj = loss.SquaredL2Loss(y=snp.zeros(8), scale=0.3)
+        expr = latex.functional_latex(obj)
+        assert expr.params == {r"\lambda_{1}": "0.3"}
+        assert expr.to_latex() == r"\lambda_{1} \norm{\mb{y} - \mb{x}}_2^2"
+
+    def test_poisson_loss_default_scale_shown_as_constant(self):
+        obj = loss.PoissonLoss(y=snp.zeros(8))
+        assert latex.functional_latex(obj).params == {}
+
+    def test_poisson_loss_non_default_scale_is_symbolized(self):
+        obj = loss.PoissonLoss(y=snp.zeros(8), scale=0.3)
+        assert latex.functional_latex(obj).params == {r"\lambda_{1}": "0.3"}
+
+    def test_proximal_average_unequal_weights_are_symbolized(self):
+        # Unequal weights (necessarily different from the equal-weight
+        # default for two terms, 0.5 each) are symbolized; see
+        # test_proximal_average_default_equal_weights above for the
+        # contrasting default case.
+        f = functional.ProximalAverage(
+            [functional.L1Norm(), functional.L2Norm()], alpha_list=[0.3, 0.7]
+        )
+        expr = latex.functional_latex(f)
+        assert expr.params == {r"\lambda_{1}": "0.3", r"\lambda_{2}": "0.7"}
+
+
+# ----------------------------------------------------------------------
+# Block-variable legend: a bare problem-variable symbol (e.g. ProximalADMM's
+# "z") that decomposes into blocks (via a SeparableFunctional or a
+# block-diagonal stack operator) is noted as such in the "where" legend.
+# ----------------------------------------------------------------------
+
+
+class TestBlockLegend:
+    def test_block_legend_item_lists_blocks(self):
+        assert latex._block_legend_item("z", 2) == r"\mathbf{z} = (\mathbf{z}_{1}, \mathbf{z}_{2})"
+
+    def test_block_legend_item_truncates_beyond_four(self):
+        assert latex._block_legend_item("z", 6) == (
+            r"\mathbf{z} = (\mathbf{z}_{1}, \mathbf{z}_{2}, \ldots, \mathbf{z}_{6})"
+        )
+
+    def test_separable_functional_records_block_count(self):
+        f = functional.SeparableFunctional([functional.L1Norm(), functional.L2Norm()])
+        expr = latex.functional_latex(f, var="z")
+        assert expr.blocks == {"z": 2}
+
+    def test_diagonal_stack_records_block_count(self):
+        A = linop.Identity(input_shape=(8,))
+        H = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
+        stack = linop.DiagonalStack([A, H])
+        expr = latex.operator_latex(stack, var="z")
+        assert expr.blocks == {"z": 2}
+
+    def test_diagonal_replicated_records_true_block_count_even_when_truncated(self):
+        H = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
+        replicated = linop.DiagonalReplicated(H, replicates=100)
+        expr = latex.operator_latex(replicated, var="z")
+        assert expr.blocks == {"z": 100}
+
+    def test_nested_separable_does_not_record_bare_variable(self):
+        # Regression test, mirroring
+        # test_separable_threads_through_its_actual_argument: when the
+        # SeparableFunctional acts on an already-transformed argument
+        # (here, via ComposedFunctional), there is no single bare
+        # problem-variable symbol to describe as block-structured, so no
+        # block-legend entry is recorded.
+        sep = functional.SeparableFunctional([functional.L1Norm(), functional.L2Norm()])
+        A = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
+        f = functional.ComposedFunctional(sep, A)
+        assert latex.functional_latex(f).blocks == {}
+
+    def test_proximal_admm_problem_includes_block_legend(self):
+        # Mirrors the deconv_tv_padmm example: g is a SeparableFunctional
+        # over the "z" block variable, whose two blocks should show up
+        # in the "where" legend, both in LaTeX and in plain text.
+        y = snp.zeros(8)
+        A = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
+        g0 = loss.SquaredL2Loss(y=y)
+        g1 = 2.0e-2 * functional.L21Norm()
+        g = functional.SeparableFunctional((g0, g1))
+        D = linop.FiniteDifference(input_shape=(8,), circular=True)
+        stacked = linop.VerticalStack((A, D))
+        solver = ProximalADMM(
+            f=functional.ZeroFunctional(), g=g, A=stacked, rho=1.0, mu=1e-2, nu=1e-2, x0=y
+        )
+        p = latex.problem(solver)
+        assert p.blocks == {"z": 2}
+        assert r"\mathbf{z} = (\mathbf{z}_{1}, \mathbf{z}_{2})" in p._repr_latex_()
+        assert "\U0001d433 = (\U0001d433\u2081, \U0001d433\u2082)" in p.to_text()  # "𝐳 = (𝐳₁, 𝐳₂)"
+
+
+# ----------------------------------------------------------------------
 # Plain-text (terminal) rendering.
 # ----------------------------------------------------------------------
 
@@ -611,12 +735,14 @@ class TestToText:
         assert expr.to_text() == "\u2016 \U0001d431 \u2016\u2081"  # "‖ 𝐱 ‖₁"
 
     def test_includes_legend(self):
+        # A non-default `scale` is used so that this term still produces
+        # a `params` entry (see TestDefaultScaling).
         A = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
-        obj = loss.SquaredL2Loss(y=snp.zeros(8), A=A)
+        obj = loss.SquaredL2Loss(y=snp.zeros(8), A=A, scale=0.7)
         text = latex.functional_latex(obj).to_text()
         lines = text.split("\n")
         assert len(lines) == 3
-        assert lines[1] == "where \u03bb\u2081 = 0.5"  # "where λ₁ = 0.5"
+        assert lines[1] == "where \u03bb\u2081 = 0.7"  # "where λ₁ = 0.7"
         assert lines[2] == "H: circular convolution"
 
     def test_str_matches_to_text(self):
@@ -657,18 +783,24 @@ class TestSVMBIR:
         assert latex.operator_latex(self.A).to_latex() == r"P \mb{x}"
 
     def test_svmbir_extended_loss(self):
+        # SVMBIRExtendedLoss's own default scale (0.5) is shown as the
+        # plain constant "1/2", not assigned a symbol.
         f = SVMBIRExtendedLoss(y=self.y, A=self.A, positivity=False)
         text = latex.functional_latex(f).to_latex()
-        assert text == r"\lambda_{1} \norm{\mb{y} - P \mb{x}}_2^2"
+        assert text == r"1/2 \norm{\mb{y} - P \mb{x}}_2^2"
 
     def test_svmbir_extended_loss_positivity(self):
         f = SVMBIRExtendedLoss(y=self.y, A=self.A, positivity=True)
         text = latex.functional_latex(f).to_latex()
-        assert text == r"\lambda_{1} \norm{\mb{y} - P \mb{x}}_2^2 + \iota_{\mb{x} \geq 0}(\mb{x})"
+        assert text == r"1/2 \norm{\mb{y} - P \mb{x}}_2^2 + \iota_{\mb{x} \geq 0}(\mb{x})"
 
     def test_svmbir_squared_l2_loss(self):
         # SVMBIRSquaredL2Loss always forces positivity=False, so it renders
-        # identically to the plain weighted-squared-L2 formula.
+        # identically to the plain weighted-squared-L2 formula. Its own
+        # __init__ forwards `scale` only via **kwargs (no literal `scale`
+        # parameter in its own signature), so its default cannot be
+        # introspected and it is always symbolized -- unlike
+        # SVMBIRExtendedLoss above.
         f = SVMBIRSquaredL2Loss(y=self.y, A=self.A)
         text = latex.functional_latex(f).to_latex()
         assert text == r"\lambda_{1} \norm{\mb{y} - P \mb{x}}_2^2"

@@ -342,6 +342,7 @@ class ProximalADMM(ProximalADMMBase):
             constraints=[latex.Constraint(constraint_latex)],
             params=ctx.params,
             operators=ctx.operators,
+            blocks=ctx.blocks,
         )
 
     def norm_primal_residual(
@@ -594,6 +595,7 @@ class NonLinearPADMM(ProximalADMMBase):
             constraints=[latex.Constraint(constraint_latex)],
             params=ctx.params,
             operators=ctx.operators,
+            blocks=ctx.blocks,
         )
 
     def norm_primal_residual(
