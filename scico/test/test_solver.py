@@ -246,6 +246,73 @@ def test_minimize_blockarray(dtype, method):
     np.testing.assert_allclose(solver._ravel(out.x), expected, rtol=5e-4)
 
 
+class TestMinimizeParams:
+    """Test parameters passed through to :func:`scipy.optimize.minimize`."""
+
+    def setup_method(self):
+        self.y = snp.array([3.0, -2.0], dtype=snp.float32)  # unconstrained solution
+        self.x0 = snp.zeros((2,), dtype=snp.float32)
+        self.f = lambda x: snp.sum((x - self.y) ** 2)
+
+    @pytest.mark.parametrize("method", ["TNC", "SLSQP"])
+    def test_single_precision(self, method):
+        out = solver.minimize(self.f, x0=self.x0, method=method)
+        assert out.x.dtype == self.x0.dtype
+        np.testing.assert_allclose(out.x, self.y, rtol=1e-3)
+
+    @pytest.mark.parametrize(
+        "method", ["L-BFGS-B", "TNC", "SLSQP", "trust-constr", "Nelder-Mead", "Powell"]
+    )
+    def test_bounds(self, method):
+        out = solver.minimize(self.f, x0=self.x0, method=method, bounds=[(0, 1), (0, 1)])
+        np.testing.assert_allclose(out.x, [1.0, 0.0], atol=1e-2)
+
+    def test_bounds_complex(self):
+        y = snp.array([3.0 - 2.0j, -1.0 + 4.0j], dtype=snp.complex64)
+        f = lambda x: snp.sum(snp.abs(x - y) ** 2)
+        # bounds on real parts followed by bounds on imaginary parts
+        bounds = [(0, 1), (0, 1), (-1, 0), (0, 2)]
+        out = solver.minimize(f, x0=snp.zeros_like(y), bounds=bounds)
+        assert out.x.dtype == y.dtype
+        np.testing.assert_allclose(out.x, [1.0 - 1.0j, 0.0 + 2.0j], atol=1e-3)
+
+    def test_bounds_blockarray(self):
+        y = snp.blockarray((self.y, snp.array([5.0, 0.5], dtype=snp.float32)))
+        f = lambda x: snp.sum((x[0] - y[0]) ** 2) + snp.sum((x[1] - y[1]) ** 2)
+        bounds = [(0, 1), (0, 1), (0, 2), (0, 2)]
+        out = solver.minimize(f, x0=snp.zeros_like(y), bounds=bounds)
+        assert out.x.shape == y.shape
+        np.testing.assert_allclose(solver._ravel(out.x), [1.0, 0.0, 2.0, 0.5], atol=1e-3)
+
+    @pytest.mark.parametrize("method", ["SLSQP", "trust-constr"])
+    def test_constraints(self, method):
+        constraints = {"type": "eq", "fun": lambda x: x[0] + x[1] - 5.0}
+        out = solver.minimize(self.f, x0=self.x0, method=method, constraints=constraints)
+        np.testing.assert_allclose(out.x, [5.0, 0.0], atol=1e-2)
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"hess": lambda x: 2.0 * np.eye(2)},
+            {"hessp": lambda x, p: 2.0 * p},
+        ],
+    )
+    def test_hess(self, kwargs):
+        # method trust-ncg fails if neither hess nor hessp is provided
+        out = solver.minimize(self.f, x0=self.x0, method="trust-ncg", **kwargs)
+        np.testing.assert_allclose(out.x, self.y, rtol=1e-3)
+
+    def test_tol(self):
+        out = solver.minimize(self.f, x0=self.x0, method="CG", tol=1e3)
+        assert out.nit == 0  # norm of initial gradient is less than tol
+
+    def test_callback(self):
+        iterates = []
+        out = solver.minimize(self.f, x0=self.x0, callback=lambda xk: iterates.append(xk.copy()))
+        assert len(iterates) == out.nit
+        np.testing.assert_allclose(iterates[-1], out.x, rtol=1e-5)
+
+
 def test_split_join_array():
     x, key = random.randn((4, 4), dtype=np.complex64)
     x_s = solver._split_real_imag(x)

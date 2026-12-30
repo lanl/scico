@@ -231,6 +231,14 @@ def minimize(
           supported.
         - Functions mapping from complex arrays -> float are supported.
 
+    Parameters `hess`, `hessp`, `bounds`, `constraints`, `tol`, and
+    `callback` are passed directly to :func:`scipy.optimize.minimize`.
+    They apply to the real-valued vector on which it operates rather than
+    to an array with the shape and dtype of `x0`. This vector is obtained
+    by flattening `x0`, with blocks of a :class:`.BlockArray` concatenated
+    in order. If `x0` is complex, the real part of the array (or of each
+    block) is followed by the corresponding imaginary part.
+
     For more detail, including descriptions of the optimization methods
     and custom minimizers, refer to the original docs for
     :func:`scipy.optimize.minimize`.
@@ -270,10 +278,16 @@ def minimize(
         nonlocal res  # To use the external res
         res = spopt.minimize(
             min_func,
-            x0=x0,
+            x0=np.asarray(x0, dtype=np.float64),  # required by some methods, e.g. TNC and SLSQP
             args=args,
             jac=jac,
             method=method,
+            hess=hess,
+            hessp=hessp,
+            bounds=bounds,
+            constraints=constraints,
+            tol=tol,
+            callback=callback,
             options=options,
         )  # Return OptimizeResult with x0 as ndarray
         return res.x.astype(x0_dtype)
