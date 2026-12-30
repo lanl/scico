@@ -70,6 +70,7 @@ import scico.linop as linop
 import scico.loss as loss
 import scico.operator as operator
 from scico._latex_macros import latex_newcommands
+from scico.numpy import BlockArray
 
 __all__ = [
     "RenderContext",
@@ -255,12 +256,16 @@ def render(node: Node, mode: str = "inline") -> str:
         node: Root of the (sub-)tree to render.
         mode: ``"inline"`` for bare LaTeX using SCICO's documentation
             macros (see :mod:`scico._latex_macros`), suitable for
-            embedding in a docstring, a Jupyter ``Math()`` display, or
-            any context where those macros are already defined (e.g.
-            SCICO's own Sphinx docs). ``"standalone"`` additionally
-            prepends a ``\newcommand`` preamble defining those macros,
-            so the result does not depend on an external definition and
-            can be compiled on its own (e.g. with ``xelatex``).
+            embedding in a docstring or any other context where those
+            macros are already defined (e.g. SCICO's own Sphinx docs).
+            ``"standalone"`` additionally prepends a ``\providecommand``
+            preamble defining those macros (a no-op if they are already
+            defined, so it is safe to use even where ``"inline"`` would
+            also have worked), so the result does not depend on an
+            external definition and can be compiled, or rendered by
+            MathJax, entirely on its own (e.g. with ``xelatex``, or in a
+            Jupyter notebook with no SCICO-specific MathJax
+            configuration loaded).
 
     Returns:
         The rendered LaTeX string.
@@ -462,10 +467,23 @@ _INDICATOR_CONSTRAINTS: Dict[Type, Any] = {
 
 LOSS_BUILDERS: Dict[Type, Any] = {}
 
+
+def _scaled_identity_scalar(A: "linop.ScaledIdentity") -> Any:
+    """Return the single scalar underlying a :class:`.ScaledIdentity`.
+    `.diagonal` (the public property; `.scale`/`._scalar` is private) is
+    that scalar directly when `A.input_shape` is a plain :class:`Shape`,
+    but a :class:`.BlockArray` replicating the same scalar once per
+    block when `A.input_shape` is nested/block (e.g. the default `B` of
+    a :class:`.ProximalADMM` built from a block-shaped `A`) -- in the
+    latter case, any one block is representative."""
+    diag = A.diagonal
+    if isinstance(diag, BlockArray):
+        return diag[0]
+    return diag
+
+
 OPERATOR_BUILDERS: Dict[Type, OperatorBuilder] = {
-    # ScaledIdentity.scale is private (`._scalar`); `.diagonal` is the
-    # public property exposing the same value.
-    linop.ScaledIdentity: lambda A, x, ctx: Scale(Const(_num(A.diagonal)), x),
+    linop.ScaledIdentity: lambda A, x, ctx: Scale(Const(_num(_scaled_identity_scalar(A))), x),
     linop.Diagonal: lambda A, x, ctx: OpApply("W", x),
     linop.CircularConvolve: lambda A, x, ctx: OpApply("H", x),
     linop.Convolve: lambda A, x, ctx: OpApply("H", x),
@@ -478,16 +496,22 @@ OPERATOR_BUILDERS: Dict[Type, OperatorBuilder] = {
 
 def _num(value: Any) -> str:
     """Render a Python scalar as compact LaTeX (e.g. 0.5 not 0.500000,
-    1 not 1.0), leaving an already-LaTeX string untouched."""
+    1 not 1.0), leaving an already-LaTeX string untouched. A complex
+    scalar with a numerically zero imaginary part (e.g. the diagonal of
+    a :class:`.ScaledIdentity` built from a complex-dtype ``-Identity``)
+    is rendered as its real part, rather than an unreadable "(-1+0j)"."""
     if isinstance(value, str):
         return value
     try:
-        fvalue = float(value)
+        cvalue = complex(value)
     except (TypeError, ValueError):
         return str(value)
-    if fvalue == int(fvalue):
-        return str(int(fvalue))
-    return repr(fvalue)
+    if cvalue.imag == 0:
+        fvalue = cvalue.real
+        if fvalue == int(fvalue):
+            return str(int(fvalue))
+        return repr(fvalue)
+    return repr(cvalue)
 
 
 # Tomography/optics operator families each share a single symbol; since
@@ -784,7 +808,12 @@ class LatexExpr:
         return render(self.node, mode)
 
     def _repr_latex_(self) -> str:
-        return "$" + self.to_latex("inline") + "$"
+        # "standalone" mode (a `\providecommand` preamble, which is a
+        # no-op where the macros are already defined) so this renders
+        # correctly in a Jupyter notebook/MathJax context with no
+        # SCICO-specific macro configuration loaded, not just on SCICO's
+        # own docs site.
+        return "$" + self.to_latex("standalone") + "$"
 
     def __str__(self) -> str:
         return self.to_latex("inline")
@@ -818,7 +847,8 @@ class Problem(Node):
         return render(self, mode)
 
     def _repr_latex_(self) -> str:
-        return "$" + self.to_latex("inline") + "$"
+        # See LatexExpr._repr_latex_ for why "standalone" mode is used here.
+        return "$" + self.to_latex("standalone") + "$"
 
     def __str__(self) -> str:
         return self.to_latex("inline")

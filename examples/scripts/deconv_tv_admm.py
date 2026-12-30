@@ -26,7 +26,7 @@ import komplot as kplt
 
 import scico.numpy as snp
 import scico.random
-from scico import functional, linop, loss, metric
+from scico import functional, latex, linop, loss, metric
 from scico.optimize.admm import ADMM, LinearSubproblemSolver
 from scico.util import device_info
 from scico.xdesign import SiemensStar, discrete_phantom
@@ -101,6 +101,14 @@ solver = ADMM(
     subproblem_solver=LinearSubproblemSolver(),
     itstat_options={"display": True, "period": 10},
 )
+
+
+"""
+As in the [companion example](deconv_tv_padmm.rst), the problem form can
+be generated automatically from the solver's own `f`, `g_list`, and
+`C_list`, for comparison with the simpler splitting used here.
+"""
+latex.problem(solver)
 
 
 """

@@ -226,6 +226,23 @@ class TestOperators:
         A = linop.ScaledIdentity(2.0, input_shape=(8,))
         assert latex.operator_latex(A).to_latex() == r"2 \mb{x}"
 
+    def test_scaled_identity_complex_dtype_zero_imaginary_part(self):
+        # A complex-dtype -Identity (e.g. ProximalADMM's default `B`)
+        # has a diagonal like (-1+0j); it should render as "-1", not
+        # the unreadable "(-1+0j)".
+        A = -linop.Identity(input_shape=(8,), input_dtype=snp.complex64)
+        assert latex.operator_latex(A).to_latex() == r"-1 \mb{x}"
+
+    def test_scaled_identity_block_shape(self):
+        # A -Identity built over a block input_shape (e.g. ProximalADMM's
+        # default `B` when `A.output_shape` is itself block-shaped, as it
+        # is for a VerticalStack of operators with differently-shaped
+        # outputs) has a BlockArray .diagonal replicating the same
+        # scalar once per block; it should still render as a single "-1",
+        # not a dump of the BlockArray's repr.
+        A = -linop.Identity(input_shape=((8,), (4,)))
+        assert latex.operator_latex(A).to_latex() == r"-1 \mb{x}"
+
     def test_diagonal(self):
         A = linop.Diagonal(snp.ones(8))
         assert latex.operator_latex(A).to_latex() == r"W \mb{x}"
@@ -326,7 +343,7 @@ class TestRenderModes:
 
     def test_standalone_mode_has_preamble_and_body(self):
         text = latex.functional_latex(functional.L1Norm()).to_latex("standalone")
-        assert text.startswith(r"\newcommand")
+        assert text.startswith(r"\providecommand")
         assert r"\norm{\mb{x}}_1" in text
 
     def test_invalid_mode_raises(self):
@@ -334,8 +351,12 @@ class TestRenderModes:
             latex.functional_latex(functional.L1Norm()).to_latex("bogus")
 
     def test_repr_latex_wraps_in_dollars(self):
+        # _repr_latex_ uses "standalone" mode (a self-contained, "safe
+        # anywhere" \providecommand preamble) rather than "inline", so
+        # it renders correctly in a notebook with no SCICO-specific
+        # MathJax macro configuration loaded.
         expr = latex.functional_latex(functional.L1Norm())
-        assert expr._repr_latex_() == "$" + expr.to_latex() + "$"
+        assert expr._repr_latex_() == "$" + expr.to_latex("standalone") + "$"
 
 
 # ----------------------------------------------------------------------

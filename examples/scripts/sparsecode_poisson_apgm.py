@@ -38,7 +38,7 @@ import matplotlib.pyplot as plt
 
 import scico.numpy as snp
 import scico.random
-from scico import functional, loss
+from scico import functional, latex, loss
 from scico.numpy import BlockArray
 from scico.operator import Operator
 from scico.optimize.pgm import (
@@ -201,6 +201,16 @@ solver = AcceleratedPGM(
     itstat_options={"display": True, "period": 10},
 )
 str_ss = type(solver.step_size).__name__
+
+
+"""
+The problem being solved (the same for every step size variant tried
+below) can be generated automatically from the solver's own `f` and
+`g`. Since `A` has no special-case representation of its own, it is
+represented by an opaque placeholder symbol.
+"""
+latex.problem(solver)
+
 
 print(f"Solving on {device_info()}\n")
 print("============================================================")

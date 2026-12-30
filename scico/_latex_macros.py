@@ -42,7 +42,7 @@ MACROS: Dict[str, List[Union[str, int]]] = {
 
 
 def latex_newcommands(macros: Dict[str, List[Union[str, int]]] = MACROS) -> str:
-    r"""Render `macros` as a block of LaTeX ``\newcommand`` definitions.
+    r"""Render `macros` as a block of LaTeX ``\providecommand`` definitions.
 
     This is the same construction used in
     :code:`docs/source/conf/70-latex.py` to turn the MathJax macro
@@ -51,16 +51,28 @@ def latex_newcommands(macros: Dict[str, List[Union[str, int]]] = MACROS) -> str:
     compilable LaTeX preamble using exactly the same macro vocabulary
     as SCICO's documentation.
 
+    ``\providecommand`` (define only if not already defined) is used
+    rather than ``\newcommand`` so that the generated preamble is safe
+    to use unconditionally: in a context where these names are already
+    registered (e.g. MathJax's site-wide ``tex.macros`` config on the
+    SCICO docs site, or a second :mod:`scico.latex` rendering earlier on
+    the same page/notebook), ``\newcommand`` would raise an "already
+    defined" error, whereas ``\providecommand`` is a silent no-op. This
+    also means the preamble is safe to embed directly inside a single
+    rendered expression (as :func:`scico.latex.render` does in
+    ``standalone`` mode), rather than requiring it to be issued once,
+    separately, before any macro use.
+
     Args:
         macros: Macro dict in the format described by :data:`MACROS`.
 
     Returns:
-        A newline-separated string of ``\newcommand`` definitions.
+        A newline-separated string of ``\providecommand`` definitions.
     """
     lines = []
     for name, value in macros.items():
         if len(value) == 1:
-            lines.append(r"\newcommand{\%s}{%s}" % (name, value[0]))
+            lines.append(r"\providecommand{\%s}{%s}" % (name, value[0]))
         else:
-            lines.append(r"\newcommand{\%s}[%d]{%s}" % (name, int(value[1]), value[0]))
+            lines.append(r"\providecommand{\%s}[%d]{%s}" % (name, int(value[1]), value[0]))
     return "\n".join(lines)
