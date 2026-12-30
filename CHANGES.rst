@@ -27,6 +27,10 @@ Version 0.0.8   (unreleased)
   gave wrong solutions, or raised exceptions, in
   ``optimize.admm.MatrixSubproblemSolver`` when the ``C_i`` (or the loss
   weighting) are ``Identity`` (or scalar ``Diagonal``) operators.
+• Fix ``solver.minimize``, which silently ignored parameters ``hess``,
+  ``hessp``, ``bounds``, ``constraints``, ``tol``, and ``callback``, and
+  which failed for methods ``TNC`` and ``SLSQP`` when ``x0`` was single
+  precision.
 • Computational improvement in ``linop.xray.XRayTransform3D``.
 • Computational improvement in ``functional.Functional.grad``, which
   particularly benefits the ``optimize.PGM`` and
