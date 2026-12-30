@@ -31,6 +31,9 @@ Version 0.0.8   (unreleased)
   ``hessp``, ``bounds``, ``constraints``, ``tol``, and ``callback``, and
   which failed for methods ``TNC`` and ``SLSQP`` when ``x0`` was single
   precision.
+• Fix ``solver.minimize``, which raised an exception for a gradient-based
+  ``method`` (the default, ``L-BFGS-B``, among others) when ``x0`` was a
+  ``BlockArray`` with differently shaped blocks.
 • Computational improvement in ``linop.xray.XRayTransform3D``.
 • Computational improvement in ``functional.Functional.grad``, which
   particularly benefits the ``optimize.PGM`` and
