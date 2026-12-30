@@ -212,6 +212,10 @@ represented by an opaque placeholder symbol.
 latex.problem(solver)
 
 
+"""
+Run the solver and plot the reconstructed signal and convergence
+statistics.
+"""
 print(f"Solving on {device_info()}\n")
 print("============================================================")
 print("Running solver with step size of class: ", str_ss)

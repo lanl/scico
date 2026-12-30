@@ -96,6 +96,9 @@ and `A` (with `B` and `c` left at their defaults).
 latex.problem(solver_tv)
 
 
+"""
+Run the solver.
+"""
 print(f"Solving on {device_info()}\n")
 x_tv = solver_tv.solve()
 print()
@@ -140,6 +143,9 @@ function `H` rather than a pair of linear operators, unlike
 latex.problem(solver_nltv)
 
 
+"""
+Run the solver.
+"""
 x_nltv = solver_nltv.solve()
 hist_nltv = solver_nltv.itstat_object.history(transpose=True)
 
