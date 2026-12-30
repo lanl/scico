@@ -337,7 +337,11 @@ class ProximalADMM(ProximalADMMBase):
         lhs = latex.render(latex.Sum([ax, bz]))
         constraint_latex = r"%s = %s" % (lhs, _const_latex(self.c))
         return latex.Problem(
-            var=[x, z], objective=objective, constraints=[latex.Constraint(constraint_latex)]
+            var=[x, z],
+            objective=objective,
+            constraints=[latex.Constraint(constraint_latex)],
+            params=ctx.params,
+            operators=ctx.operators,
         )
 
     def norm_primal_residual(
@@ -585,7 +589,11 @@ class NonLinearPADMM(ProximalADMMBase):
         h_name = latex._display_name(self.H) or "H"
         constraint_latex = r"%s(%s, %s) = 0" % (h_name, latex.render(x), latex.render(z))
         return latex.Problem(
-            var=[x, z], objective=objective, constraints=[latex.Constraint(constraint_latex)]
+            var=[x, z],
+            objective=objective,
+            constraints=[latex.Constraint(constraint_latex)],
+            params=ctx.params,
+            operators=ctx.operators,
         )
 
     def norm_primal_residual(

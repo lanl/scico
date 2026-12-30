@@ -230,7 +230,13 @@ class ADMM(Optimizer):
                 constraints.append(constraint)
             else:
                 terms.append(latex.functional_node(g_i, arg, ctx))
-        return latex.Problem(var=x, objective=latex.Sum(terms), constraints=constraints)
+        return latex.Problem(
+            var=x,
+            objective=latex.Sum(terms),
+            constraints=constraints,
+            params=ctx.params,
+            operators=ctx.operators,
+        )
 
     def objective(
         self,

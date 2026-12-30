@@ -123,7 +123,11 @@ Version 0.0.8   (unreleased)
   ``Loss``, ``Operator``/``LinearOperator``, and ``Optimizer`` objects
   used to construct it, supporting ``optimize.ADMM``, ``optimize.PGM``,
   ``optimize.PDHG``, ``optimize.LinearizedADMM``,
-  ``optimize.ProximalADMM``, and ``optimize.NonLinearPADMM``.
+  ``optimize.ProximalADMM``, and ``optimize.NonLinearPADMM``. Renders
+  in display style with a legend (below the equation) naming any
+  non-trivial numeric coefficient and any operator appearing in it;
+  elides literal zero terms; and, outside a notebook, prints as plain
+  readable text instead of raw LaTeX.
 • Various bug fixes and minor improvements.
 
 

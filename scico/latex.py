@@ -46,6 +46,21 @@ plain attributes (:class:`.FunctionalSum`, :class:`.ScaledFunctional`,
 recognized structurally (by `isinstance`) and recursed into, rather than
 being entries in the leaf registry.
 
+A literal zero term (e.g. a :class:`.ZeroFunctional`) is elided from a
+sum rather than printed as a cluttering "``0 +``". A non-trivial scalar
+coefficient (a loss/functional `scale`, a :class:`.ProximalAverage`
+weight, ...) is replaced by a symbol (e.g. :math:`\lambda_1`) rather
+than inlined directly, and a named operator (e.g. "H" for a
+:class:`.Convolve`) is likewise just a symbol; both are recorded in a
+:class:`RenderContext`'s :attr:`~RenderContext.params`/
+:attr:`~RenderContext.operators` tables, ending up on :class:`LatexExpr`/
+:class:`Problem` as a "legend" displayed below the equation by
+:meth:`LatexExpr._repr_latex_`/:meth:`LatexExpr.to_text` (and their
+:class:`Problem` equivalents). :meth:`~LatexExpr.to_text` (also used by
+``print()``/``str()``) renders readable plain text instead of LaTeX, for
+use outside a notebook, e.g. when running an example script directly
+from a terminal.
+
 Example:
     >>> import scico.numpy as snp
     >>> from scico.functional import L1Norm
@@ -56,12 +71,14 @@ Example:
     >>> f = SquaredL2Loss(y=y)
     >>> g = L1Norm()
     >>> solver = PGM(f=f, g=g, L0=1.0, x0=y)
-    >>> print(problem(solver).to_latex())  # doctest: +SKIP
-    \argmin_{\mb{x}} \; 0.5 \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{x}}_1
+    >>> print(problem(solver))  # doctest: +SKIP
+    argmin_𝐱 λ₁ ‖ 𝐲 - 𝐱 ‖₂² + ‖ 𝐱 ‖₁
+    where λ₁ = 0.5
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Type, Union
 
@@ -342,7 +359,15 @@ def _render(node: Node, mode: str) -> str:  # noqa: C901
     raise TypeError(f"No renderer registered for node type {type(node)}.")  # pragma: no cover
 
 
+def _is_zero_const(node: Node) -> bool:
+    return isinstance(node, Const) and node.latex == "0"
+
+
 def _render_sum(terms: Sequence[Node], mode: str) -> str:
+    # A literal "0" term (e.g. an ADMM `f`/`g` that is a ZeroFunctional)
+    # carries no information and only clutters the sum, so it is elided
+    # unless it is the only term (an all-zero objective genuinely is 0).
+    terms = [term for term in terms if not _is_zero_const(term)] or terms[:1]
     if not terms:
         return "0"
     parts = [_render(terms[0], mode)]
@@ -393,13 +418,24 @@ class RenderContext:
     """Per-render-call state: assigns stable fallback letters to
     operators that have neither a registry entry nor a `display_name`,
     so that distinct anonymous operators appearing in the same problem
-    get distinct symbols."""
+    get distinct symbols; also accumulates the two "legend" tables
+    (:attr:`params`, :attr:`operators`) displayed below a rendered
+    equation, so a reader does not have to guess what a bare numeric
+    coefficient or a single-letter operator symbol means."""
 
     _LETTERS = "ABCDEFGHJKLMNOPQRSTUVWXYZ"  # I is reserved for the identity
 
     def __init__(self) -> None:
         self._assigned: Dict[int, str] = {}
         self._next = 0
+        #: Numeric-parameter symbol (e.g. ``"\\lambda_{1}"``) -> its
+        #: value, in first-use order; populated by :meth:`param`.
+        self.params: Dict[str, str] = {}
+        self._param_next = 0
+        #: Operator symbol (e.g. ``"H"``) -> a short description of the
+        #: operator class it stands for, in first-use order; populated
+        #: by :meth:`record_operator`.
+        self.operators: Dict[str, str] = {}
 
     def opaque_symbol(self, obj: Any) -> str:
         key = id(obj)
@@ -408,6 +444,31 @@ class RenderContext:
             self._next += 1
             self._assigned[key] = letter
         return self._assigned[key]
+
+    def param(self, value: Any, base: str = r"\lambda") -> "Const":
+        """Return a :class:`Const` node for scalar `value`: `value`
+        itself, verbatim, if it is the trivial coefficient ``"1"`` (a
+        no-op, not worth naming) or ``"-1"`` (so a sum of such terms
+        still renders with the usual "``- x``" sign flip, handled by
+        :func:`_render_sum`, rather than "``+ \\lambda x``"), otherwise a
+        fresh symbol (e.g. ``\\lambda_{1}``) that stands for it,
+        recorded in :attr:`params` for display below the equation."""
+        text = value if isinstance(value, str) else _num(value)
+        if text in ("1", "-1"):
+            return Const(text)
+        self._param_next += 1
+        symbol = r"%s_{%d}" % (base, self._param_next)
+        self.params[symbol] = text
+        return Const(symbol)
+
+    def record_operator(self, symbol: str, cls: Type) -> None:
+        """Record that operator class `cls` was rendered using `symbol`
+        (e.g. ``"H"``), for display below the equation. The first class
+        recorded under a given `symbol` wins; later calls with the same
+        `symbol` (e.g. a second use of the same operator instance) are
+        ignored."""
+        if symbol not in self.operators:
+            self.operators[symbol] = _operator_description(cls)
 
 
 FunctionalBuilder = Any  # Callable[[functional.Functional, Node, RenderContext], Node]
@@ -483,7 +544,7 @@ def _scaled_identity_scalar(A: "linop.ScaledIdentity") -> Any:
 
 
 OPERATOR_BUILDERS: Dict[Type, OperatorBuilder] = {
-    linop.ScaledIdentity: lambda A, x, ctx: Scale(Const(_num(_scaled_identity_scalar(A))), x),
+    linop.ScaledIdentity: lambda A, x, ctx: Scale(ctx.param(_scaled_identity_scalar(A)), x),
     linop.Diagonal: lambda A, x, ctx: OpApply("W", x),
     linop.CircularConvolve: lambda A, x, ctx: OpApply("H", x),
     linop.Convolve: lambda A, x, ctx: OpApply("H", x),
@@ -492,6 +553,32 @@ OPERATOR_BUILDERS: Dict[Type, OperatorBuilder] = {
     linop.SingleAxisFiniteDifference: lambda A, x, ctx: OpApply("D", x),
     linop.MatrixOperator: lambda A, x, ctx: OpApply("A", x),
 }
+
+#: Short, human-readable description of each registered operator leaf
+#: class, used to build the "operator legend" displayed below a
+#: rendered equation (e.g. "H: convolution"). Looked up via
+#: :func:`_operator_description`, which walks the MRO the same way
+#: :func:`_lookup` does, so an unregistered subclass of e.g.
+#: :class:`.Convolve` inherits its description too. Classes with no
+#: entry here (including any third-party/unregistered class reached
+#: only via the opaque-letter fallback) fall back to their own class
+#: name, which is always meaningful even without a hand-written entry.
+OPERATOR_DESCRIPTIONS: Dict[Type, str] = {
+    linop.Diagonal: "diagonal operator",
+    linop.CircularConvolve: "circular convolution",
+    linop.Convolve: "convolution",
+    linop.DFT: "discrete Fourier transform",
+    linop.FiniteDifference: "finite difference",
+    linop.SingleAxisFiniteDifference: "finite difference",
+    linop.MatrixOperator: "matrix multiplication",
+}
+
+
+def _operator_description(cls: Type) -> str:
+    for klass in cls.__mro__:
+        if klass in OPERATOR_DESCRIPTIONS:
+            return OPERATOR_DESCRIPTIONS[klass]
+    return cls.__name__
 
 
 def _num(value: Any) -> str:
@@ -528,6 +615,12 @@ OPERATOR_BUILDERS[_abel.AbelTransform] = lambda A, x, ctx: OpApply("P", x)
 OPERATOR_BUILDERS[_optics.Propagator] = lambda A, x, ctx: OpApply("U", x)
 OPERATOR_BUILDERS[_optics.FraunhoferPropagator] = lambda A, x, ctx: OpApply("U", x)
 
+OPERATOR_DESCRIPTIONS[_xray.XRayTransform2D] = "X-ray transform"
+OPERATOR_DESCRIPTIONS[_xray.XRayTransform3D] = "X-ray transform"
+OPERATOR_DESCRIPTIONS[_abel.AbelTransform] = "Abel transform"
+OPERATOR_DESCRIPTIONS[_optics.Propagator] = "optical propagator"
+OPERATOR_DESCRIPTIONS[_optics.FraunhoferPropagator] = "Fraunhofer propagator"
+
 # scico.linop.xray.svmbir wraps the optional `svmbir` package (not a
 # hard scico dependency, unlike pyabel above) and raises ImportError at
 # import time if it is not installed, so this registration is best
@@ -541,6 +634,7 @@ except ImportError:  # pragma: no cover - exercised only without svmbir installe
 
 if _svmbir_xray is not None:
     OPERATOR_BUILDERS[_svmbir_xray.XRayTransform] = lambda A, x, ctx: OpApply("P", x)
+    OPERATOR_DESCRIPTIONS[_svmbir_xray.XRayTransform] = "X-ray transform"
 
 
 # ----------------------------------------------------------------------
@@ -589,10 +683,10 @@ def functional_node(
         )
     if isinstance(f, functional.ScaledFunctional):
         inner = functional_node(f.functional, x, ctx)
-        scale_text = _num(f.scale)
-        if scale_text == "1":
+        coeff = ctx.param(f.scale)
+        if coeff.latex == "1":
             return inner
-        return Scale(Const(scale_text), inner)
+        return Scale(coeff, inner)
     if isinstance(f, functional.ComposedFunctional):
         return functional_node(f.functional, operator_node(f.linop, x, ctx), ctx)
     if isinstance(f, functional.SeparableFunctional):
@@ -614,8 +708,8 @@ def functional_node(
         terms = []
         for fi, alpha_i in zip(f.func_list, f.alpha_list):
             inner = functional_node(fi, x, ctx)
-            alpha_text = _num(alpha_i)
-            terms.append(inner if alpha_text == "1" else Scale(Const(alpha_text), inner))
+            coeff = ctx.param(alpha_i)
+            terms.append(inner if coeff.latex == "1" else Scale(coeff, inner))
         return Sum(terms)
     if isinstance(f, loss.Loss):
         return _loss_node(f, x, ctx)
@@ -638,8 +732,8 @@ def _loss_node(obj: "loss.Loss", x: Node, ctx: RenderContext) -> Node:
         # own docstrings (e.g. SquaredL2Loss).
         residual = Sub(Sym("y", vector=True), operator_node(obj.A, x, ctx))
         inner = functional_node(obj.f, residual, ctx)
-        scale_text = _num(obj.scale)
-        return inner if scale_text == "1" else Scale(Const(scale_text), inner)
+        coeff = ctx.param(obj.scale)
+        return inner if coeff.latex == "1" else Scale(coeff, inner)
 
     return FuncApply(r"\mathrm{%s}" % type(obj).__name__, x)
 
@@ -654,8 +748,8 @@ def _weighted_squared_l2_loss(obj: Any, x: Node, ctx: RenderContext, transform: 
     identity_weight = isinstance(obj.W, linop.Identity)
     residual = Sub(Sym("y", vector=True), Ax)
     norm = Norm(residual, order=2, squared=True, subscript=None if identity_weight else "W")
-    scale_text = _num(obj.scale)
-    return norm if scale_text == "1" else Scale(Const(scale_text), norm)
+    coeff = ctx.param(obj.scale)
+    return norm if coeff.latex == "1" else Scale(coeff, norm)
 
 
 def _squared_l2_loss(obj: Any, x: Node, ctx: RenderContext) -> Node:
@@ -672,12 +766,12 @@ def _squared_l2_squared_abs_loss(obj: Any, x: Node, ctx: RenderContext) -> Node:
 
 def _poisson_loss(obj: Any, x: Node, ctx: RenderContext) -> Node:
     Ax_latex = render(operator_node(obj.A, x, ctx))
-    scale_text = _num(obj.scale)
+    coeff = ctx.param(obj.scale)
     body = r"\sum_i \left( [%s]_i - y_i \log\left( [%s]_i \right) + \log(y_i!) \right)" % (
         Ax_latex,
         Ax_latex,
     )
-    return Raw(body if scale_text == "1" else r"%s \left( %s \right)" % (scale_text, body))
+    return Raw(body if coeff.latex == "1" else r"%s \left( %s \right)" % (coeff.latex, body))
 
 
 LOSS_BUILDERS.update(
@@ -735,7 +829,10 @@ def operator_node(A: "operator.Operator", x: Node, ctx: Optional[RenderContext] 
     # an expanded stack of its per-axis components.
     builder = _lookup(OPERATOR_BUILDERS, A)
     if builder is not None:
-        return builder(A, x, ctx)
+        node = builder(A, x, ctx)
+        if isinstance(node, OpApply):
+            ctx.record_operator(node.name, type(A))
+        return node
 
     if isinstance(A, linop.ComposedLinearOperator):
         return operator_node(A.A, operator_node(A.B, x, ctx), ctx)
@@ -765,7 +862,9 @@ def operator_node(A: "operator.Operator", x: Node, ctx: Optional[RenderContext] 
             ]
         return Block(items)
 
-    return OpApply(ctx.opaque_symbol(A), x)
+    symbol = ctx.opaque_symbol(A)
+    ctx.record_operator(symbol, type(A))
+    return OpApply(symbol, x)
 
 
 def indicator_constraint(
@@ -791,34 +890,284 @@ def indicator_constraint(
 
 
 # ----------------------------------------------------------------------
+# "Legend" formatting: the numeric-parameter and operator tables
+# accumulated in a RenderContext (see RenderContext.param/record_operator)
+# are rendered as extra lines below the main equation, both in the
+# Jupyter/MathJax display and in plain-text terminal output.
+# ----------------------------------------------------------------------
+
+
+def _legend_lines(params: Dict[str, str], operators: Dict[str, str]) -> List[str]:
+    """Return 0-2 LaTeX strings describing `params`/`operators` (in the
+    form used by :meth:`LatexExpr._repr_latex_`/:meth:`Problem._repr_latex_`),
+    one line per non-empty table, omitting a table with no entries."""
+    lines = []
+    if params:
+        lines.append(
+            r"\text{where } " + r", \ ".join(r"%s = %s" % (k, v) for k, v in params.items())
+        )
+    if operators:
+        lines.append(r", \quad ".join(r"%s: \text{%s}" % (k, v) for k, v in operators.items()))
+    return lines
+
+
+def _repr_latex_body(eq_latex: str, params: Dict[str, str], operators: Dict[str, str]) -> str:
+    """Build the full ``text/latex`` string for `eq_latex` (already
+    rendered via :func:`render` in ``"inline"`` mode): expands macros
+    (see the module-level note on MathJax's ``\\providecommand``
+    limitation), renders in *display* style so limits (e.g. the
+    ``argmin`` subscript) appear below the operator rather than beside
+    it, and appends any `params`/`operators` legend lines below the
+    equation, inside the same display, via ``aligned``.
+    """
+    eq = expand_macros(eq_latex)
+    lines = _legend_lines(params, operators)
+    if not lines:
+        return "$$" + eq + "$$"
+    rows = [r"& " + eq] + [r"& " + line for line in lines]
+    return r"$$\begin{aligned}" + r" \\ ".join(rows) + r"\end{aligned}$$"
+
+
+def _legend_text_lines(params: Dict[str, str], operators: Dict[str, str]) -> List[str]:
+    """Plain-text equivalent of :func:`_legend_lines`, for :func:`to_text`."""
+    lines = []
+    if params:
+        lines.append(
+            "where " + ", ".join("%s = %s" % (_latex_to_text(k), v) for k, v in params.items())
+        )
+    if operators:
+        lines.append(", ".join("%s: %s" % (_latex_to_text(k), v) for k, v in operators.items()))
+    return lines
+
+
+# ----------------------------------------------------------------------
+# Terminal (plain-text) rendering
+#
+# `scico.latex` fully controls the LaTeX vocabulary it generates (the
+# house macros in `scico._latex_macros`, plus a small, fixed set of
+# standard LaTeX commands used directly by `_render`), so a small,
+# tailored converter is more reliable here than a general-purpose LaTeX
+# parser: it never has to handle arbitrary user LaTeX, only the exact
+# constructs this module itself emits.
+# ----------------------------------------------------------------------
+
+_BOLD_LETTERS: Dict[str, str] = {
+    **{c: chr(0x1D400 + i) for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ")},
+    **{c: chr(0x1D41A + i) for i, c in enumerate("abcdefghijklmnopqrstuvwxyz")},
+}
+_BLACKBOARD_LETTERS: Dict[str, str] = {
+    "C": "\u2102",
+    "H": "\u210d",
+    "N": "\u2115",
+    "P": "\u2119",
+    "Q": "\u211a",
+    "R": "\u211d",
+    "Z": "\u2124",
+}
+_SUB_DIGITS = str.maketrans(
+    "0123456789", "\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089"
+)
+_SUP_DIGITS = str.maketrans(
+    "0123456789", "\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079"
+)
+
+#: Lowercase Greek letters used as parameter symbols (currently just
+#: the default base used by :meth:`RenderContext.param`), mapped to
+#: their Unicode character for plain-text display.
+_GREEK_LETTERS: Dict[str, str] = {
+    "alpha": "\u03b1",
+    "beta": "\u03b2",
+    "gamma": "\u03b3",
+    "delta": "\u03b4",
+    "epsilon": "\u03b5",
+    "zeta": "\u03b6",
+    "eta": "\u03b7",
+    "theta": "\u03b8",
+    "lambda": "\u03bb",
+    "mu": "\u03bc",
+    "nu": "\u03bd",
+    "xi": "\u03be",
+    "pi": "\u03c0",
+    "rho": "\u03c1",
+    "sigma": "\u03c3",
+    "tau": "\u03c4",
+    "phi": "\u03c6",
+    "chi": "\u03c7",
+    "psi": "\u03c8",
+    "omega": "\u03c9",
+}
+
+
+def _bold_text(s: str) -> str:
+    return "".join(_BOLD_LETTERS.get(c, c) for c in s)
+
+
+def _blackboard_text(s: str) -> str:
+    return "".join(_BLACKBOARD_LETTERS.get(c, c) for c in s)
+
+
+def _h0(fn: Any) -> Any:
+    fn.nargs = 0
+    return fn
+
+
+def _h1(fn: Any) -> Any:
+    fn.nargs = 1
+    return fn
+
+
+#: Single-argument/zero-argument standard LaTeX commands this module's
+#: renderer uses directly (i.e. not through `scico._latex_macros`),
+#: mapped to a plain-text equivalent; used by :func:`_convert_commands`.
+_TEXT_COMMANDS: Dict[str, Any] = {
+    "mathbf": _h1(_bold_text),
+    "boldsymbol": _h1(_bold_text),
+    "mathbb": _h1(_blackboard_text),
+    "mathrm": _h1(lambda s: s),
+    "mathop": _h1(lambda s: s),
+    "text": _h1(lambda s: s),
+}
+
+
+def _convert_commands(text: str, handlers: Dict[str, Any]) -> str:
+    """Replace every use of a command in `handlers` with its plain-text
+    equivalent (recursively converting the command's own argument
+    first, so e.g. ``\\mathop{\\mathrm{argmin}}`` works), passing any
+    unrecognized command or character through unchanged."""
+    out: List[str] = []
+    i = 0
+    n = len(text)
+    names = sorted(handlers.keys(), key=len, reverse=True)
+    while i < n:
+        if text[i] == "\\":
+            for name in names:
+                end = i + 1 + len(name)
+                if text[i + 1 : end] == name and not (end < n and text[end].isalpha()):
+                    handler = handlers[name]
+                    if handler.nargs == 0:
+                        out.append(handler())
+                        i = end
+                        break
+                    if end < n and text[end] == "{":
+                        depth = 1
+                        j = end + 1
+                        while j < n and depth > 0:
+                            if text[j] == "{":
+                                depth += 1
+                            elif text[j] == "}":
+                                depth -= 1
+                            j += 1
+                        out.append(handler(_convert_commands(text[end + 1 : j - 1], handlers)))
+                        i = j
+                        break
+            else:
+                out.append(text[i])
+                i += 1
+                continue
+            continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
+def _convert_scripts(text: str) -> str:
+    """Replace a ``_{digits}``/``_x`` subscript or ``^{digits}``/``^x``
+    superscript with its Unicode equivalent where the content is purely
+    digits, else with a plain ``_content``/``^content`` fallback."""
+
+    def _sub(m: "re.Match") -> str:
+        content = m.group(1) if m.group(1) is not None else m.group(2)
+        return content.translate(_SUB_DIGITS) if content.isdigit() else "_" + content
+
+    def _sup(m: "re.Match") -> str:
+        content = m.group(1) if m.group(1) is not None else m.group(2)
+        return content.translate(_SUP_DIGITS) if content.isdigit() else "^" + content
+
+    text = re.sub(r"_\{([^{}]*)\}|_(\S)", _sub, text)
+    text = re.sub(r"\^\{([^{}]*)\}|\^(\S)", _sup, text)
+    return text
+
+
+def _latex_to_text(text: str) -> str:
+    """Convert a LaTeX string produced by this module's renderer (after
+    :func:`~scico._latex_macros.expand_macros`) to readable plain text,
+    for display in a terminal rather than a notebook."""
+    text = text.replace(r"\left", "").replace(r"\right", "")
+    text = text.replace(r"\lVert", "\u2016").replace(r"\rVert", "\u2016")
+    text = text.replace(r"\geq", "\u2265").replace(r"\leq", "\u2264")
+    text = text.replace(r"\vdots", "\u22ee").replace(r"\iota", "\u03b9")
+    text = text.replace(r"\begin{pmatrix}", "[").replace(r"\end{pmatrix}", "]")
+    text = text.replace(r" \\ ", "; ")
+    text = text.replace(r"\sum", "\u03a3").replace(r"\log", "log")
+    text = text.replace(r"\;", " ").replace(r"\quad", "  ").replace(r"\,", " ")
+    text = text.replace(r"\|", "\u2225")
+    text = re.sub(
+        r"\\(" + "|".join(_GREEK_LETTERS) + r")(?![a-zA-Z])",
+        lambda m: _GREEK_LETTERS[m.group(1)],
+        text,
+    )
+    text = _convert_commands(text, _TEXT_COMMANDS)
+    text = _convert_scripts(text)
+    # Fallback for any standard LaTeX command not explicitly handled
+    # above: show its bare name rather than a raw "\command".
+    text = re.sub(r"\\([a-zA-Z]+)", r"\1", text)
+    return re.sub(r" +", " ", text).strip()
+
+
+def _to_text_body(eq_latex: str, params: Dict[str, str], operators: Dict[str, str]) -> str:
+    """Render `eq_latex` (as returned by :meth:`LatexExpr.to_latex`/
+    :meth:`Problem.to_latex`) plus its `params`/`operators` legend as
+    plain, readable text for a terminal, e.g. when an example script is
+    run directly rather than as a notebook (where ``_repr_latex_``
+    instead renders typeset math); see :meth:`LatexExpr.to_text`/
+    :meth:`Problem.to_text`."""
+    lines = [_latex_to_text(expand_macros(eq_latex))]
+    lines.extend(_legend_text_lines(params, operators))
+    return "\n".join(lines)
+
+
+# ----------------------------------------------------------------------
 # Public result types
 # ----------------------------------------------------------------------
 
 
 class LatexExpr:
     """A thin, displayable wrapper around a single :class:`Node`,
-    returned by :func:`functional_latex`/:func:`operator_latex`."""
+    returned by :func:`functional_latex`/:func:`operator_latex`.
 
-    def __init__(self, node: Node) -> None:
+    `params`/`operators` are the "legend" tables (numeric-parameter
+    symbol -> value, operator symbol -> description) accumulated while
+    building `node`, displayed below the equation by
+    :meth:`_repr_latex_`/:meth:`to_text`; see
+    :meth:`RenderContext.param`/:meth:`RenderContext.record_operator`.
+    """
+
+    def __init__(
+        self,
+        node: Node,
+        params: Optional[Dict[str, str]] = None,
+        operators: Optional[Dict[str, str]] = None,
+    ) -> None:
         self.node = node
+        self.params = params or {}
+        self.operators = operators or {}
 
     def to_latex(self, mode: str = "inline") -> str:
         """Render this expression to a LaTeX string; see :func:`render`
-        for the meaning of `mode`."""
+        for the meaning of `mode`. Does not include the `params`/
+        `operators` legend; see :meth:`_repr_latex_`/:meth:`to_text`."""
         return render(self.node, mode)
 
+    def to_text(self) -> str:
+        """Render as readable plain text (no LaTeX markup), including
+        the `params`/`operators` legend; see :func:`_to_text_body`."""
+        return _to_text_body(self.to_latex("inline"), self.params, self.operators)
+
     def _repr_latex_(self) -> str:
-        # Macros are expanded (rather than using "standalone" mode's
-        # `\providecommand` preamble) because MathJax, as used by
-        # Jupyter, does not correctly parse a macro-with-arguments
-        # definition (e.g. `\providecommand{\mb}[1]{\mathbf{#1}}`),
-        # raising "You can't use macro parameter # in math mode."
-        # Expanding ahead of time needs no macro definition at all, so
-        # it renders correctly regardless of the LaTeX engine in use.
-        return "$" + expand_macros(self.to_latex("inline")) + "$"
+        return _repr_latex_body(self.to_latex("inline"), self.params, self.operators)
 
     def __str__(self) -> str:
-        return self.to_latex("inline")
+        return self.to_text()
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}({self.to_latex('inline')!r})"
@@ -839,21 +1188,36 @@ class Problem(Node):
     (e.g. nested in a larger description), but it is the main public
     entry point, so it also carries the display conveniences of
     :class:`LatexExpr`.
+
+    `params`/`operators` are the "legend" tables (numeric-parameter
+    symbol -> value, operator symbol -> description) accumulated while
+    building this problem's objective/constraints, displayed below the
+    equation by :meth:`_repr_latex_`/:meth:`to_text`; see
+    :meth:`RenderContext.param`/:meth:`RenderContext.record_operator`.
     """
 
     var: Union[Node, Sequence[Node]]
     objective: Node
     constraints: List[Node] = field(default_factory=list)
+    params: Dict[str, str] = field(default_factory=dict)
+    operators: Dict[str, str] = field(default_factory=dict)
 
     def to_latex(self, mode: str = "inline") -> str:
+        """Render this problem to a LaTeX string; see :func:`render` for
+        the meaning of `mode`. Does not include the `params`/`operators`
+        legend; see :meth:`_repr_latex_`/:meth:`to_text`."""
         return render(self, mode)
 
+    def to_text(self) -> str:
+        """Render as readable plain text (no LaTeX markup), including
+        the `params`/`operators` legend; see :func:`_to_text_body`."""
+        return _to_text_body(self.to_latex("inline"), self.params, self.operators)
+
     def _repr_latex_(self) -> str:
-        # See LatexExpr._repr_latex_ for why macros are expanded here.
-        return "$" + expand_macros(self.to_latex("inline")) + "$"
+        return _repr_latex_body(self.to_latex("inline"), self.params, self.operators)
 
     def __str__(self) -> str:
-        return self.to_latex("inline")
+        return self.to_text()
 
 
 # ----------------------------------------------------------------------
@@ -875,13 +1239,17 @@ def functional_latex(f: "functional.Functional", var: str = "x") -> LatexExpr:
         :meth:`LatexExpr.to_latex` for the LaTeX string, or display it
         directly in a Jupyter notebook.
     """
-    return LatexExpr(functional_node(f, Sym(var, vector=True)))
+    ctx = RenderContext()
+    node = functional_node(f, Sym(var, vector=True), ctx)
+    return LatexExpr(node, params=ctx.params, operators=ctx.operators)
 
 
 def operator_latex(A: "operator.Operator", var: str = "x") -> LatexExpr:
     """Build a displayable LaTeX description of operator `A` applied to
     a vector named `var`. See :func:`functional_latex`."""
-    return LatexExpr(operator_node(A, Sym(var, vector=True)))
+    ctx = RenderContext()
+    node = operator_node(A, Sym(var, vector=True), ctx)
+    return LatexExpr(node, params=ctx.params, operators=ctx.operators)
 
 
 def problem(optimizer: Any) -> Problem:

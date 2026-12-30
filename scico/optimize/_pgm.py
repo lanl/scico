@@ -123,7 +123,13 @@ class PGM(Optimizer):
             constraints.append(constraint)
         else:
             terms.append(latex.functional_node(self.g, x, ctx))
-        return latex.Problem(var=x, objective=latex.Sum(terms), constraints=constraints)
+        return latex.Problem(
+            var=x,
+            objective=latex.Sum(terms),
+            constraints=constraints,
+            params=ctx.params,
+            operators=ctx.operators,
+        )
 
     @staticmethod
     # Jit temporarily disabled due to issues with sharded arrays

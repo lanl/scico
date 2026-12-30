@@ -122,8 +122,13 @@ class TestFunctionalLeaves:
 
 class TestFunctionalComposites:
     def test_scaled(self):
+        # A non-trivial scalar coefficient is replaced by a symbol
+        # (recorded in `.params` for display below the equation), not
+        # inlined directly -- see TestLegend for dedicated coverage.
         f = 0.5 * functional.L1Norm()
-        assert latex.functional_latex(f).to_latex() == r"0.5 \norm{\mb{x}}_1"
+        expr = latex.functional_latex(f)
+        assert expr.to_latex() == r"\lambda_{1} \norm{\mb{x}}_1"
+        assert expr.params == {r"\lambda_{1}": "0.5"}
 
     def test_scaled_by_one_elides_coefficient(self):
         f = 1.0 * functional.L1Norm()
@@ -158,15 +163,21 @@ class TestFunctionalComposites:
         f = functional.ProximalAverage(
             [functional.L1Norm(), functional.NonNegativeIndicator()], alpha_list=[0.3, 0.7]
         )
-        assert latex.functional_latex(f).to_latex() == (
-            r"0.3 \norm{\mb{x}}_1 + 0.7 \iota_{\mb{x} \geq 0}(\mb{x})"
+        expr = latex.functional_latex(f)
+        assert expr.to_latex() == (
+            r"\lambda_{1} \norm{\mb{x}}_1 + \lambda_{2} \iota_{\mb{x} \geq 0}(\mb{x})"
         )
+        assert expr.params == {r"\lambda_{1}": "0.3", r"\lambda_{2}": "0.7"}
 
     def test_proximal_average_default_equal_weights(self):
         # Equal (default) weights for two terms are 0.5 each, not 1, so
-        # they are NOT elided -- only an exact weight of 1 is.
+        # they are NOT elided -- only an exact weight of 1 is. Each
+        # occurrence gets its own symbol, even though the values happen
+        # to coincide (they may not, in general, e.g. unequal weights).
         f = functional.ProximalAverage([functional.L1Norm(), functional.L2Norm()])
-        assert latex.functional_latex(f).to_latex() == r"0.5 \norm{\mb{x}}_1 + 0.5 \norm{\mb{x}}_2"
+        expr = latex.functional_latex(f)
+        assert expr.to_latex() == r"\lambda_{1} \norm{\mb{x}}_1 + \lambda_{2} \norm{\mb{x}}_2"
+        assert expr.params == {r"\lambda_{1}": "0.5", r"\lambda_{2}": "0.5"}
 
 
 # ----------------------------------------------------------------------
@@ -184,17 +195,19 @@ class TestLoss:
 
     def test_squaredl2loss_unweighted(self):
         obj = loss.SquaredL2Loss(y=self.y)
-        assert latex.functional_latex(obj).to_latex() == r"0.5 \norm{\mb{y} - \mb{x}}_2^2"
+        assert latex.functional_latex(obj).to_latex() == r"\lambda_{1} \norm{\mb{y} - \mb{x}}_2^2"
 
     def test_squaredl2loss_weighted(self):
         W = linop.Diagonal(snp.ones(8))
         obj = loss.SquaredL2Loss(y=self.y, W=W)
-        assert latex.functional_latex(obj).to_latex() == r"0.5 \norm{\mb{y} - \mb{x}}_W^2"
+        assert latex.functional_latex(obj).to_latex() == r"\lambda_{1} \norm{\mb{y} - \mb{x}}_W^2"
 
     def test_squaredl2loss_with_operator(self):
         A = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
         obj = loss.SquaredL2Loss(y=self.y, A=A)
-        assert latex.functional_latex(obj).to_latex() == r"0.5 \norm{\mb{y} - H \mb{x}}_2^2"
+        expr = latex.functional_latex(obj)
+        assert expr.to_latex() == r"\lambda_{1} \norm{\mb{y} - H \mb{x}}_2^2"
+        assert expr.operators == {"H": "circular convolution"}
 
     def test_poissonloss(self):
         obj = loss.PoissonLoss(y=self.y, scale=1.0)
@@ -203,13 +216,17 @@ class TestLoss:
 
     def test_squaredl2squaredabsloss(self):
         obj = loss.SquaredL2SquaredAbsLoss(y=self.y)
-        assert latex.functional_latex(obj).to_latex() == r"0.5 \norm{\mb{y} - \abs{\mb{x}}^{2}}_2^2"
+        assert (
+            latex.functional_latex(obj).to_latex()
+            == r"\lambda_{1} \norm{\mb{y} - \abs{\mb{x}}^{2}}_2^2"
+        )
 
     def test_squaredl2squaredabsloss_with_operator(self):
         A = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
         obj = loss.SquaredL2SquaredAbsLoss(y=self.y, A=A)
         assert (
-            latex.functional_latex(obj).to_latex() == r"0.5 \norm{\mb{y} - \abs{H \mb{x}}^{2}}_2^2"
+            latex.functional_latex(obj).to_latex()
+            == r"\lambda_{1} \norm{\mb{y} - \abs{H \mb{x}}^{2}}_2^2"
         )
 
 
@@ -225,7 +242,9 @@ class TestOperators:
 
     def test_scaled_identity(self):
         A = linop.ScaledIdentity(2.0, input_shape=(8,))
-        assert latex.operator_latex(A).to_latex() == r"2 \mb{x}"
+        expr = latex.operator_latex(A)
+        assert expr.to_latex() == r"\lambda_{1} \mb{x}"
+        assert expr.params == {r"\lambda_{1}": "2"}
 
     def test_scaled_identity_complex_dtype_zero_imaginary_part(self):
         # A complex-dtype -Identity (e.g. ProximalADMM's default `B`)
@@ -355,11 +374,27 @@ class TestRenderModes:
         # _repr_latex_ expands macros into plain LaTeX (rather than
         # using "standalone" mode's \providecommand preamble) because
         # MathJax, as used by Jupyter, does not correctly parse a
-        # macro-with-arguments definition.
+        # macro-with-arguments definition. It also renders in display
+        # style ("$$...$$", not "$...$"), so limits (e.g. the argmin
+        # subscript) appear below the operator rather than beside it.
         expr = latex.functional_latex(functional.L1Norm())
-        assert expr._repr_latex_() == "$" + r"\lVert \mathbf{x} \rVert_1" + "$"
+        assert expr._repr_latex_() == "$$" + r"\lVert \mathbf{x} \rVert_1" + "$$"
         assert "providecommand" not in expr._repr_latex_()
         assert r"\mb" not in expr._repr_latex_()
+
+    def test_repr_latex_includes_legend_below_equation(self):
+        # When there is a params/operators legend, it is appended below
+        # the equation (via a LaTeX `aligned` environment, so it is
+        # guaranteed to render on its own line regardless of surrounding
+        # HTML), not inlined into the equation itself.
+        A = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
+        obj = loss.SquaredL2Loss(y=snp.zeros(8), A=A)
+        expr = latex.functional_latex(obj)
+        text = expr._repr_latex_()
+        assert text.startswith(r"$$\begin{aligned}")
+        assert text.endswith(r"\end{aligned}$$")
+        assert r"\text{where } \lambda_{1} = 0.5" in text
+        assert r"H: \text{circular convolution}" in text
 
 
 class TestExpandMacros:
@@ -397,15 +432,23 @@ class TestOptimizerProblems:
     def test_pgm(self):
         # PGM docstring: argmin_x f(x) + g(x).
         solver = PGM(f=self.f, g=self.g, L0=1.0, x0=self.y)
-        text = latex.problem(solver).to_latex()
-        assert text == r"\argmin_{\mb{x}} \; 0.5 \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{x}}_1"
+        p = latex.problem(solver)
+        assert (
+            p.to_latex()
+            == r"\argmin_{\mb{x}} \; \lambda_{1} \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{x}}_1"
+        )
+        assert p.params == {r"\lambda_{1}": "0.5"}
 
     def test_pdhg(self):
         # PDHG docstring: argmin_x f(x) + g(Cx).
         C = linop.FiniteDifference(input_shape=(8,), circular=True)
         solver = PDHG(f=self.f, g=self.g, C=C, tau=1e-2, sigma=1e-2, x0=self.y, z0=snp.zeros((8,)))
-        text = latex.problem(solver).to_latex()
-        assert text == (r"\argmin_{\mb{x}} \; 0.5 \norm{\mb{y} - \mb{x}}_2^2 + \norm{D \mb{x}}_1")
+        p = latex.problem(solver)
+        assert p.to_latex() == (
+            r"\argmin_{\mb{x}} \; \lambda_{1} \norm{\mb{y} - \mb{x}}_2^2 + \norm{D \mb{x}}_1"
+        )
+        assert p.params == {r"\lambda_{1}": "0.5"}
+        assert p.operators == {"D": "finite difference"}
 
     def test_admm(self):
         # ADMM docstring: argmin_x f(x) + sum_i g_i(C_i x).
@@ -419,42 +462,50 @@ class TestOptimizerProblems:
             C_list=C_list,
             rho_list=[1.0, 1.0],
         )
-        text = latex.problem(solver).to_latex()
-        assert text == (
-            r"\argmin_{\mb{x}} \; 0.5 \norm{\mb{y} - \mb{x}}_2^2 + \norm{D \mb{x}}_1 \;\; "
+        p = latex.problem(solver)
+        assert p.to_latex() == (
+            r"\argmin_{\mb{x}} \; \lambda_{1} \norm{\mb{y} - \mb{x}}_2^2 + \norm{D \mb{x}}_1 \;\; "
             r"\text{subject to} \;\; \mb{x} \geq 0"
         )
+        assert p.operators == {"D": "finite difference"}
 
     def test_linearized_admm(self):
         # LinearizedADMM docstring: argmin_x f(x) + g(Cx), same form as PDHG.
         C = linop.FiniteDifference(input_shape=(8,), circular=True)
         solver = LinearizedADMM(f=self.f, g=self.g, C=C, mu=1e-2, nu=1e-2, x0=self.y)
-        text = latex.problem(solver).to_latex()
-        assert text == (r"\argmin_{\mb{x}} \; 0.5 \norm{\mb{y} - \mb{x}}_2^2 + \norm{D \mb{x}}_1")
+        p = latex.problem(solver)
+        assert p.to_latex() == (
+            r"\argmin_{\mb{x}} \; \lambda_{1} \norm{\mb{y} - \mb{x}}_2^2 + \norm{D \mb{x}}_1"
+        )
 
     def test_proximal_admm(self):
         # ProximalADMM docstring: argmin_x,z f(x) + g(z) s.t. Ax + Bz = c.
-        # B defaults to -I, c defaults to 0.
+        # B defaults to -I (its trivial "-1" scale is not symbolized, so
+        # it still renders as the usual "- z" sign flip), c defaults to 0.
         A = linop.Identity(self.y.shape)
         solver = ProximalADMM(f=self.f, g=self.g, A=A, rho=1.0, mu=1e-2, nu=1e-2, x0=self.y)
-        text = latex.problem(solver).to_latex()
-        assert text == (
-            r"\argmin_{\mb{x}, \mb{z}} \; 0.5 \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{z}}_1 "
+        p = latex.problem(solver)
+        assert p.to_latex() == (
+            r"\argmin_{\mb{x}, \mb{z}} \; \lambda_{1} \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{z}}_1 "
             r"\;\; \text{subject to} \;\; \mb{x} - \mb{z} = 0"
         )
+        assert p.params == {r"\lambda_{1}": "0.5"}
+        assert p.operators == {}
 
     def test_proximal_admm_explicit_b_and_c(self):
+        # B's non-trivial "2" scale IS symbolized, as a second parameter.
         A = linop.Identity(self.y.shape)
         B = linop.ScaledIdentity(2.0, input_shape=self.y.shape)
         c = 3.5
         solver = ProximalADMM(
             f=self.f, g=self.g, A=A, B=B, c=c, rho=1.0, mu=1e-2, nu=1e-2, x0=self.y, z0=self.y
         )
-        text = latex.problem(solver).to_latex()
-        assert text == (
-            r"\argmin_{\mb{x}, \mb{z}} \; 0.5 \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{z}}_1 "
-            r"\;\; \text{subject to} \;\; \mb{x} + 2 \mb{z} = 3.5"
+        p = latex.problem(solver)
+        assert p.to_latex() == (
+            r"\argmin_{\mb{x}, \mb{z}} \; \lambda_{1} \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{z}}_1 "
+            r"\;\; \text{subject to} \;\; \mb{x} + \lambda_{2} \mb{z} = 3.5"
         )
+        assert p.params == {r"\lambda_{1}": "0.5", r"\lambda_{2}": "2"}
 
     def test_proximal_admm_array_c_falls_back_to_symbol(self):
         A = linop.Identity(self.y.shape)
@@ -462,7 +513,7 @@ class TestOptimizerProblems:
         solver = ProximalADMM(f=self.f, g=self.g, A=A, c=c, rho=1.0, mu=1e-2, nu=1e-2, x0=self.y)
         text = latex.problem(solver).to_latex()
         assert text == (
-            r"\argmin_{\mb{x}, \mb{z}} \; 0.5 \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{z}}_1 "
+            r"\argmin_{\mb{x}, \mb{z}} \; \lambda_{1} \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{z}}_1 "
             r"\;\; \text{subject to} \;\; \mb{x} - \mb{z} = \mb{c}"
         )
 
@@ -478,7 +529,7 @@ class TestOptimizerProblems:
         )
         text = latex.problem(solver).to_latex()
         assert text == (
-            r"\argmin_{\mb{x}, \mb{z}} \; 0.5 \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{z}}_1 "
+            r"\argmin_{\mb{x}, \mb{z}} \; \lambda_{1} \norm{\mb{y} - \mb{x}}_2^2 + \norm{\mb{z}}_1 "
             r"\;\; \text{subject to} \;\; H(\mb{x}, \mb{z}) = 0"
         )
 
@@ -486,6 +537,99 @@ class TestOptimizerProblems:
         solver = Optimizer()
         with pytest.raises(NotImplementedError):
             latex.problem(solver)
+
+
+# ----------------------------------------------------------------------
+# The "legend" (params/operators) accumulated by a RenderContext while
+# building an expression, and elision of literal zero terms.
+# ----------------------------------------------------------------------
+
+
+class TestLegend:
+    def test_zero_functional_term_elided_from_sum(self):
+        # A ZeroFunctional f (e.g. a ProximalADMM problem whose split
+        # puts the whole objective in g) contributes a literal "0" node,
+        # which must not clutter a sum with a leading "0 +".
+        y = snp.zeros(8)
+        solver = ProximalADMM(
+            f=functional.ZeroFunctional(),
+            g=functional.L1Norm(),
+            A=linop.Identity(y.shape),
+            rho=1.0,
+            mu=1e-2,
+            nu=1e-2,
+            x0=y,
+        )
+        text = latex.problem(solver).to_latex()
+        assert "0 +" not in text
+        assert text == (
+            r"\argmin_{\mb{x}, \mb{z}} \; \norm{\mb{z}}_1 "
+            r"\;\; \text{subject to} \;\; \mb{x} - \mb{z} = 0"
+        )
+
+    def test_all_zero_sum_renders_as_zero(self):
+        assert latex._render_sum([latex.Const("0"), latex.Const("0")], "inline") == "0"
+
+    def test_trivial_unit_scale_not_symbolized(self):
+        f = 1.0 * functional.L1Norm()
+        expr = latex.functional_latex(f)
+        assert expr.to_latex() == r"\norm{\mb{x}}_1"
+        assert expr.params == {}
+
+    def test_trivial_negative_one_scale_not_symbolized(self):
+        # So a sum of such terms keeps the usual "- x" sign flip
+        # (handled by _render_sum) rather than printing "+ \lambda x".
+        A = -linop.Identity(input_shape=(8,))
+        expr = latex.operator_latex(A)
+        assert expr.to_latex() == r"-1 \mb{x}"
+        assert expr.params == {}
+
+    def test_repeated_use_of_same_operator_recorded_once(self):
+        H = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
+        ctx = latex.RenderContext()
+        x = latex.Sym("x", vector=True)
+        # H composed with itself uses the "H" symbol twice; it must
+        # still appear only once in the legend.
+        latex.operator_node(linop.ComposedLinearOperator(H, H), x, ctx)
+        assert ctx.operators == {"H": "circular convolution"}
+
+    def test_unregistered_operator_legend_uses_class_name(self):
+        A = linop.LinearOperator(input_shape=(8,), eval_fn=lambda x: x, adj_fn=lambda x: x)
+        expr = latex.operator_latex(A)
+        (symbol,) = expr.operators
+        assert expr.operators[symbol] == "LinearOperator"
+
+
+# ----------------------------------------------------------------------
+# Plain-text (terminal) rendering.
+# ----------------------------------------------------------------------
+
+
+class TestToText:
+    def test_basic_expression(self):
+        expr = latex.functional_latex(functional.L1Norm())
+        assert expr.to_text() == "\u2016 \U0001d431 \u2016\u2081"  # "‖ 𝐱 ‖₁"
+
+    def test_includes_legend(self):
+        A = linop.CircularConvolve(snp.ones(8) / 8.0, input_shape=(8,))
+        obj = loss.SquaredL2Loss(y=snp.zeros(8), A=A)
+        text = latex.functional_latex(obj).to_text()
+        lines = text.split("\n")
+        assert len(lines) == 3
+        assert lines[1] == "where \u03bb\u2081 = 0.5"  # "where λ₁ = 0.5"
+        assert lines[2] == "H: circular convolution"
+
+    def test_str_matches_to_text(self):
+        expr = latex.functional_latex(functional.L1Norm())
+        assert str(expr) == expr.to_text()
+
+    def test_no_stray_backslash_or_braces(self):
+        # Every construct scico.latex itself emits should be converted;
+        # a leftover "\" or brace would indicate a gap in _latex_to_text.
+        f = functional.TVNorm(functional.L21Norm())
+        text = latex.functional_latex(f).to_text()
+        assert "\\" not in text
+        assert "{" not in text and "}" not in text
 
 
 # ----------------------------------------------------------------------
@@ -515,16 +659,16 @@ class TestSVMBIR:
     def test_svmbir_extended_loss(self):
         f = SVMBIRExtendedLoss(y=self.y, A=self.A, positivity=False)
         text = latex.functional_latex(f).to_latex()
-        assert text == r"0.5 \norm{\mb{y} - P \mb{x}}_2^2"
+        assert text == r"\lambda_{1} \norm{\mb{y} - P \mb{x}}_2^2"
 
     def test_svmbir_extended_loss_positivity(self):
         f = SVMBIRExtendedLoss(y=self.y, A=self.A, positivity=True)
         text = latex.functional_latex(f).to_latex()
-        assert text == r"0.5 \norm{\mb{y} - P \mb{x}}_2^2 + \iota_{\mb{x} \geq 0}(\mb{x})"
+        assert text == r"\lambda_{1} \norm{\mb{y} - P \mb{x}}_2^2 + \iota_{\mb{x} \geq 0}(\mb{x})"
 
     def test_svmbir_squared_l2_loss(self):
         # SVMBIRSquaredL2Loss always forces positivity=False, so it renders
         # identically to the plain weighted-squared-L2 formula.
         f = SVMBIRSquaredL2Loss(y=self.y, A=self.A)
         text = latex.functional_latex(f).to_latex()
-        assert text == r"0.5 \norm{\mb{y} - P \mb{x}}_2^2"
+        assert text == r"\lambda_{1} \norm{\mb{y} - P \mb{x}}_2^2"

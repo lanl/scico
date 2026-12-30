@@ -176,7 +176,13 @@ class PDHG(Optimizer):
             constraints.append(constraint)
         else:
             terms.append(latex.functional_node(self.g, arg, ctx))
-        return latex.Problem(var=x, objective=latex.Sum(terms), constraints=constraints)
+        return latex.Problem(
+            var=x,
+            objective=latex.Sum(terms),
+            constraints=constraints,
+            params=ctx.params,
+            operators=ctx.operators,
+        )
 
     def _itstat_extra_fields(self) -> Tuple[Dict[str, str], List[str]]:
         """Define linearized ADMM-specific iteration statistics fields."""
