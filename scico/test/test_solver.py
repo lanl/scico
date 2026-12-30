@@ -246,6 +246,21 @@ def test_minimize_blockarray(dtype, method):
     np.testing.assert_allclose(solver._ravel(out.x), expected, rtol=5e-4)
 
 
+@pytest.mark.parametrize("method", ["L-BFGS-B", "CG", "BFGS", "TNC", "SLSQP", "trust-constr"])
+def test_minimize_blockarray_differing_block_shapes(method):
+    # blocks of different shapes exercise the BlockArray branch of the
+    # gradient flattening in solver._wrap_func_and_grad
+    y = snp.blockarray(
+        (snp.array([3.0, -2.0], dtype=snp.float32), snp.array([1.0, 1.0, 1.0], dtype=snp.float32))
+    )
+    f = lambda x: snp.sum((x[0] - y[0]) ** 2) + snp.sum((x[1] - y[1]) ** 2)
+
+    out = solver.minimize(f, x0=snp.zeros_like(y), method=method)
+
+    assert out.x.shape == y.shape
+    np.testing.assert_allclose(solver._ravel(out.x), solver._ravel(y), rtol=1e-3, atol=1e-3)
+
+
 class TestMinimizeParams:
     """Test parameters passed through to :func:`scipy.optimize.minimize`."""
 

@@ -126,7 +126,10 @@ def _wrap_func_and_grad(func: Callable, shape: Union[Shape, BlockShape], dtype: 
         # Convert val & grad into numpy arrays, then cast to float
         # Convert 'val' into a scalar, rather than ndarray of shape (1,)
         val = np.array(val).astype(float).item()
-        grad = np.array(grad).astype(float).ravel()
+        # _ravel (rather than np.array(...).ravel()) is required to flatten a
+        # BlockArray whose blocks have different shapes, and to match the
+        # flattening convention used for x0 elsewhere in this module
+        grad = np.array(_ravel(grad)).astype(float)
         return val, grad
 
     return wrapper
