@@ -76,3 +76,63 @@ def latex_newcommands(macros: Dict[str, List[Union[str, int]]] = MACROS) -> str:
         else:
             lines.append(r"\providecommand{\%s}[%d]{%s}" % (name, int(value[1]), value[0]))
     return "\n".join(lines)
+
+
+def expand_macros(text: str, macros: Dict[str, List[Union[str, int]]] = MACROS) -> str:
+    r"""Expand all uses of `macros` in `text` into their raw LaTeX
+    expansions, so that the result needs no macro definitions at all.
+
+    This is used where ``\providecommand``/``\newcommand`` cannot be
+    relied on, notably MathJax (as used by Jupyter), which does not
+    correctly parse a macro-with-arguments definition (e.g.
+    ``\providecommand{\mb}[1]{\mathbf{#1}}``) the way a real LaTeX
+    engine does, raising "You can't use macro parameter # in math
+    mode." Expanding macros ahead of time avoids defining any macro at
+    all, so the result renders correctly regardless of the LaTeX
+    engine's support for macro definitions.
+
+    Only single-argument macros (referencing ``#1`` once in their
+    expansion) and zero-argument macros are supported, which is all
+    that :data:`MACROS` currently contains.
+
+    Args:
+        text: LaTeX source using macros from `macros`.
+        macros: Macro dict in the format described by :data:`MACROS`.
+
+    Returns:
+        `text` with all macro uses replaced by their expansions.
+    """
+    names = sorted(macros.keys(), key=len, reverse=True)
+    out: List[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text[i] == "\\":
+            for name in names:
+                end = i + 1 + len(name)
+                if text[i + 1 : end] == name and not (end < n and text[end].isalpha()):
+                    spec = macros[name]
+                    if len(spec) == 1:
+                        out.append(str(spec[0]))
+                        i = end
+                        break
+                    if end < n and text[end] == "{":
+                        depth = 1
+                        j = end + 1
+                        while j < n and depth > 0:
+                            if text[j] == "{":
+                                depth += 1
+                            elif text[j] == "}":
+                                depth -= 1
+                            j += 1
+                        arg = expand_macros(text[end + 1 : j - 1], macros)
+                        out.append(str(spec[0]).replace("#1", arg))
+                        i = j
+                        break
+            else:
+                out.append(text[i])
+                i += 1
+            continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)

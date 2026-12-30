@@ -69,7 +69,7 @@ import scico.functional as functional
 import scico.linop as linop
 import scico.loss as loss
 import scico.operator as operator
-from scico._latex_macros import latex_newcommands
+from scico._latex_macros import expand_macros, latex_newcommands
 from scico.numpy import BlockArray
 
 __all__ = [
@@ -808,12 +808,14 @@ class LatexExpr:
         return render(self.node, mode)
 
     def _repr_latex_(self) -> str:
-        # "standalone" mode (a `\providecommand` preamble, which is a
-        # no-op where the macros are already defined) so this renders
-        # correctly in a Jupyter notebook/MathJax context with no
-        # SCICO-specific macro configuration loaded, not just on SCICO's
-        # own docs site.
-        return "$" + self.to_latex("standalone") + "$"
+        # Macros are expanded (rather than using "standalone" mode's
+        # `\providecommand` preamble) because MathJax, as used by
+        # Jupyter, does not correctly parse a macro-with-arguments
+        # definition (e.g. `\providecommand{\mb}[1]{\mathbf{#1}}`),
+        # raising "You can't use macro parameter # in math mode."
+        # Expanding ahead of time needs no macro definition at all, so
+        # it renders correctly regardless of the LaTeX engine in use.
+        return "$" + expand_macros(self.to_latex("inline")) + "$"
 
     def __str__(self) -> str:
         return self.to_latex("inline")
@@ -847,8 +849,8 @@ class Problem(Node):
         return render(self, mode)
 
     def _repr_latex_(self) -> str:
-        # See LatexExpr._repr_latex_ for why "standalone" mode is used here.
-        return "$" + self.to_latex("standalone") + "$"
+        # See LatexExpr._repr_latex_ for why macros are expanded here.
+        return "$" + expand_macros(self.to_latex("inline")) + "$"
 
     def __str__(self) -> str:
         return self.to_latex("inline")

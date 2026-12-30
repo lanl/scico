@@ -13,6 +13,7 @@ import pytest
 
 import scico.numpy as snp
 from scico import functional, latex, linop, loss
+from scico._latex_macros import expand_macros
 from scico.function import Function
 from scico.optimize import PDHG, PGM, LinearizedADMM
 from scico.optimize._common import Optimizer
@@ -350,13 +351,35 @@ class TestRenderModes:
         with pytest.raises(ValueError):
             latex.functional_latex(functional.L1Norm()).to_latex("bogus")
 
-    def test_repr_latex_wraps_in_dollars(self):
-        # _repr_latex_ uses "standalone" mode (a self-contained, "safe
-        # anywhere" \providecommand preamble) rather than "inline", so
-        # it renders correctly in a notebook with no SCICO-specific
-        # MathJax macro configuration loaded.
+    def test_repr_latex_wraps_in_dollars_with_macros_expanded(self):
+        # _repr_latex_ expands macros into plain LaTeX (rather than
+        # using "standalone" mode's \providecommand preamble) because
+        # MathJax, as used by Jupyter, does not correctly parse a
+        # macro-with-arguments definition.
         expr = latex.functional_latex(functional.L1Norm())
-        assert expr._repr_latex_() == "$" + expr.to_latex("standalone") + "$"
+        assert expr._repr_latex_() == "$" + r"\lVert \mathbf{x} \rVert_1" + "$"
+        assert "providecommand" not in expr._repr_latex_()
+        assert r"\mb" not in expr._repr_latex_()
+
+
+class TestExpandMacros:
+    def test_single_arg_macro(self):
+        assert expand_macros(r"\mb{x}") == r"\mathbf{x}"
+
+    def test_zero_arg_macro(self):
+        assert expand_macros(r"\argmin_x f(x)") == r"\mathop{\mathrm{argmin}}_x f(x)"
+
+    def test_nested_macro_in_argument(self):
+        assert expand_macros(r"\norm{H \mb{x} - \mb{y}}_2") == (
+            r"\lVert H \mathbf{x} - \mathbf{y} \rVert_2"
+        )
+
+    def test_adjacent_macro_names_not_confused(self):
+        # "mb" must not match the leading "mb" of "mbs"/"mbb".
+        assert expand_macros(r"\mbs{x} \mbb{R} \mb{y}") == (r"\boldsymbol{x} \mathbb{R} \mathbf{y}")
+
+    def test_unexpanded_text_is_unaffected(self):
+        assert expand_macros(r"x + y = 1") == r"x + y = 1"
 
 
 # ----------------------------------------------------------------------
