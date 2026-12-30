@@ -54,10 +54,10 @@ than inlined directly, and a named operator (e.g. "H" for a
 :class:`.Convolve`) is likewise just a symbol; both are recorded in a
 :class:`RenderContext`'s :attr:`~RenderContext.params`/
 :attr:`~RenderContext.operators` tables, ending up on :class:`LatexExpr`/
-:class:`Problem` as a "legend" displayed below the equation by
-:meth:`LatexExpr._repr_latex_`/:meth:`LatexExpr.to_text` (and their
-:class:`Problem` equivalents). :meth:`~LatexExpr.to_text` (also used by
-``print()``/``str()``) renders readable plain text instead of LaTeX, for
+:class:`Problem` as a "legend" displayed below the equation both by
+``_repr_latex_`` (the Jupyter rich-display hook) and by
+:meth:`~LatexExpr.to_text` (also used by ``print()``/``str()``), which
+renders readable plain text instead of LaTeX, for
 use outside a notebook, e.g. when running an example script directly
 from a terminal.
 
@@ -449,8 +449,8 @@ class RenderContext:
         """Return a :class:`Const` node for scalar `value`: `value`
         itself, verbatim, if it is the trivial coefficient ``"1"`` (a
         no-op, not worth naming) or ``"-1"`` (so a sum of such terms
-        still renders with the usual "``- x``" sign flip, handled by
-        :func:`_render_sum`, rather than "``+ \\lambda x``"), otherwise a
+        still renders with the usual "``- x``" sign flip (handled by
+        ``_render_sum``) rather than "``+ \\lambda x``"), otherwise a
         fresh symbol (e.g. ``\\lambda_{1}``) that stands for it,
         recorded in :attr:`params` for display below the equation."""
         text = value if isinstance(value, str) else _num(value)
@@ -557,8 +557,8 @@ OPERATOR_BUILDERS: Dict[Type, OperatorBuilder] = {
 #: Short, human-readable description of each registered operator leaf
 #: class, used to build the "operator legend" displayed below a
 #: rendered equation (e.g. "H: convolution"). Looked up via
-#: :func:`_operator_description`, which walks the MRO the same way
-#: :func:`_lookup` does, so an unregistered subclass of e.g.
+#: ``_operator_description``, which walks the MRO the same way
+#: ``_lookup`` does, so an unregistered subclass of e.g.
 #: :class:`.Convolve` inherits its description too. Classes with no
 #: entry here (including any third-party/unregistered class reached
 #: only via the opaque-letter fallback) fall back to their own class
@@ -899,8 +899,8 @@ def indicator_constraint(
 
 def _legend_lines(params: Dict[str, str], operators: Dict[str, str]) -> List[str]:
     """Return 0-2 LaTeX strings describing `params`/`operators` (in the
-    form used by :meth:`LatexExpr._repr_latex_`/:meth:`Problem._repr_latex_`),
-    one line per non-empty table, omitting a table with no entries."""
+    form used by ``LatexExpr``/``Problem``'s ``_repr_latex_``), one line
+    per non-empty table, omitting a table with no entries."""
     lines = []
     if params:
         lines.append(
@@ -1137,9 +1137,10 @@ class LatexExpr:
 
     `params`/`operators` are the "legend" tables (numeric-parameter
     symbol -> value, operator symbol -> description) accumulated while
-    building `node`, displayed below the equation by
-    :meth:`_repr_latex_`/:meth:`to_text`; see
-    :meth:`RenderContext.param`/:meth:`RenderContext.record_operator`.
+    building `node`, displayed below the equation both by
+    ``_repr_latex_`` (the Jupyter rich-display hook) and by
+    :meth:`to_text`; see :meth:`RenderContext.param`/
+    :meth:`RenderContext.record_operator`.
     """
 
     def __init__(
@@ -1155,15 +1156,20 @@ class LatexExpr:
     def to_latex(self, mode: str = "inline") -> str:
         """Render this expression to a LaTeX string; see :func:`render`
         for the meaning of `mode`. Does not include the `params`/
-        `operators` legend; see :meth:`_repr_latex_`/:meth:`to_text`."""
+        `operators` legend; see :meth:`to_text` (or, for the Jupyter
+        rich-display form, ``_repr_latex_``)."""
         return render(self.node, mode)
 
     def to_text(self) -> str:
         """Render as readable plain text (no LaTeX markup), including
-        the `params`/`operators` legend; see :func:`_to_text_body`."""
+        the `params`/`operators` legend. Also used by ``__str__``
+        (hence ``print()``/``str()``)."""
         return _to_text_body(self.to_latex("inline"), self.params, self.operators)
 
     def _repr_latex_(self) -> str:
+        """Jupyter's rich-display hook: the LaTeX form of :meth:`to_text`
+        (macro-expanded, display-style, with the `params`/`operators`
+        legend below the equation via a LaTeX ``aligned`` environment)."""
         return _repr_latex_body(self.to_latex("inline"), self.params, self.operators)
 
     def __str__(self) -> str:
@@ -1192,8 +1198,9 @@ class Problem(Node):
     `params`/`operators` are the "legend" tables (numeric-parameter
     symbol -> value, operator symbol -> description) accumulated while
     building this problem's objective/constraints, displayed below the
-    equation by :meth:`_repr_latex_`/:meth:`to_text`; see
-    :meth:`RenderContext.param`/:meth:`RenderContext.record_operator`.
+    equation both by ``_repr_latex_`` (the Jupyter rich-display hook)
+    and by :meth:`to_text`; see :meth:`RenderContext.param`/
+    :meth:`RenderContext.record_operator`.
     """
 
     var: Union[Node, Sequence[Node]]
@@ -1205,15 +1212,20 @@ class Problem(Node):
     def to_latex(self, mode: str = "inline") -> str:
         """Render this problem to a LaTeX string; see :func:`render` for
         the meaning of `mode`. Does not include the `params`/`operators`
-        legend; see :meth:`_repr_latex_`/:meth:`to_text`."""
+        legend; see :meth:`to_text` (or, for the Jupyter rich-display
+        form, ``_repr_latex_``)."""
         return render(self, mode)
 
     def to_text(self) -> str:
         """Render as readable plain text (no LaTeX markup), including
-        the `params`/`operators` legend; see :func:`_to_text_body`."""
+        the `params`/`operators` legend. Also used by ``__str__``
+        (hence ``print()``/``str()``)."""
         return _to_text_body(self.to_latex("inline"), self.params, self.operators)
 
     def _repr_latex_(self) -> str:
+        """Jupyter's rich-display hook: the LaTeX form of :meth:`to_text`
+        (macro-expanded, display-style, with the `params`/`operators`
+        legend below the equation via a LaTeX ``aligned`` environment)."""
         return _repr_latex_body(self.to_latex("inline"), self.params, self.operators)
 
     def __str__(self) -> str:
