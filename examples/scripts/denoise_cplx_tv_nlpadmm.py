@@ -93,7 +93,7 @@ solver_tv = ProximalADMM(
 Problem form generated automatically from `solver_tv`'s own `f`, `g`,
 and `A` (with `B` and `c` left at their defaults).
 """
-latex.problem(solver_tv)
+latex.show(latex.problem(solver_tv))
 
 
 """
@@ -140,7 +140,7 @@ solver_nltv = NonLinearPADMM(
 function `H` rather than a pair of linear operators, unlike
 `solver_tv` above; this is reflected in the generated problem form too.
 """
-latex.problem(solver_nltv)
+latex.show(latex.problem(solver_nltv))
 
 
 """

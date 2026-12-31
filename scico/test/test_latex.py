@@ -399,6 +399,30 @@ class TestRenderModes:
         assert r"H: \text{circular convolution}" in text
 
 
+class TestShow:
+    def test_outside_notebook_prints_text(self, monkeypatch, capsys):
+        monkeypatch.setattr(latex, "_in_notebook", lambda: False)
+        expr = latex.functional_latex(functional.L1Norm())
+        latex.show(expr)
+        assert capsys.readouterr().out == expr.to_text() + "\n"
+
+    def test_inside_notebook_displays_latex(self, monkeypatch):
+        monkeypatch.setattr(latex, "_in_notebook", lambda: True)
+        displayed = []
+        ipython_display = pytest.importorskip("IPython.display")
+        monkeypatch.setattr(ipython_display, "display", lambda obj: displayed.append(obj.data))
+        expr = latex.functional_latex(functional.L1Norm())
+        latex.show(expr)
+        assert len(displayed) == 1
+        assert displayed[0] == expr._repr_latex_()
+
+    def test_not_in_notebook_outside_ipython(self):
+        # When not running under IPython at all (as is the case for
+        # this test suite itself), `_in_notebook` must return `False`
+        # rather than raising.
+        assert latex._in_notebook() is False
+
+
 class TestExpandMacros:
     def test_single_arg_macro(self):
         assert expand_macros(r"\mb{x}") == r"\mathbf{x}"

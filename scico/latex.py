@@ -66,7 +66,10 @@ below the equation both by ``_repr_latex_`` (the Jupyter rich-display
 hook) and by :meth:`~LatexExpr.to_text` (also used by
 ``print()``/``str()``), which renders readable plain text instead of
 LaTeX, for use outside a notebook, e.g. when running an example script
-directly from a terminal.
+directly from a terminal. :func:`show` picks whichever of these is
+appropriate for the context the calling code is actually running in,
+so a single call reads correctly both in a notebook and when the same
+script is run directly from a terminal.
 
 Example:
     >>> import scico.numpy as snp
@@ -78,7 +81,7 @@ Example:
     >>> f = SquaredL2Loss(y=y, scale=0.3)  # a non-default scale
     >>> g = L1Norm()
     >>> solver = PGM(f=f, g=g, L0=1.0, x0=y)
-    >>> print(problem(solver))  # doctest: +SKIP
+    >>> show(problem(solver))  # doctest: +SKIP
     argmin_𝐱 λ₁ ‖ 𝐲 - 𝐱 ‖₂² + ‖ 𝐱 ‖₁
     where λ₁ = 0.3
 """
@@ -1396,3 +1399,40 @@ def problem(optimizer: Any) -> Problem:
         directly in a Jupyter notebook.
     """
     return optimizer._latex_problem()
+
+
+def _in_notebook() -> bool:
+    """Return ``True`` if running under a Jupyter kernel (a live
+    notebook, JupyterLab, or a notebook executed programmatically, e.g.
+    via ``nbclient``/``nbconvert``, as :mod:`scico`'s own example
+    notebooks are), ``False`` otherwise (e.g. a plain
+    ``python script.py`` invocation, or a terminal IPython session,
+    neither of which can render LaTeX)."""
+    try:
+        # `get_ipython` is a builtin injected by IPython only when
+        # running under it; see https://stackoverflow.com/q/15411967.
+        shell = get_ipython().__class__.__name__  # type: ignore[name-defined]  # noqa: F821
+    except NameError:
+        return False
+    return shell == "ZMQInteractiveShell"
+
+
+def show(expr: Union[LatexExpr, Problem]) -> None:
+    """Display `expr` appropriately for the current context: as
+    rendered LaTeX (:meth:`~LatexExpr._repr_latex_`) when running under
+    a Jupyter kernel, or as plain text (:meth:`~LatexExpr.to_text`)
+    otherwise. Intended as the one call an example script needs to show
+    a :func:`problem`/:func:`functional_latex`/:func:`operator_latex`
+    result correctly both as a notebook and when run directly from a
+    terminal, without an explicit ``if``/``else`` in the script itself.
+
+    Args:
+        expr: The :class:`LatexExpr`/:class:`Problem` to display, e.g.
+            as returned by :func:`problem`.
+    """
+    if _in_notebook():
+        from IPython.display import Latex, display
+
+        display(Latex(expr._repr_latex_()))
+    else:
+        print(expr.to_text())

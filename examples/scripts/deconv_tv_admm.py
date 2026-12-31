@@ -108,7 +108,7 @@ As in the [companion example](deconv_tv_padmm.rst), the problem form can
 be generated automatically from the solver's own `f`, `g_list`, and
 `C_list`, for comparison with the simpler splitting used here.
 """
-latex.problem(solver)
+latex.show(latex.problem(solver))
 
 
 """

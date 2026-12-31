@@ -124,7 +124,7 @@ The hand-derived problem form above can also be generated automatically
 from the solver's own `f`, `g`, `A`, and `B`, confirming that it matches
 what was actually constructed.
 """
-latex.problem(solver)
+latex.show(latex.problem(solver))
 
 
 """

@@ -209,7 +209,7 @@ below) can be generated automatically from the solver's own `f` and
 `g`. Since `A` has no special-case representation of its own, it is
 represented by an opaque placeholder symbol.
 """
-latex.problem(solver)
+latex.show(latex.problem(solver))
 
 
 """

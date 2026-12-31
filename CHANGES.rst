@@ -130,7 +130,11 @@ Version 0.0.8   (unreleased)
   constant, e.g. ``1/2``), any operator appearing in the equation, and
   any problem variable that decomposes into blocks; elides literal
   zero terms; and, outside a notebook, prints as plain readable text
-  instead of raw LaTeX.
+  instead of raw LaTeX. New ``scico.latex.show`` convenience function
+  displays a problem description correctly in either context (rendered
+  LaTeX in a notebook, plain text otherwise) with a single call,
+  avoiding the need for example scripts to branch on how they are being
+  run.
 • Various bug fixes and minor improvements.
 
 
