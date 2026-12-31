@@ -42,7 +42,7 @@ import komplot as kplt
 
 import scico.numpy as snp
 import scico.random
-from scico import function, functional, linop, loss, metric, operator
+from scico import function, functional, latex, linop, loss, metric, operator
 from scico.examples import phase_diff
 from scico.optimize import NonLinearPADMM, ProximalADMM
 from scico.util import device_info
@@ -87,6 +87,18 @@ solver_tv = ProximalADMM(
     maxiter=200,
     itstat_options={"display": True, "period": 20},
 )
+
+
+"""
+Problem form generated automatically from `solver_tv`'s own `f`, `g`,
+and `A` (with `B` and `c` left at their defaults).
+"""
+latex.show(latex.problem(solver_tv))
+
+
+"""
+Run the solver.
+"""
 print(f"Solving on {device_info()}\n")
 x_tv = solver_tv.solve()
 print()
@@ -121,6 +133,19 @@ solver_nltv = NonLinearPADMM(
     maxiter=200,
     itstat_options={"display": True, "period": 20},
 )
+
+
+"""
+`solver_nltv`'s constraint is expressed in terms of the non-linear
+function `H` rather than a pair of linear operators, unlike
+`solver_tv` above; this is reflected in the generated problem form too.
+"""
+latex.show(latex.problem(solver_nltv))
+
+
+"""
+Run the solver.
+"""
 x_nltv = solver_nltv.solve()
 hist_nltv = solver_nltv.itstat_object.history(transpose=True)
 

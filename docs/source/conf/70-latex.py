@@ -21,14 +21,14 @@ latex_engine = "xelatex"
 # latex_use_xindy = False
 
 
-# mathjax3_config must already be defined
-latex_macros = []
-for k, v in mathjax3_config["tex"]["macros"].items():
-    if len(v) == 1:
-        latex_macros.append(r"\newcommand{\%s}{%s}" % (k, v[0]))
-    else:
-        latex_macros.append(r"\newcommand{\%s}[1]{%s}" % (k, v[0]))
+# mathjax3_config must already be defined; its macro dict is also the
+# source for the LaTeX preamble, via scico._latex_macros.latex_newcommands
+# (the same helper used by scico.latex for programmatically generated math
+# descriptions), so there is a single macro vocabulary shared everywhere.
+from scico._latex_macros import latex_newcommands
 
-imgmath_latex_preamble = "\n".join(latex_macros)
+latex_macros_block = latex_newcommands(mathjax3_config["tex"]["macros"])
 
-latex_elements = {"preamble": "\n".join(latex_macros)}
+imgmath_latex_preamble = latex_macros_block
+
+latex_elements = {"preamble": latex_macros_block}

@@ -1,5 +1,7 @@
 import os
 
+from scico._latex_macros import MACROS
+
 if os.environ.get("NO_MATHJAX"):
     extensions.append("sphinx.ext.imgmath")
     imgmath_image_format = "svg"
@@ -10,22 +12,7 @@ else:
     if os.environ.get("MATHJAX_URI"):
         mathjax_path = os.environ.get("MATHJAX_URI")
 
-mathjax3_config = {
-    "tex": {
-        "macros": {
-            "mb": [r"\mathbf{#1}", 1],
-            "mbs": [r"\boldsymbol{#1}", 1],
-            "mbb": [r"\mathbb{#1}", 1],
-            "norm": [r"\lVert #1 \rVert", 1],
-            "abs": [r"\left| #1 \right|", 1],
-            "argmin": [r"\mathop{\mathrm{argmin}}"],
-            "sign": [r"\mathop{\mathrm{sign}}"],
-            "prox": [r"\mathrm{prox}"],
-            "det": [r"\mathrm{det}"],
-            "exp": [r"\mathrm{exp}"],
-            "loss": [r"\mathop{\mathrm{loss}}"],
-            "kp": [r"k_{\|}"],
-            "rp": [r"r_{\|}"],
-        }
-    }
-}
+# The macro vocabulary lives in scico._latex_macros (not here) so that it is
+# shared with the programmatic LaTeX rendering in scico.latex, keeping docs
+# and generated math descriptions in agreement on notation.
+mathjax3_config = {"tex": {"macros": MACROS}}

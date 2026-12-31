@@ -125,6 +125,23 @@ Version 0.0.8   (unreleased)
   an incorrect, unusable array sharding when the functional depends on
   a sharded ``LinearOperator`` implemented via a host callback, such as
   ``linop.xray.astra.XRayTransform3D``.
+• New module ``scico.latex`` for generating a mathematical description,
+  as LaTeX, of an optimization problem from the actual ``Functional``,
+  ``Loss``, ``Operator``/``LinearOperator``, and ``Optimizer`` objects
+  used to construct it, supporting ``optimize.ADMM``, ``optimize.PGM``,
+  ``optimize.PDHG``, ``optimize.LinearizedADMM``,
+  ``optimize.ProximalADMM``, and ``optimize.NonLinearPADMM``. Renders
+  in display style with a legend (below the equation) naming any
+  numeric coefficient that differs from its class's own default (a
+  coefficient left at that default is instead shown as a plain
+  constant, e.g. ``1/2``), any operator appearing in the equation, and
+  any problem variable that decomposes into blocks; elides literal
+  zero terms; and, outside a notebook, prints as plain readable text
+  instead of raw LaTeX. New ``scico.latex.show`` convenience function
+  displays a problem description correctly in either context (rendered
+  LaTeX in a notebook, plain text otherwise) with a single call,
+  avoiding the need for example scripts to branch on how they are being
+  run.
 • Various bug fixes and minor improvements.
 
 

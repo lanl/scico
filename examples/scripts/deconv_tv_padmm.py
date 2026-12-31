@@ -26,7 +26,7 @@ import komplot as kplt
 
 import scico.numpy as snp
 import scico.random
-from scico import functional, linop, loss, metric
+from scico import functional, latex, linop, loss, metric
 from scico.optimize import ProximalADMM
 from scico.util import device_info
 from scico.xdesign import SiemensStar, discrete_phantom
@@ -117,6 +117,14 @@ solver = ProximalADMM(
     maxiter=maxiter,
     itstat_options={"display": True, "period": 10},
 )
+
+
+"""
+The hand-derived problem form above can also be generated automatically
+from the solver's own `f`, `g`, `A`, and `B`, confirming that it matches
+what was actually constructed.
+"""
+latex.show(latex.problem(solver))
 
 
 """

@@ -107,6 +107,31 @@ class PGM(Optimizer):
         """Compute update for variable `x`."""
         return PGM._x_step(self.f, self.g, v, L)
 
+    def _latex_problem(self) -> Any:
+        r"""Build a semantic (:mod:`scico.latex`) description of
+        :math:`\argmin_{\mb{x}} \; f(\mb{x}) + g(\mb{x})`, using this
+        instance's actual `f` and `g`. See :func:`scico.latex.problem`.
+        """
+        from scico import latex
+
+        ctx = latex.RenderContext()
+        x = latex.Sym("x", vector=True)
+        terms = [latex.functional_node(self.f, x, ctx)]
+        constraints: List[Any] = []
+        constraint = latex.indicator_constraint(self.g, x, ctx)
+        if constraint is not None:
+            constraints.append(constraint)
+        else:
+            terms.append(latex.functional_node(self.g, x, ctx))
+        return latex.Problem(
+            var=x,
+            objective=latex.Sum(terms),
+            constraints=constraints,
+            params=ctx.params,
+            operators=ctx.operators,
+            blocks=ctx.blocks,
+        )
+
     @staticmethod
     # Jit temporarily disabled due to issues with sharded arrays
     # @partial(jax.jit, static_argnums=(0, 1))
