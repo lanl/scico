@@ -34,6 +34,9 @@ Version 0.0.8   (unreleased)
 • Fix ``solver.minimize``, which raised an exception for a gradient-based
   ``method`` (the default, ``L-BFGS-B``, among others) when ``x0`` was a
   ``BlockArray`` with differently shaped blocks.
+• Fix ``functional.TVNorm.prox``, which raised an exception for an input
+  with a different ``dtype`` from that of a previous call, or from
+  parameter ``input_dtype``.
 • Computational improvement in ``linop.xray.XRayTransform3D``.
 • Computational improvement in ``functional.Functional.grad``, which
   particularly benefits the ``optimize.PGM`` and

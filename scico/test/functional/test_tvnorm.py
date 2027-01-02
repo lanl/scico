@@ -1,5 +1,7 @@
 import numpy as np
 
+import jax
+
 import pytest
 
 import scico.random
@@ -8,6 +10,7 @@ from scico.examples import create_circular_phantom
 from scico.functional._tvnorm import HaarTransform, SingleAxisHaarTransform
 from scico.optimize.admm import ADMM, LinearSubproblemSolver
 from scico.optimize.pgm import AcceleratedPGM
+from scico.random import randn
 
 
 @pytest.mark.parametrize("axis", [0, 1])
@@ -179,3 +182,17 @@ class Test3D:
 
         assert metric.snr(x_tvdn, x_aprx) > 50
         assert metric.rel_res(g(C(x_tvdn)), h(x_tvdn)) < 1e-6
+
+
+@pytest.mark.parametrize("tvtype", [functional.AnisotropicTVNorm, functional.IsotropicTVNorm])
+@pytest.mark.parametrize("circular", [True, False])
+def test_prox_dtype_change(tvtype, circular):
+    x, key = randn((5, 6), dtype=np.float32, key=jax.random.key(1234))
+    y, key = randn((5, 6), dtype=np.complex64, key=key)
+    TV = tvtype(circular=circular, input_shape=x.shape)
+    prx = TV.prox(x, 0.1)
+    pry = TV.prox(y, 0.1)
+    assert prx.dtype == np.float32
+    assert pry.dtype == np.complex64
+    np.testing.assert_allclose(pry, tvtype(circular=circular).prox(y, 0.1), rtol=1e-5)
+    np.testing.assert_allclose(TV.prox(x, 0.1), prx, rtol=1e-5)
