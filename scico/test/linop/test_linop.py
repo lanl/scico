@@ -8,7 +8,7 @@ import pytest
 
 from scico import linop
 from scico.random import randn
-from scico.test.helpers import SCALARS, AbsMatOp
+from scico.test.helpers import SCALARS, AbsMatOp, adjoint_test
 
 # Enable 64-bit mode for output dtype checks, scoped to this module by a
 # fixture in scico/test/conftest.py.
@@ -188,6 +188,21 @@ def test_transpose_matmul(testobj):
     comp_mat = testobj.A.T @ testobj.B
     assert comp_op.input_dtype == testobj.A.dtype
     np.testing.assert_allclose(comp_mat @ x, comp_op @ x, rtol=5e-5)
+
+
+@pytest.mark.parametrize("input_dtype", [np.float32, np.complex64])
+def test_transpose_derived(input_dtype):
+    # Convolve does not override the LinearOperator transpose
+    h, key = randn((2, 3), dtype=input_dtype, key=jax.random.key(12345))
+    A = linop.Convolve(h, (4, 5), input_dtype=input_dtype)
+    x, key = randn(A.input_shape, dtype=A.input_dtype, key=key)
+    y, key = randn(A.output_shape, dtype=A.output_dtype, key=key)
+
+    adjoint_test(A.T, key=key, rtol=1e-4)
+    np.testing.assert_allclose(A.T.T(x), A(x), rtol=1e-4)
+    np.testing.assert_allclose(A.T.H(x), A.conj()(x), rtol=1e-4)
+    np.testing.assert_allclose(A.T.adj(x), A.conj()(x), rtol=1e-4)
+    np.testing.assert_allclose(A.T.conj()(y), A.adj(y), rtol=1e-4)
 
 
 def test_conj_transpose_matmul(testobj):

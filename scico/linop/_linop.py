@@ -379,9 +379,9 @@ class LinearOperator(Operator):
                 input_shape=self.output_shape,
                 output_shape=self.input_shape,
                 eval_fn=lambda x: self.adj(x.conj()).conj(),
-                adj_fn=self.__call__,
-                input_dtype=self.input_dtype,
-                output_dtype=self.output_dtype,
+                adj_fn=lambda x: self(x.conj()).conj(),
+                input_dtype=self.output_dtype,
+                output_dtype=self.input_dtype,
             )
         return LinearOperator(
             input_shape=self.output_shape,
