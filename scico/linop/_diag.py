@@ -89,7 +89,7 @@ class Diagonal(LinearOperator):
             input_shape=in_shape,
             input_dtype=input_dtype,
             output_shape=output_shape,
-            output_dtype=input_dtype,
+            output_dtype=snp.result_type(input_dtype, self._diagonal.dtype),
             **kwargs,
         )
 
