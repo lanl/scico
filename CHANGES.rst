@@ -31,6 +31,9 @@ Version 0.0.8   (unreleased)
   ``hessp``, ``bounds``, ``constraints``, ``tol``, and ``callback``, and
   which failed for methods ``TNC`` and ``SLSQP`` when ``x0`` was single
   precision.
+• Fix ``linop.Diagonal`` with a complex diagonal and a real input, which
+  had a real ``output_dtype``, and for which the adjoint could not be
+  evaluated.
 • Fix ``solver.minimize``, which raised an exception for a gradient-based
   ``method`` (the default, ``L-BFGS-B``, among others) when ``x0`` was a
   ``BlockArray`` with differently shaped blocks.

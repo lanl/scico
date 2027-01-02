@@ -114,6 +114,19 @@ class TestDiagonal:
 
         adjoint_test(D)
 
+    @pytest.mark.parametrize("input_shape", input_shapes)
+    def test_complex_diagonal_real_input(self, input_shape):
+        diagonal, key = randn(input_shape, dtype=np.complex64, key=self.key)
+        D = linop.Diagonal(diagonal=diagonal, input_dtype=np.float32)
+        x, key = randn(input_shape, dtype=np.float32, key=key)
+        y, key = randn(input_shape, dtype=np.complex64, key=key)
+
+        assert D.input_dtype == np.float32
+        assert D.output_dtype == np.complex64
+        assert (D @ x).dtype == np.complex64
+        assert D.adj(y).dtype == np.float32
+        snp.testing.assert_allclose(D.adj(y), (diagonal.conj() * y).real, rtol=1e-5)
+
     @pytest.mark.parametrize("operator", [op.add, op.sub])
     @pytest.mark.parametrize("diagonal_dtype", [np.float32, np.complex64])
     @pytest.mark.parametrize("input_shape1", input_shapes)
