@@ -226,7 +226,7 @@ class TVNorm(Functional):
         Returns:
             Result of evaluating the scaled proximal operator at `v`.
         """
-        if self.WP is None or self.WP.shape[1] != v.shape:
+        if self.WP is None or self.WP.shape[1] != v.shape or self.WP.input_dtype != v.dtype:
             self.WP, self.CWT, self.prox_ndims, self.prox_slice = self._prox_operators(
                 v.shape, v.dtype
             )
